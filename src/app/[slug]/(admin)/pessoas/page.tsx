@@ -11,6 +11,7 @@ import { SkTable } from '@/components/ui/Skeleton'
 import { NovaPessoaButton } from './NovaPessoaButton'
 import { PessoasList } from './PessoasList'
 import { criarPreInscricaoManual, criarPreInscricaoObreiroManual } from '../inscricoes/actions'
+import { getPreInscricaoScope } from '@/lib/school/preInscricaoScope'
 import { loadStaffRoles } from '@/lib/staff/roleOptions'
 import { Upload, BarChart3, ChevronRight } from 'lucide-react'
 import { ClickableRow } from '@/components/ui/ClickableRow'
@@ -221,10 +222,11 @@ export default async function PessoasPage({ params, searchParams }: Props) {
     openClassesQuery = openClassesQuery.in('school_id', allowedSchoolIds.length > 0 ? allowedSchoolIds : ['no-match'])
   }
 
-  const [{ data: openClassesRaw }, { data: allSchoolsRaw }, { data: allMinistriesRaw }] = await Promise.all([
+  const [{ data: openClassesRaw }, { data: allSchoolsRaw }, { data: allMinistriesRaw }, preInscricaoScope] = await Promise.all([
     openClassesQuery,
     supabase.from('schools').select('id, name').eq('organization_id', orgId).eq('active', true).order('name'),
     supabase.from('ministries').select('id, name').eq('organization_id', orgId).eq('active', true).order('name'),
+    isHospitalidade ? Promise.resolve(null) : getPreInscricaoScope(orgId),
   ])
 
   const headerOpenClasses = (openClassesRaw ?? []) as unknown as Array<{
@@ -276,6 +278,7 @@ export default async function PessoasPage({ params, searchParams }: Props) {
                 }))}
                 ministries={allMinistries}
                 schools={allSchools}
+                preInscricaoSchools={preInscricaoScope?.schools ?? []}
                 staffRoles={staffRoles}
                 canCreateObreiroDireto={canCreateObreiro}
                 criarPreInscricaoManual={criarPreInscricaoManual.bind(null, orgId, slug)}

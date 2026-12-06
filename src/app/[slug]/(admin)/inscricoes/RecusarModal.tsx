@@ -147,7 +147,12 @@ export function ExcluirModal({ id, tipo, action }: Props) {
     const reason = (formData.get('reason') as string)?.trim()
     if (!reason) return
     startTransition(async () => {
-      await action(formData)
+      try {
+        await action(formData)
+      } catch {
+        toast.error('Não foi possível registrar a exclusão — tente novamente')
+        return
+      }
       setOpen(false)
       toast.success('Exclusão registrada')
       router.refresh()

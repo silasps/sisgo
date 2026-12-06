@@ -8,7 +8,7 @@ import { Modal } from '@/components/ui/Modal'
 import { RecusarModal, ExcluirModal } from './RecusarModal'
 import { DisponibilizarFormularioButton } from './DisponibilizarFormularioButton'
 import { PipelineStepper } from '@/components/inscricoes/PipelineStepper'
-import { stagesFromFlags } from '@/components/inscricoes/pipelineStages'
+import { stagesFromFlags, obreiroStagesFrom } from '@/components/inscricoes/pipelineStages'
 import BackgroundChecksSection, { type BackgroundCheck } from './formulario-obreiro/[id]/BackgroundChecksSection'
 import { solicitarHospedagemObreiro, reenviarEmailFormularioObreiro } from './formulario-obreiro/[id]/actions'
 import { toast } from 'sonner'
@@ -200,17 +200,19 @@ function matchesEtapa(i: { tipo: string; status: string }, key: string) {
   return i.tipo === 'aluno' || i.tipo === 'obreiro'
 }
 
-const OBREIRO_STAGE_LABELS = ['Pré-inscrição', 'Formulário enviado', 'Recomendação do pastor', 'Verificação de antecedentes', 'Hospedagem', 'Aprovado']
 const ALUNO_STAGE_LABELS = ['Pré-inscrição', 'Formulário enviado', 'Em análise', 'Aprovado']
 
+// Mesma regra de lib/staff/unitCandidates (Quadro de Obreiros) — mexeu aqui,
+// confira lá também.
 function obreiroStages(item: InscricaoItem) {
-  const formSubmitted = item.tipo === 'obreiro' || !!item.hasFormData
-  const pastorDone = item.refSummary?.pastor?.status === 'enviado' || !!item.pastorSkipped
   const bg = item.bgCheckSummary
-  const bgDone = (!!bg && bg.total > 0 && bg.pendentes === 0) || (!bg && item.tipo === 'obreiro' && item.status === 'aprovado')
-  const hospedagemDone = !!item.hospedagemResolved || !!item.hospedagemSkipped
-  const approved = item.status === 'aprovado'
-  return stagesFromFlags(OBREIRO_STAGE_LABELS, [true, formSubmitted, pastorDone, bgDone, hospedagemDone, approved])
+  return obreiroStagesFrom({
+    formSubmitted: item.tipo === 'obreiro' || !!item.hasFormData,
+    pastorDone: item.refSummary?.pastor?.status === 'enviado' || !!item.pastorSkipped,
+    bgDone: (!!bg && bg.total > 0 && bg.pendentes === 0) || (!bg && item.tipo === 'obreiro' && item.status === 'aprovado'),
+    hospedagemDone: !!item.hospedagemResolved || !!item.hospedagemSkipped,
+    approved: item.status === 'aprovado',
+  })
 }
 
 // Uma recomendação só "bloqueia" se ela chegou a ser solicitada (link
@@ -614,6 +616,23 @@ export function InscricoesList({
     return initial
   })
 
+  // Rola até o card (vindo de ?highlight= — ex. "Candidatos em andamento" do
+  // Quadro de Obreiros — ou de um clique no resumo abaixo).
+  const [scrollToId, setScrollToId] = useState<string | null>(() => searchParams.get('highlight'))
+  useEffect(() => {
+    if (!scrollToId) return
+    document.getElementById(`item-${scrollToId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    setScrollToId(null)
+  }, [scrollToId])
+
+  function focusItem(id: string) {
+    setTab('todas')
+    setEtapa('todas')
+    setQuery('')
+    setExpandedIds(prev => new Set(prev).add(id))
+    setScrollToId(id)
+  }
+
   function toggleExpanded(id: string) {
     setExpandedIds(prev => {
       const next = new Set(prev)
@@ -636,6 +655,15 @@ export function InscricoesList({
     i.nome.toLowerCase().includes(query.toLowerCase()) ||
     (i.email ?? '').toLowerCase().includes(query.toLowerCase())
   )
+
+  // "Candidatos em andamento": obreiros ainda no processo seletivo, num
+  // resumo no topo — na lista agrupada por escola eles se perdiam entre as
+  // dezenas de inscrições de aluno. Mesma lista do card do Quadro de Obreiros.
+  const [showAllCandidates, setShowAllCandidates] = useState(false)
+  const openObreiros = visibleItems
+    .filter(i => (i.tipo === 'obreiro' || i.tipo === 'pre_inscricao_obreiro') && !isFinalizado(i.status))
+    .sort((a, b) => a.diasAberto - b.diasAberto)
+  const shownCandidates = showAllCandidates ? openObreiros : openObreiros.slice(0, 5)
 
   const currentLinks = tab === 'aluno' ? linksAluno : tab === 'obreiro' ? linksObreiro : null
   const visibleTipoTabs = hideAlunoTipo ? TIPO_TABS.filter(t => t.key !== 'aluno') : TIPO_TABS
@@ -763,6 +791,43 @@ export function InscricoesList({
           <RefreshCw className="size-4" />
           Novas inscrições disponíveis — toque para atualizar
         </button>
+      )}
+
+      {tab !== 'aluno' && etapa !== 'finalizados' && !query && openObreiros.length > 0 && (
+        <div className="bg-white rounded-xl border border-orange-200 p-4">
+          <h2 className="text-sm font-semibold text-orange-800 mb-2">
+            Candidatos em andamento
+            <span className="ml-2 text-xs bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full">{openObreiros.length}</span>
+          </h2>
+          <ul className="divide-y divide-gray-100">
+            {shownCandidates.map(item => (
+              <li key={item.id}>
+                <button type="button" onClick={() => focusItem(item.id)}
+                  className="-mx-2 w-[calc(100%+1rem)] text-left rounded-lg px-2 py-2 transition-colors hover:bg-orange-50/60"
+                >
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-sm font-medium text-gray-900">{item.nome}</span>
+                    {item.escola && <span className="text-xs text-gray-400">{item.escola}</span>}
+                    {item.tipo === 'pre_inscricao_obreiro' && item.status === 'pendente' && (
+                      <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-full bg-yellow-100 text-yellow-700">Aguardando contato</span>
+                    )}
+                    <span className="ml-auto text-xs text-gray-400 tabular-nums">
+                      {item.diasAberto === 0 ? 'hoje' : item.diasAberto === 1 ? 'há 1 dia' : `há ${item.diasAberto} dias`}
+                    </span>
+                  </div>
+                  <div className="mt-0.5"><PipelineStepper stages={obreiroStages(item)} /></div>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {openObreiros.length > 5 && (
+            <button type="button" onClick={() => setShowAllCandidates(s => !s)}
+              className="mt-1 text-xs font-semibold text-orange-700 hover:underline"
+            >
+              {showAllCandidates ? 'Mostrar menos' : `Ver todos (${openObreiros.length})`}
+            </button>
+          )}
+        </div>
       )}
 
       {/* Lista */}

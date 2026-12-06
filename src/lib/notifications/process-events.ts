@@ -11,6 +11,7 @@ type NotificationEvent = {
     record_id: string
     organization_id: string
     school_id?: string
+    ministry_id?: string
     person_name?: string
     old_status?: string
     new_status?: string
@@ -29,6 +30,12 @@ const EVENT_LABELS: Record<string, { title: string; bodyFn: (p: NotificationEven
     bodyFn: (p) => p.operation === 'INSERT'
       ? 'Nova inscrição de aluno recebida'
       : `Status alterado para: ${statusLabel(p.new_status)}`,
+  },
+  staff_interest_form: {
+    title: 'Nova pré-inscrição de obreiro',
+    bodyFn: (p) => p.person_name
+      ? `${p.person_name} quer servir — veja em Inscrições`
+      : 'Alguém se inscreveu para servir — veja em Inscrições',
   },
   staff_application: {
     title: 'Inscrição de obreiro',
@@ -105,6 +112,7 @@ export async function processNotificationEvents() {
       event.event_type,
       payload.organization_id,
       payload.school_id,
+      payload.ministry_id,
     )
 
     if (recipients.length > 0) {

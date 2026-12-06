@@ -2,41 +2,59 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
-import { SCHOOL_APPLICATION_TYPES } from '@/lib/schools'
+import { getPreInscricaoScope } from '@/lib/school/preInscricaoScope'
 
-export async function criarPreInscricaoManual(orgId: string, slug: string, formData: FormData) {
+// `destino` vem do seletor do modal: "turma:<classId>" ou "escola:<schoolId>"
+// (escola sem turma definida). Antes, sem turma escolhida, a pré-inscrição
+// caía na "primeira escola" que o banco devolvesse — sem ordem nenhuma. Com
+// a turma da DTS inativa, o líder da DTS cadastrava candidatos que iam parar
+// no Seminário de Hospitalidade, sumiam da lista dele e apareciam pra
+// liderança do Seminário. Agora a escola é obrigatória, explícita e
+// conferida contra o escopo de quem cadastra.
+export async function criarPreInscricaoManual(orgId: string, slug: string, formData: FormData): Promise<{ error?: string }> {
+  const scope = await getPreInscricaoScope(orgId)
+  if (!scope) return { error: 'Sessão expirada. Entre de novo.' }
+
   const db = createAdminClient()
+  const destino = (formData.get('destino') as string | null) ?? ''
+  const [kind, destId] = destino.split(':')
 
-  const classIdVal = (formData.get('class_id') as string | null) || null
-  let schoolIdVal: string | null = null
-
-  if (classIdVal) {
-    const { data: cls } = await db.from('school_classes').select('school_id').eq('id', classIdVal).single()
-    schoolIdVal = cls?.school_id ?? null
+  let schoolId: string | null = null
+  let classId: string | null = null
+  if (kind === 'turma' && destId) {
+    const { data: cls } = await db.from('school_classes').select('id, school_id').eq('id', destId).maybeSingle()
+    schoolId = cls?.school_id ?? null
+    classId = cls?.id ?? null
+  } else if (kind === 'escola' && destId) {
+    schoolId = destId
   }
 
-  // Fallback: usar primeira escola disponível da org
-  if (!schoolIdVal) {
-    const { data: school } = await db.from('schools')
-      .select('id').eq('organization_id', orgId).in('school_type', [...SCHOOL_APPLICATION_TYPES]).limit(1).single()
-    schoolIdVal = school?.id ?? null
+  if (!schoolId) return { error: 'Escolha a escola ou turma do candidato.' }
+  // scope.schools já vem filtrado pela organização e pelos tipos que recebem
+  // inscrição — vale como validação do destino também.
+  if (!scope.schools.some(s => s.id === schoolId)) {
+    return { error: 'Você não tem permissão para cadastrar candidatos nessa escola.' }
   }
 
-  if (!schoolIdVal) return
+  const fullName = (formData.get('full_name') as string | null)?.trim()
+  if (!fullName) return { error: 'Informe o nome do candidato.' }
 
-  await db.from('school_interest_forms').insert({
+  const { error } = await db.from('school_interest_forms').insert({
     organization_id: orgId,
-    school_id: schoolIdVal,
-    class_id: classIdVal,
-    full_name: (formData.get('full_name') as string).trim(),
+    school_id: schoolId,
+    class_id: classId,
+    full_name: fullName,
     email: (formData.get('email') as string)?.trim() || null,
     phone: (formData.get('phone') as string)?.trim() || null,
     message: (formData.get('message') as string)?.trim() || null,
     status: 'pendente',
+    created_by: scope.userId,
   })
+  if (error) return { error: 'Não foi possível criar a pré-inscrição.' }
 
   revalidatePath(`/${slug}/inscricoes`)
   revalidatePath(`/${slug}/pessoas`)
+  return {}
 }
 
 // Contagem barata das tabelas que alimentam a lista de inscrições —

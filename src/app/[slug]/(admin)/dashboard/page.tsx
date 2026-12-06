@@ -28,6 +28,11 @@ import {
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ area?: string }> }
 
+// Inscrição encerrada — mesma lista de isFinalizado em inscricoes/page.tsx.
+// Antes os contadores de "ativas" só tiravam convertido/descartado e contavam
+// excluídas, recusadas e canceladas como se ainda estivessem em processo.
+const FINALIZED_INSCRICAO_FILTER = '("convertido","aprovado","descartado","reprovado","cancelado","excluido")'
+
 const fmt = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 const PERSON_STATUSES = [
@@ -459,11 +464,11 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
       sbDH.from('school_interest_forms')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', orgId)
-        .not('status', 'in', '("convertido","descartado")'),
+        .not('status', 'in', FINALIZED_INSCRICAO_FILTER),
       sbDH.from('staff_interest_forms')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', orgId)
-        .not('status', 'in', '("convertido","descartado")'),
+        .not('status', 'in', FINALIZED_INSCRICAO_FILTER),
       sbDH.from('school_interest_forms')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', orgId)
@@ -601,7 +606,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
     supabase.from('student_profiles').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('active', true),
     supabase.from('schools').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('active', true),
     supabase.from('ministries').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('active', true),
-    sbAdmin.from('school_interest_forms').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).not('status', 'in', '("convertido","descartado")'),
+    sbAdmin.from('school_interest_forms').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).not('status', 'in', FINALIZED_INSCRICAO_FILTER),
     supabase.from('staff_applications').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).in('status', ['pendente', 'em_analise']),
     supabase.from('student_applications').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).in('status', ['pendente', 'em_analise']),
     supabase.from('ministry_pending_requests').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('status', 'pendente'),
@@ -647,7 +652,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
     .from('school_interest_forms')
     .select('status')
     .eq('organization_id', orgId)
-    .not('status', 'in', '("convertido","descartado")')
+    .not('status', 'in', FINALIZED_INSCRICAO_FILTER)
 
   const scopedInterestQuery = isEtedLeader
     ? interestQuery.in('school_id', etedSchoolIds.length > 0 ? etedSchoolIds : ['no-match'])

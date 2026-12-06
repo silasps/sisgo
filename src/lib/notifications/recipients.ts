@@ -7,6 +7,7 @@ export async function getRecipientUserIds(
   eventType: string,
   orgId: string,
   schoolId?: string | null,
+  ministryId?: string | null,
 ): Promise<string[]> {
   const supabase = createAdminClient()
   const userIds = new Set<string>()
@@ -31,14 +32,43 @@ export async function getRecipientUserIds(
 
   for (const m of managers ?? []) userIds.add(m.user_id)
 
-  // School-scoped events → notify school leaders
-  if (schoolId && ['interest_form', 'student_application', 'staff_application'].includes(eventType)) {
-    const { data: leaders } = await supabase
-      .from('school_leaders')
-      .select('user_id')
-      .eq('school_id', schoolId)
+  // School-scoped events → notify school leaders — e quem lidera o
+  // ministério vinculado à escola (linked_ministry_id, migration 147), que
+  // também lidera a escola (ver getMySchools em lib/auth/unit-access).
+  const ministryIdsToNotify = new Set<string>()
+  if (schoolId && ['interest_form', 'student_application', 'staff_application', 'staff_interest_form'].includes(eventType)) {
+    const [{ data: leaders }, { data: school }] = await Promise.all([
+      supabase.from('school_leaders').select('user_id').eq('school_id', schoolId),
+      supabase.from('schools').select('linked_ministry_id').eq('id', schoolId).maybeSingle(),
+    ])
 
     for (const l of leaders ?? []) userIds.add(l.user_id)
+    if (school?.linked_ministry_id) ministryIdsToNotify.add(school.linked_ministry_id)
+  }
+
+  // Obreiro com destino ministério (pré-inscrição ou candidatura) → líderes
+  // desse ministério — antes só a escola era considerada e líder de
+  // ministério nunca era avisado.
+  if (ministryId && ['staff_application', 'staff_interest_form'].includes(eventType)) {
+    ministryIdsToNotify.add(ministryId)
+    // Ministério com escola vinculada: é o mesmo time — quem está cadastrado
+    // como líder da escola também é avisado (ver getLinkedMinistryIds).
+    const { data: linkedSchool } = await supabase
+      .from('schools').select('id').eq('linked_ministry_id', ministryId).maybeSingle()
+    if (linkedSchool) {
+      const { data: schoolLeaders } = await supabase
+        .from('school_leaders').select('user_id').eq('school_id', linkedSchool.id)
+      for (const l of schoolLeaders ?? []) userIds.add(l.user_id)
+    }
+  }
+
+  if (ministryIdsToNotify.size > 0) {
+    const { data: ministryLeaders } = await supabase
+      .from('ministry_leaders')
+      .select('user_id')
+      .in('ministry_id', [...ministryIdsToNotify])
+
+    for (const l of ministryLeaders ?? []) userIds.add(l.user_id)
   }
 
   // Ministry requests → notify ministry leaders

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { GraduationCap, Church, UserCheck, ChevronDown } from 'lucide-react'
-import { NovaPreInscricaoButton, NovaPreInscricaoObreiroButton } from '../inscricoes/InscricoesModals'
+import { NovaPreInscricaoButton, NovaPreInscricaoObreiroButton, type CriarPreInscricaoAction } from '../inscricoes/InscricoesModals'
 import { CreateObreiroModal } from '../obreiros/ObreirosClientForms'
 import type { RoleRow } from '@/lib/staff/roleOptions'
 
@@ -13,7 +13,7 @@ type SchoolOption = { id: string; name: string }
 type CriarAction = (fd: FormData) => Promise<void>
 
 export function NovaPessoaButton({
-  slug, orgId, openClasses, ministries, schools, staffRoles, canCreateObreiroDireto = false,
+  slug, orgId, openClasses, ministries, schools, preInscricaoSchools, staffRoles, canCreateObreiroDireto = false,
   criarPreInscricaoManual, criarPreInscricaoObreiroManual,
 }: {
   slug: string
@@ -21,9 +21,11 @@ export function NovaPessoaButton({
   openClasses: ClassOption[]
   ministries: MinistryOption[]
   schools: SchoolOption[]
+  /** Escolas em que pode cadastrar candidato a aluno (getPreInscricaoScope). */
+  preInscricaoSchools: SchoolOption[]
   staffRoles: RoleRow[]
   canCreateObreiroDireto?: boolean
-  criarPreInscricaoManual: CriarAction
+  criarPreInscricaoManual: CriarPreInscricaoAction
   criarPreInscricaoObreiroManual: CriarAction
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -120,6 +122,7 @@ export function NovaPessoaButton({
         slug={slug}
         criarAction={criarPreInscricaoManual}
         openClasses={openClasses}
+        schools={preInscricaoSchools}
         open={modal === 'aluno'}
         onOpenChange={o => setModal(o ? 'aluno' : null)}
         hideTrigger

@@ -16,6 +16,8 @@ import { EnviarFormularioObreiroDiretoButton } from '@/components/inscricoes/Env
 import { setTeacherLodgingAccess, getTeacherLodgingAccessMap } from '@/lib/school/teacherVisitRequests'
 import { getStaffSignupLink } from '@/lib/staff/signupLink'
 import { StaffSignupLinkCard } from '@/components/staff/StaffSignupLinkCard'
+import { getOpenStaffCandidatesForUnit } from '@/lib/staff/unitCandidates'
+import { UnitCandidatesCard } from '@/components/staff/UnitCandidatesCard'
 import { getOpenProcessesForUnit, getServingUnitNames, isSameUnit } from '@/lib/processes'
 import type { UnitRef } from '@/lib/staff-loans'
 import { StaffRequestPersonField } from '@/components/staff/StaffRequestPersonField'
@@ -154,10 +156,15 @@ export default async function EquipePage({ params, searchParams }: Props) {
   //    em andamento (o líder acompanha e pode cancelar o que ele pediu).
   // O DH não responde por aqui: só vê o aviso e decide em /processos.
   const unitRef: UnitRef = { type: 'ministry', id }
-  const [unitProcesses, servingUnitNames, signupLink] = await Promise.all([
+  // Candidatos em andamento (lib/staff/unitCandidates): quem respondeu ao
+  // link de inscrição daqui e ainda está no processo seletivo — mesma
+  // visibilidade de /inscricoes (gestão, incl. lider_base, e líder do ministério).
+  const canSeeCandidates = isManagement || isLiderMinisterio
+  const [unitProcesses, servingUnitNames, signupLink, candidates] = await Promise.all([
     canWrite || isLiderMinisterio ? getOpenProcessesForUnit(orgId, slug, unitRef) : Promise.resolve([]),
     canWrite || isLiderMinisterio ? getServingUnitNames(orgId, unitRef) : Promise.resolve(new Map<string, string>()),
     canWrite || isLiderMinisterio ? getStaffSignupLink({ orgId, slug, unit: unitRef, createdBy: user.id }) : Promise.resolve(null),
+    canSeeCandidates ? getOpenStaffCandidatesForUnit(orgId, slug, unitRef) : Promise.resolve([]),
   ])
   const outgoingLoans = isLiderMinisterio
     ? unitProcesses.filter(p => p.kind === 'emprestimo' && isSameUnit(p.fromUnit, unitRef))
@@ -428,6 +435,14 @@ export default async function EquipePage({ params, searchParams }: Props) {
             buttonClassName="inline-flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-lg border border-violet-200 bg-white px-3 py-2 text-xs font-semibold text-violet-700 transition-colors hover:bg-violet-100 whitespace-nowrap"
           />
         </StaffSignupLinkCard>
+      )}
+
+      {canSeeCandidates && (
+        <UnitCandidatesCard
+          candidates={candidates}
+          unitLabel={ministryName}
+          inscricoesHref={`/${slug}/inscricoes?tab=obreiro`}
+        />
       )}
 
       {/* Pedidos de obreiro daqui feitos por outra unidade — o líder responde, o DH dá o OK final */}

@@ -10,7 +10,7 @@ import { RecusarModal } from './RecusarModal'
 import { DisponibilizarFormularioButton } from './DisponibilizarFormularioButton'
 import { getEmailQuota } from '@/lib/email/getEmailQuota'
 import { getRolePreview } from '@/lib/role-preview'
-import { getMySchools, getMyMinistries, type LinkedSchool, type LinkedMinistry } from '@/lib/auth/unit-access'
+import { getMySchools, getMyMinistries, getLinkedMinistryIds, type LinkedSchool, type LinkedMinistry } from '@/lib/auth/unit-access'
 import { Suspense } from 'react'
 import { ScrollHighlight } from '@/components/ui/ScrollHighlight'
 import { SCHOOL_APPLICATION_TYPES, participantNoun } from '@/lib/schools'
@@ -100,6 +100,32 @@ function daysAgo(dateStr: string) {
   return Math.floor((Date.now() - new Date(dateStr).getTime()) / (1000 * 60 * 60 * 24))
 }
 const isFinalizado = (s: string) => ['convertido','aprovado','descartado','reprovado','cancelado','excluido'].includes(s)
+
+type InscricaoWriteScope = {
+  canWrite: boolean
+  canWriteObreiro: boolean
+  isManagement: boolean
+  leaderSchoolIds: string[]
+  leaderMinistryIds: string[]
+  linkedMinistryIds: string[]
+}
+
+// Mesma regra que decide se o botão Recusar/Excluir aparece (InscricoesList:
+// canWriteObreiro nas trilhas de obreiro, canWriteItem nas de aluno), somada
+// ao filtro de visibilidade (inScope). A server action recebe o id do
+// cliente — sem revalidar aqui, quem lidera o Seminário conseguia recusar ou
+// excluir uma inscrição da DTS só mandando o id dela.
+function canOperateInscricao(scope: InscricaoWriteScope, tipo: string, schoolId: string | null, ministryId: string | null) {
+  if (tipo === 'pre_inscricao_obreiro' || tipo === 'obreiro') {
+    if (!scope.canWriteObreiro) return false
+    if (scope.isManagement) return true
+    if (schoolId && scope.leaderSchoolIds.includes(schoolId)) return true
+    if (ministryId && (scope.leaderMinistryIds.includes(ministryId) || scope.linkedMinistryIds.includes(ministryId))) return true
+    return !schoolId && !ministryId && scope.leaderMinistryIds.length > 0
+  }
+  if (scope.canWrite) return true
+  return !!schoolId && scope.leaderSchoolIds.includes(schoolId)
+}
 
 // Líder de ETED/escola e líder de ministério não encaminham direto (só o
 // DH faz isso) — eles SOLICITAM, via service_requests (mesma tabela já
@@ -218,6 +244,10 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
   const leaderSchoolIds = mySchools.filter(s => s.link === 'lider').map(s => s.id)
   const viewAlunoSchoolIds = mySchools.map(s => s.id)
   const leaderMinistryIds = myMinistries.filter(m => m.link === 'lider').map(m => m.id)
+  // Ministério vinculado às escolas que lidera (mesmo time — ver
+  // getLinkedMinistryIds): entra só no escopo das inscrições de OBREIRO com
+  // destino nele; não conta como "lidera ministério" pro resto da tela.
+  const linkedMinistryIds = isManagement ? [] : await getLinkedMinistryIds(orgId, leaderSchoolIds)
 
   if (!isManagement && viewAlunoSchoolIds.length === 0 && leaderMinistryIds.length === 0) redirect(`/${slug}/dashboard`)
 
@@ -235,13 +265,15 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
   // ministério, fixa o destino do formulário de obreiro nele.
   const onlyMinistryScope = !isManagement && viewAlunoSchoolIds.length === 0
   const fixedMinistryId = onlyMinistryScope && leaderMinistryIds.length === 1 ? leaderMinistryIds[0] : null
+  // Capturado pelas server actions (valor serializável, vai criptografado).
+  const writeScope: InscricaoWriteScope = { canWrite, canWriteObreiro, isManagement, leaderSchoolIds, leaderMinistryIds, linkedMinistryIds }
 
   const isAlunoTipo = (tipo: string) => tipo === 'pre_inscricao' || tipo === 'aluno'
   const inScope = (tipo: string, schoolId?: string | null, ministryId?: string | null) => {
     if (isManagement) return true
     if (isAlunoTipo(tipo)) return !!schoolId && viewAlunoSchoolIds.includes(schoolId)
     if (schoolId && leaderSchoolIds.includes(schoolId)) return true
-    if (ministryId && leaderMinistryIds.includes(ministryId)) return true
+    if (ministryId && (leaderMinistryIds.includes(ministryId) || linkedMinistryIds.includes(ministryId))) return true
     // Candidatura de obreiro ainda sem destino: fica visível a quem lidera ministério.
     return tipo === 'obreiro' && !schoolId && !ministryId && leaderMinistryIds.length > 0
   }
@@ -348,6 +380,22 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
     const decisionNote = (formData.get('decision_note') as string | null)?.trim() || null
     const decisionNoteShared = formData.get('decision_note_shared') === 'on'
     if (!reason) return
+    {
+      const isObreiroTrack = tipo === 'pre_inscricao_obreiro' || tipo === 'obreiro'
+      const table = tipo === 'pre_inscricao' ? 'school_interest_forms'
+        : tipo === 'aluno' ? 'student_applications'
+        : tipo === 'pre_inscricao_obreiro' ? 'staff_interest_forms'
+        : 'staff_applications'
+      const { data: target } = await db.from(table)
+        .select(isObreiroTrack ? 'school_id, ministry_id' : 'school_id')
+        .eq('id', id)
+        .eq('organization_id', orgId)
+        .maybeSingle()
+      const t = target as unknown as { school_id: string | null; ministry_id?: string | null } | null
+      if (!t || !canOperateInscricao(writeScope, tipo, t.school_id, t.ministry_id ?? null)) {
+        throw new Error('Sem permissão para recusar/excluir esta inscrição.')
+      }
+    }
     const now = new Date().toISOString()
     const { data: orgRowForEmail } = await db.from('organizations').select('name').eq('id', orgId).maybeSingle()
     const organizationName = orgRowForEmail?.name ?? 'Organização'
@@ -1285,12 +1333,19 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
   // ── Queries ────────────────────────────────────────────────────────────────
 
   const [{ data: allSchoolsRaw }, { data: allMinistriesRaw }, { data: publicSchoolsRaw }, { data: publicMinistriesRaw }] = await Promise.all([
-    sb.from('schools').select('id, name').eq('organization_id', orgId).eq('active', true).order('name'),
+    sb.from('schools').select('id, name, school_type').eq('organization_id', orgId).eq('active', true).order('name'),
     sb.from('ministries').select('id, name').eq('organization_id', orgId).eq('active', true).order('name'),
     sb.from('schools').select('id, name, slug').eq('organization_id', orgId).eq('active', true).eq('is_public', true).in('school_type', [...SCHOOL_APPLICATION_TYPES]).order('name'),
     sb.from('ministries').select('id, name, slug').eq('organization_id', orgId).eq('active', true).eq('is_public', true).order('name'),
   ])
-  const allSchools = (allSchoolsRaw ?? []) as Array<{ id: string; name: string }>
+  const allSchools = (allSchoolsRaw ?? []) as Array<{ id: string; name: string; school_type: string }>
+  // Destinos do "+ Aluno": mesma regra de getPreInscricaoScope (que revalida
+  // no servidor) — gestão com escrita escolhe qualquer escola que recebe
+  // inscrição; líder só as escolas que lidera.
+  const preInscricaoSchools = allSchools
+    .filter(s => (SCHOOL_APPLICATION_TYPES as readonly string[]).includes(s.school_type))
+    .filter(s => canWrite || leaderSchoolIds.includes(s.id))
+    .map(s => ({ id: s.id, name: s.name }))
   const allMinistries = (allMinistriesRaw ?? []) as Array<{ id: string; name: string }>
   const publicSchools = (publicSchoolsRaw ?? []).filter((s: { slug: string | null }) => s.slug) as Array<{ id: string; name: string; slug: string }>
   const publicMinistries = (publicMinistriesRaw ?? []).filter((m: { slug: string | null }) => m.slug) as Array<{ id: string; name: string; slug: string }>
@@ -1892,6 +1947,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
               <NovaPreInscricaoButton
                 slug={slug}
                 criarAction={criarPreInscricaoManual.bind(null, orgId, slug)}
+                schools={preInscricaoSchools}
                 openClasses={openClasses.map(c => ({
                   id: c.id,
                   school_id: c.school_id,

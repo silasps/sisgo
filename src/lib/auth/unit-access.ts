@@ -224,6 +224,31 @@ export async function canReviewStaffApplication(
 ): Promise<boolean> {
   if (isManagementRole(ctx.role)) return true
   if (schoolId) return (await getSchoolLink(ctx, schoolId)) === 'lider'
-  if (ministryId) return (await getMinistryLink(ctx, ministryId)) === 'lider'
+  if (ministryId) {
+    if ((await getMinistryLink(ctx, ministryId)) === 'lider') return true
+    const ledSchoolIds = (await getMySchools(ctx)).filter(s => s.link === 'lider').map(s => s.id)
+    return (await getLinkedMinistryIds(ctx.orgId, ledSchoolIds)).includes(ministryId)
+  }
   return (await getMyMinistries(ctx)).some(m => m.link === 'lider')
+}
+
+/**
+ * Ministérios vinculados (schools.linked_ministry_id, migration 147) às
+ * escolas dadas. Escola vinculada e ministério são o mesmo time, e o
+ * candidato a obreiro chega por qualquer um dos dois (link do Quadro de
+ * Obreiros da escola → school_id; página/link do ministério → ministry_id).
+ * getMySchools já dá ao líder do ministério a escola vinculada; isto é o
+ * caminho inverso, usado SÓ no processo de inscrição de obreiro — não dá ao
+ * líder da escola chat/tarefas/membros do ministério. Sem isso, o líder da
+ * ETED Comunicadores (cadastrado na escola) não via quem se inscrevia pelo
+ * ministério de mesmo nome, que não tinha líder: só a gestão via.
+ */
+export async function getLinkedMinistryIds(orgId: string, schoolIds: string[]): Promise<string[]> {
+  if (schoolIds.length === 0) return []
+  const { data } = await createAdminClient().from('schools')
+    .select('linked_ministry_id')
+    .eq('organization_id', orgId)
+    .in('id', schoolIds)
+    .not('linked_ministry_id', 'is', null)
+  return (data ?? []).map(r => r.linked_ministry_id as string)
 }

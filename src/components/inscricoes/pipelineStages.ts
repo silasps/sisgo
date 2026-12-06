@@ -10,3 +10,18 @@ export function stagesFromFlags(labels: string[], flags: boolean[]): Stage[] {
     return { label, status: 'pending' as const }
   })
 }
+
+// Etapas do processo de obreiro — compartilhadas entre o card em /inscricoes
+// e "Candidatos em andamento" no Quadro de Obreiros (lib/staff/unitCandidates),
+// pra as duas telas contarem a mesma história.
+export const OBREIRO_STAGE_LABELS = ['Pré-inscrição', 'Formulário enviado', 'Recomendação do pastor', 'Verificação de antecedentes', 'Hospedagem', 'Aprovado']
+
+export function obreiroStagesFrom(f: {
+  formSubmitted: boolean
+  pastorDone: boolean
+  bgDone: boolean
+  hospedagemDone: boolean
+  approved: boolean
+}): Stage[] {
+  return stagesFromFlags(OBREIRO_STAGE_LABELS, [true, f.formSubmitted, f.pastorDone, f.bgDone, f.hospedagemDone, f.approved])
+}

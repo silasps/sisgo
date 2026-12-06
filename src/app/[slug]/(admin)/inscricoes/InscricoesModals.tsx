@@ -18,6 +18,7 @@ type ClassOption = { id: string; school_id: string; name: string; starts_at: str
 type MinistryOption = { id: string; name: string }
 type SchoolOption = { id: string; name: string }
 type CriarAction = (fd: FormData) => Promise<void>
+export type CriarPreInscricaoAction = (fd: FormData) => Promise<{ error?: string }>
 type EditarAction = (fd: FormData) => Promise<void>
 
 function DestinationSelect({ ministries, schools, defaultValue, className }: {
@@ -51,10 +52,12 @@ function DestinationSelect({ ministries, schools, defaultValue, className }: {
 // ── Nova pré-inscrição manual ──────────────────────────────────────────────
 
 export function NovaPreInscricaoButton({
-  openClasses, criarAction, slug, open: openProp, onOpenChange, hideTrigger,
+  openClasses, schools, criarAction, slug, open: openProp, onOpenChange, hideTrigger,
 }: {
   openClasses: ClassOption[]
-  criarAction: CriarAction
+  /** Escolas em que quem está logado pode cadastrar candidato (getPreInscricaoScope). */
+  schools: SchoolOption[]
+  criarAction: CriarPreInscricaoAction
   slug: string
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -65,13 +68,21 @@ export function NovaPreInscricaoButton({
   const open = openProp ?? openState
   const setOpen = onOpenChange ?? setOpenState
   const [loading, setLoading] = useState(false)
+  // Uma escola só (líder de uma escola): já vem selecionada — a 1ª turma
+  // aberta dela, ou "sem turma definida" se não houver.
+  const onlySchoolClass = schools.length === 1 ? openClasses.find(c => c.school_id === schools[0].id) : undefined
+  const defaultDestino = schools.length !== 1 ? '' : onlySchoolClass ? `turma:${onlySchoolClass.id}` : `escola:${schools[0].id}`
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setLoading(true)
     const fd = new FormData(e.currentTarget)
-    await criarAction(fd)
+    const result = await criarAction(fd)
     setLoading(false)
+    if (result?.error) {
+      toast.error(result.error)
+      return
+    }
     setOpen(false)
     toast.success('Pré-inscrição criada')
     router.refresh()
@@ -106,21 +117,32 @@ export function NovaPreInscricaoButton({
 
           <InternationalPhoneField phoneName="phone" />
 
-          {openClasses.length > 0 && (
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Escola / Turma de interesse</label>
-              <select name="class_id"
+          {/* Escola obrigatória: sem ela o candidato caía numa escola
+              qualquer da base (ver criarPreInscricaoManual). Cada escola
+              tem a opção "sem turma definida" pra quando a turma ainda não
+              está aberta. */}
+          <div>
+            <label className="block text-xs font-medium text-gray-600 mb-1">Escola / Turma de interesse *</label>
+            {schools.length > 0 ? (
+              <select name="destino" required defaultValue={defaultDestino}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400">
-                <option value="">Sem preferência</option>
-                {openClasses.map(c => (
-                  <option key={c.id} value={c.id}>
-                    {c.schoolName ?? 'ETED'} · {c.name}
-                    {c.starts_at ? ` · ${new Date(c.starts_at).toLocaleDateString('pt-BR')}` : ''}
-                  </option>
+                <option value="" disabled>Selecione a escola…</option>
+                {schools.map(s => (
+                  <optgroup key={s.id} label={s.name}>
+                    {openClasses.filter(c => c.school_id === s.id).map(c => (
+                      <option key={c.id} value={`turma:${c.id}`}>
+                        {s.name} · {c.name}
+                        {c.starts_at ? ` · ${new Date(c.starts_at).toLocaleDateString('pt-BR')}` : ''}
+                      </option>
+                    ))}
+                    <option value={`escola:${s.id}`}>{s.name} · sem turma definida</option>
+                  </optgroup>
                 ))}
               </select>
-            </div>
-          )}
+            ) : (
+              <p className="text-xs text-gray-500">Você não lidera nenhuma escola que recebe inscrições.</p>
+            )}
+          </div>
 
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Observação / mensagem</label>
@@ -133,7 +155,7 @@ export function NovaPreInscricaoButton({
               className="flex-1 px-4 py-2.5 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
               Cancelar
             </button>
-            <button type="submit" disabled={loading}
+            <button type="submit" disabled={loading || schools.length === 0}
               className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 disabled:opacity-60 rounded-lg transition-colors">
               {loading ? 'Criando…' : 'Criar pré-inscrição'}
             </button>
