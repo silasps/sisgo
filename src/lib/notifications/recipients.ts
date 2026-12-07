@@ -36,7 +36,7 @@ export async function getRecipientUserIds(
   // ministério vinculado à escola (linked_ministry_id, migration 147), que
   // também lidera a escola (ver getMySchools em lib/auth/unit-access).
   const ministryIdsToNotify = new Set<string>()
-  if (schoolId && ['interest_form', 'student_application', 'staff_application', 'staff_interest_form'].includes(eventType)) {
+  if (schoolId && ['interest_form', 'student_application', 'staff_application', 'staff_interest_form', 'staff_termination_request'].includes(eventType)) {
     const [{ data: leaders }, { data: school }] = await Promise.all([
       supabase.from('school_leaders').select('user_id').eq('school_id', schoolId),
       supabase.from('schools').select('linked_ministry_id').eq('id', schoolId).maybeSingle(),
@@ -49,7 +49,7 @@ export async function getRecipientUserIds(
   // Obreiro com destino ministério (pré-inscrição ou candidatura) → líderes
   // desse ministério — antes só a escola era considerada e líder de
   // ministério nunca era avisado.
-  if (ministryId && ['staff_application', 'staff_interest_form'].includes(eventType)) {
+  if (ministryId && ['staff_application', 'staff_interest_form', 'staff_termination_request'].includes(eventType)) {
     ministryIdsToNotify.add(ministryId)
     // Ministério com escola vinculada: é o mesmo time — quem está cadastrado
     // como líder da escola também é avisado (ver getLinkedMinistryIds).

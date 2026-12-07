@@ -227,3 +227,34 @@ export async function register(formData: FormData) {
   const needsEmailConfirm = !signUpData?.session
   return { success: true, needsEmailConfirm }
 }
+
+// "Esqueci minha senha": gera o link de recuperação no Supabase (admin) e
+// manda pelo nosso e-mail (Brevo). O link aponta pra /auth/redefinir-senha,
+// que valida o token e cai na tela de definir senha nova (primeiro-acesso).
+// Resposta sempre igual, exista ou não o e-mail — não revela quem tem conta.
+export async function solicitarRedefinicaoSenha(emailRaw: string): Promise<{ ok: true } | { error: string }> {
+  const email = emailRaw.trim().toLowerCase()
+  if (!/^\S+@\S+\.\S+$/.test(email)) return { error: 'Informe um e-mail válido.' }
+
+  const { createAdminClient } = await import('@/lib/supabase/admin')
+  const db = createAdminClient()
+  const { data, error } = await db.auth.admin.generateLink({ type: 'recovery', email })
+  if (error || !data?.properties?.hashed_token || !data.user) return { ok: true }
+
+  const { data: orgRow } = await db.from('organization_users')
+    .select('organization_id, organizations(name)').eq('user_id', data.user.id).eq('active', true)
+    .not('organization_id', 'is', null).limit(1).maybeSingle()
+  const org = (orgRow as unknown as { organization_id: string; organizations: { name: string } | null } | null)
+
+  const siteUrl = await getSiteUrl()
+  const fullName = (data.user.user_metadata as { full_name?: string } | null)?.full_name ?? ''
+  const { sendPasswordResetEmail } = await import('@/lib/email/sendPasswordResetEmail')
+  await sendPasswordResetEmail({
+    to: email,
+    name: fullName.trim().split(/\s+/)[0] || '',
+    organizationId: org?.organization_id ?? null,
+    organizationName: org?.organizations?.name ?? 'SISGO',
+    resetUrl: `${siteUrl}/auth/redefinir-senha?token_hash=${encodeURIComponent(data.properties.hashed_token)}`,
+  })
+  return { ok: true }
+}

@@ -20,6 +20,8 @@ import { getStaffSignupLink } from '@/lib/staff/signupLink'
 import { StaffSignupLinkCard } from '@/components/staff/StaffSignupLinkCard'
 import { getOpenStaffCandidatesForUnit } from '@/lib/staff/unitCandidates'
 import { UnitCandidatesCard } from '@/components/staff/UnitCandidatesCard'
+import { getOpenTerminationsForUnit, getUnitPeople } from '@/lib/staff/termination'
+import { UnitTerminationsCard } from '@/components/staff/termination/UnitTerminationsCard'
 import { getOpenProcessesForUnit, getServingUnitNames, isSameUnit } from '@/lib/processes'
 import type { UnitRef } from '@/lib/staff-loans'
 import { StaffRequestPersonField } from '@/components/staff/StaffRequestPersonField'
@@ -160,11 +162,13 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
   // link de inscrição daqui e ainda está no processo seletivo — mesma
   // visibilidade de /inscricoes (gestão, incl. lider_base, e líder da escola).
   const canSeeCandidates = isManagement || isLiderEted
-  const [unitProcesses, servingUnitNames, signupLink, candidates] = await Promise.all([
+  const [unitProcesses, servingUnitNames, signupLink, candidates, terminations, unitPeople] = await Promise.all([
     canWrite || isLiderEted ? getOpenProcessesForUnit(orgId, slug, unitRef) : Promise.resolve([]),
     canWrite || isLiderEted ? getServingUnitNames(orgId, unitRef) : Promise.resolve(new Map<string, string>()),
     canWrite || isLiderEted ? getStaffSignupLink({ orgId, slug, unit: unitRef, createdBy: user.id }) : Promise.resolve(null),
     canSeeCandidates ? getOpenStaffCandidatesForUnit(orgId, slug, unitRef) : Promise.resolve([]),
+    canSeeCandidates ? getOpenTerminationsForUnit(orgId, unitRef) : Promise.resolve([]),
+    canSeeCandidates ? getUnitPeople(unitRef) : Promise.resolve([]),
   ])
   const outgoingLoans = isLiderEted
     ? unitProcesses.filter(p => p.kind === 'emprestimo' && isSameUnit(p.fromUnit, unitRef))
@@ -385,6 +389,7 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
           inscricoesHref={`/${slug}/inscricoes?tab=obreiro`}
         />
       )}
+      {canSeeCandidates && <UnitTerminationsCard orgId={orgId} slug={slug} requests={terminations} people={unitPeople} />}
 
       {/* Liderança */}
       {isManagement && (

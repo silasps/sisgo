@@ -11,7 +11,8 @@ import { SetAsLeaderCard, type Leadership } from './SetAsLeaderCard'
 import { ResetPasswordCard } from './ResetPasswordCard'
 import { UpdateEmailCard } from './UpdateEmailCard'
 import { DesligarObreiroCard } from '../desligamento/DesligarObreiroCard'
-import { desligarObreiro } from '../desligamento/actions'
+import { concluirDesligamento } from '@/lib/staff/terminationActions'
+import { getOpenTerminationForPerson, getTerminationChecklist } from '@/lib/staff/termination'
 import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 import { addSchoolCoLeaderByPerson, removeSchoolLeader } from '../../../escolas/[id]/actions'
 import { addMinistryCoLeaderByPerson, removeMinistryLeader } from '../../../ministerios/[id]/actions'
@@ -138,6 +139,11 @@ export default async function PessoaAcessoPage({ params }: Props) {
       .map(r => ({ type: 'ministry' as const, id: r.ministry_id, name: r.ministries!.name })),
   ]
 
+  const [terminationRequest, terminationChecklist] = await Promise.all([
+    getOpenTerminationForPerson(org.id, personId),
+    getTerminationChecklist(org.id, personId),
+  ])
+
   const handleRemoverAcesso = async () => {
     'use server'
     await removerAcesso(personId, org.id)
@@ -181,6 +187,24 @@ export default async function PessoaAcessoPage({ params }: Props) {
           caso) apagar e recriar do zero — liberado pras mesmas 4 funções que
           já chegam nesta página (MANAGEMENT_ROLES já barrou o resto lá em
           cima): superadmin, admin_base, lider_base e dh. */}
+      <div className="bg-white rounded-xl border border-gray-200 p-5">
+        <h2 className="font-semibold text-gray-900 mb-2">Login</h2>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt className="text-gray-400">E-mail</dt>
+          <dd className="text-gray-900 break-all">{authUser.user?.email ?? '—'}</dd>
+          <dt className="text-gray-400">Último acesso</dt>
+          <dd className="text-gray-900">
+            {authUser.user?.last_sign_in_at
+              ? new Date(authUser.user.last_sign_in_at).toLocaleString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
+              : 'Nunca entrou'}
+          </dd>
+        </dl>
+        {(authUser.user?.user_metadata as Record<string, unknown> | undefined)?.must_change_password === true && (
+          <p className="mt-2 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+            Ainda não trocou a senha provisória — se disser que não consegue entrar, reenvie o acesso abaixo.
+          </p>
+        )}
+      </div>
       <ResetPasswordCard
         fullName={person.full_name}
         action={redefinirSenha.bind(null, staffProfile.user_id, personId, org.id, slug)}
@@ -193,8 +217,11 @@ export default async function PessoaAcessoPage({ params }: Props) {
       <DesligarObreiroCard
         fullName={person.full_name}
         slug={slug}
+        orgId={org.id}
         personId={personId}
-        action={desligarObreiro.bind(null, personId, org.id, user.id)}
+        request={terminationRequest}
+        checklist={terminationChecklist}
+        action={concluirDesligamento.bind(null, org.id, slug, personId)}
       />
       <form action={handleRemoverAcesso} className="bg-white rounded-xl border border-red-100 p-5">
         <h2 className="font-semibold text-gray-900 mb-1">Remover acesso</h2>

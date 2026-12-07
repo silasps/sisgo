@@ -45,3 +45,22 @@ export const TERMINATION_REASON_LABELS: Record<string, string> = {
   saude: 'Saúde',
   outro: 'Outro',
 }
+
+// Processo de desligamento (migration 175) — rótulos usados também nas telas
+// (arquivo sem dependência de servidor).
+export const OPEN_TERMINATION_STATUSES = ['aguardando_formulario', 'aguardando_lider', 'aguardando_dh'] as const
+export type TerminationStatus = (typeof OPEN_TERMINATION_STATUSES)[number] | 'concluido' | 'cancelado'
+
+export const TERMINATION_STATUS_LABEL: Record<TerminationStatus, string> = {
+  aguardando_formulario: 'Aguardando o formulário do obreiro',
+  aguardando_lider: 'Aguardando o OK do líder',
+  aguardando_dh: 'Aguardando o DH concluir',
+  concluido: 'Concluído',
+  cancelado: 'Cancelado',
+}
+
+export const AGREES_LABEL: Record<string, string> = { sim: 'Sim', em_parte: 'Em parte', nao: 'Não' }
+
+export const DECLARATION_TEXT =
+  'Declaro que estou solicitando o meu desligamento desta base e que as informações acima são verdadeiras.'
+

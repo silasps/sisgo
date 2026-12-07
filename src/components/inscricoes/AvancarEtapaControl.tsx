@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { ChevronRight } from 'lucide-react'
 import type { StageAdvance } from '@/lib/pipelineStageAdvance'
 
 type AdvanceParams = { applicationId: string; organizationId: string; slug: string; fromStage: string; toStage: string; reason: string }
@@ -42,9 +43,16 @@ export function AvancarEtapaControl({ currentStageLabel, fixed, action }: {
 
 export function AdvanceHistoryList({ advances, names }: { advances: StageAdvance[]; names: Record<string, string> }) {
   if (advances.length === 0) return null
+  // Recolhido por padrão: fica no cabeçalho fixo da candidatura e, com vários
+  // avanços, a lista empurrava o resto da tela pra baixo.
   return (
-    <div className="mt-3 space-y-1.5">
-      <p className="text-xs font-semibold text-gray-500">Avanços manuais</p>
+    <details className="group mt-3">
+      <summary className="inline-flex cursor-pointer select-none items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-gray-700 [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
+        Avanços manuais
+        <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-800">{advances.length}</span>
+      </summary>
+      <div className="mt-1.5 max-h-48 space-y-1.5 overflow-y-auto">
       {advances.map(a => (
         <div key={a.id} className="text-xs bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1.5">
           <p className="text-amber-800">
@@ -54,6 +62,7 @@ export function AdvanceHistoryList({ advances, names }: { advances: StageAdvance
           <p className="text-amber-700 mt-0.5">{a.reason}</p>
         </div>
       ))}
-    </div>
+      </div>
+    </details>
   )
 }

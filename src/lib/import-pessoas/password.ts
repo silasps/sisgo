@@ -10,3 +10,13 @@ export function generateDefaultPassword(fullName: string): string {
     .toLowerCase()
   return `${normalized || 'pessoa'}123`
 }
+
+// Senha automática do obreiro aprovado (finalizarObreiroCore): primeiro nome
+// + 3 dígitos aleatórios — ex. "andre482". Fácil de mandar por WhatsApp e,
+// diferente do "nome123", não dá pra adivinhar; o primeiro login força a
+// troca (must_change_password).
+export function generateFirstAccessPassword(fullName: string): string {
+  const base = generateDefaultPassword(fullName).replace(/123$/, '')
+  const digits = 100 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900)
+  return `${base}${digits}`
+}

@@ -42,10 +42,12 @@ export function ResetPasswordCard({ fullName, action, addPhoneAction }: Props) {
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 p-5">
-      <h2 className="font-semibold text-gray-900 mb-1">Redefinir senha</h2>
+      <h2 className="font-semibold text-gray-900 mb-1">Reenviar acesso</h2>
       <p className="text-xs text-gray-400 mb-3">
-        Gera uma senha provisória nova pra essa pessoa — útil se ela esqueceu a senha ou nunca
-        recebeu as credenciais. Não mexe no e-mail nem em nenhuma liderança/vínculo que ela já tenha.
+        Por segurança, a senha não fica guardada no sistema (nem para a gestão) — para reenviar o
+        acesso, gere uma senha provisória nova e mande por WhatsApp. Útil se a pessoa esqueceu a senha
+        ou perdeu a mensagem. Não mexe no e-mail nem em liderança/vínculo. Ela também pode fazer
+        sozinha em &ldquo;Esqueci minha senha&rdquo;, na tela de login.
       </p>
       <ConfirmDialog
         variant="warning"
@@ -61,7 +63,7 @@ export function ResetPasswordCard({ fullName, action, addPhoneAction }: Props) {
           type="button"
           className="flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 transition-colors"
         >
-          <KeyRound size={15} /> Gerar nova senha
+          <KeyRound size={15} /> Gerar senha nova e reenviar
         </button>
       </ConfirmDialog>
     </div>

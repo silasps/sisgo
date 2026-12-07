@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { SisgoLogo } from '@/components/layout/Logo'
 import { createClient } from '@/lib/supabase/client'
-import { getLoginRedirect, register, loginWithGoogle } from './actions'
+import { getLoginRedirect, register, loginWithGoogle, solicitarRedefinicaoSenha } from './actions'
 
 const SERVER_ACTION_ERROR = 'A resposta do servidor foi interrompida. Atualize a página e tente novamente.'
 
@@ -22,7 +22,12 @@ function LoginPageInner() {
   const [tab, setTab] = useState<'login' | 'cadastro'>(
     params.get('tab') === 'cadastro' ? 'cadastro' : 'login'
   )
-  const [error, setError] = useState<string | null>(null)
+  // Link do e-mail de redefinição vencido/usado volta pra cá com ?reset=invalid.
+  const [error, setError] = useState<string | null>(
+    params.get('reset') === 'invalid' ? 'Esse link de redefinição venceu ou já foi usado. Peça um novo em "Esqueci minha senha".' : null,
+  )
+  const [forgot, setForgot] = useState(false)
+  const [forgotSent, setForgotSent] = useState(false)
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState<string | null>(null)
   const [showPassword, setShowPassword] = useState(false)
@@ -254,13 +259,47 @@ function LoginPageInner() {
         </div>
 
         {/* Login */}
-        {tab === 'login' && (
+        {tab === 'login' && !forgot && (
           <form onSubmit={handleLogin} className="space-y-4">
             <Field label="E-mail" name="email" type="email" placeholder="seu@email.com" />
-            <Field label="Senha" name="password" type="password" placeholder="••••••••" />
+            <div>
+              <Field label="Senha" name="password" type="password" placeholder="••••••••" />
+              <button type="button" onClick={() => { setForgot(true); setForgotSent(false); setError(null) }}
+                className="mt-1.5 text-xs font-medium text-gray-400 hover:text-white transition-colors">
+                Esqueci minha senha
+              </button>
+            </div>
             {error && <Err msg={error} />}
             <SubmitBtn loading={loading} label="Entrar" loadingLabel="Entrando..." />
           </form>
+        )}
+
+        {/* Esqueci minha senha — link por e-mail pra criar senha nova */}
+        {tab === 'login' && forgot && (
+          forgotSent ? (
+            <div className="space-y-4">
+              <p className="text-sm text-green-300 bg-green-500/10 border border-green-500/20 rounded-lg px-3 py-2.5">
+                Se esse e-mail estiver cadastrado, enviamos um link para você criar uma senha nova. Confira também a caixa de spam.
+              </p>
+              <button type="button" onClick={() => setForgot(false)} className="w-full text-sm text-gray-400 hover:text-white">← Voltar ao login</button>
+            </div>
+          ) : (
+            <form className="space-y-4" onSubmit={async e => {
+              e.preventDefault()
+              setLoading(true); setError(null)
+              const res = await solicitarRedefinicaoSenha(String(new FormData(e.currentTarget).get('email') ?? ''))
+                .catch(() => ({ error: 'Não foi possível enviar agora. Tente de novo em instantes.' }))
+              setLoading(false)
+              if ('error' in res) { setError(res.error); return }
+              setForgotSent(true)
+            }}>
+              <p className="text-sm text-gray-300">Informe o e-mail do seu acesso. Vamos mandar um link para você criar uma senha nova.</p>
+              <Field label="E-mail" name="email" type="email" placeholder="seu@email.com" />
+              {error && <Err msg={error} />}
+              <SubmitBtn loading={loading} label="Enviar link" loadingLabel="Enviando..." />
+              <button type="button" onClick={() => { setForgot(false); setError(null) }} className="w-full text-sm text-gray-400 hover:text-white">← Voltar ao login</button>
+            </form>
+          )
         )}
 
         {/* Cadastro */}

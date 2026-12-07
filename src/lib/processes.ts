@@ -272,13 +272,17 @@ export async function getProcessesForPerson(orgId: string, slug: string, personI
 /** Totais pro menu: tudo em andamento e quanto disso espera o DH. */
 export async function getProcessCounts(orgId: string): Promise<{ open: number; awaitingDh: number }> {
   const sb = createAdminClient()
-  const [{ data: loans }, { data: transfers }] = await Promise.all([
+  const [{ data: loans }, { data: transfers }, { data: terminations }] = await Promise.all([
     sb.from('staff_loans').select('status').eq('organization_id', orgId).in('status', LOAN_OPEN_STATUSES),
     sb.from('ministry_transfers').select('status').eq('organization_id', orgId).in('status', TRANSFER_OPEN_STATUSES),
+    // Desligamentos (lib/staff/termination) também aparecem em /processos.
+    sb.from('staff_termination_requests').select('status').eq('organization_id', orgId)
+      .in('status', ['aguardando_formulario', 'aguardando_lider', 'aguardando_dh']),
   ])
   const stages = [
     ...(loans ?? []).map(l => LOAN_STAGE[l.status as string]),
     ...(transfers ?? []).map(t => TRANSFER_STAGE[t.status as string]),
+    ...(terminations ?? []).map(t => (t.status === 'aguardando_dh' ? 'dh' : 'lider_origem')),
   ]
   return { open: stages.length, awaitingDh: stages.filter(s => s === 'dh').length }
 }

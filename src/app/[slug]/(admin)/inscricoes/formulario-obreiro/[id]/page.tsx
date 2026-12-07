@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { getRolePreview } from '@/lib/role-preview'
 import { canReviewStaffApplication } from '@/lib/auth/unit-access'
-import { Pencil } from 'lucide-react'
+import { Pencil, KeyRound } from 'lucide-react'
 import { PipelineStepper } from '@/components/inscricoes/PipelineStepper'
 import { stagesFromFlags } from '@/components/inscricoes/pipelineStages'
 import { AvancarEtapaControl, AdvanceHistoryList } from '@/components/inscricoes/AvancarEtapaControl'
@@ -23,8 +23,13 @@ import { StickyPageHeader } from '@/components/inscricoes/StickyPageHeader'
 import { SectionCard } from '@/components/inscricoes/SectionCard'
 import { getPersonFinanceSummary, type PersonFinanceSummary } from '@/lib/finance/personFinanceStatus'
 import { PersonFinanceBadge } from '@/components/finance/PersonFinanceBadge'
+import { SectionNav, type SectionNavItem } from '@/components/inscricoes/SectionNav'
+import { finalizarObreiroCore } from '@/lib/staff/finalizarObreiro'
+import { adicionarTelefonePessoa, marcarCredencialEnviada } from '../../../pessoas/[personId]/acesso/actions'
+import { AprovarObreiroButton } from './AprovarObreiroButton'
+import { computeObreiroPendencias } from '@/lib/staff/obreiroPendencias'
 
-type Props = { params: Promise<{ slug: string; id: string }> }
+type Props = { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ aprovar?: string }> }
 
 type FormSection = { title: string; fields: { label: string; key: string; type?: 'textarea' | 'institution_schools' | 'languages' | 'warning' | 'date_anos' | 'children' }[] }
 
@@ -415,8 +420,9 @@ const STATUS_LABELS: Record<string, string> = {
   aprovado: 'Aprovado', reprovado: 'Reprovado', cancelado: 'Cancelado',
 }
 
-export default async function FormularioObreiroViewerPage({ params }: Props) {
+export default async function FormularioObreiroViewerPage({ params, searchParams }: Props) {
   const { slug, id } = await params
+  const { aprovar } = await searchParams
 
   const supabase = await createClient()
   const sb = createAdminClient()
@@ -644,6 +650,47 @@ export default async function FormularioObreiroViewerPage({ params }: Props) {
   const stages = stagesFromFlags(STAGE_LABELS, naturalFlags.map((f, i) => f || advancedLabels.has(STAGE_LABELS[i])))
   const currentStageLabel = stages.find(s => s.status === 'current')?.label ?? null
 
+  const visibleSections = SECTIONS.map((section, sIdx) => ({ section, sIdx, sKey: `s${sIdx + 1}` })).filter(({ section, sIdx, sKey }) => {
+    const sData = sectionData[sKey] ?? {}
+    return sIdx === 0 || section.fields.some(f => {
+      const v = sData[f.key] ?? allFields[f.key]
+      return typeof v === 'string' && v.trim()
+    })
+  })
+  // Pastor pendente (mesmo nunca solicitado) também mostra a seção: é lá que o DH registra o "pular etapa".
+  const pastorPendente = pastorRef?.status !== 'enviado' && !app.pastor_reference_skip_reason && !['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
+  const showReferencias = !!(pastorRef || amigoRef || liderancaRef || app.pastor_reference_skip_reason || responsavelRef || isMinorCandidate || pastorPendente)
+  const showHospitalidade = !!(canRequestHospedagem || app.hospedagem_skip_reason)
+  const showExAlunoFinance = !!(wasStudentBefore && exAlunoFinanceSummary)
+  const isFinal = ['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
+  const pendencias = isFinal ? [] : computeObreiroPendencias({
+    pastorStatus: pastorRef?.status,
+    pastorSkipped: !!app.pastor_reference_skip_reason,
+    isMinor: isMinorCandidate,
+    responsavelStatus: responsavelRef?.status,
+    checks: backgroundChecks ?? [],
+    hospStatus: hospRequest?.status,
+    hospSkipped: !!app.hospedagem_skip_reason,
+  }).map(p => ({ ...p, prefill: stageAdvances.find(a => a.to_stage === p.stage)?.reason }))
+  const alertSections = new Set(pendencias.map(p => p.sectionId))
+  const sectionNavBase: SectionNavItem[] = [
+    ...(showExAlunoFinance ? [{ id: 'financeiro-ex-aluno', label: 'Financeiro (ex-aluno)' }] : []),
+    ...visibleSections.map(({ section, sKey }) => ({ id: `sec-${sKey}`, label: section.title })),
+    ...(documentEntries.length > 0 ? [{ id: 'documentos', label: 'Documentos' }] : []),
+    ...(showReferencias ? [{ id: 'referencias', label: 'Referências' }] : []),
+    { id: 'antecedentes', label: 'Antecedentes' },
+    ...(showHospitalidade ? [{ id: 'hospitalidade', label: 'Hospitalidade' }] : []),
+  ]
+  const sectionNav = sectionNavBase.map(i => ({ ...i, alert: alertSections.has(i.id) }))
+  const readyWithPendencias = currentStageLabel === 'Aprovado' && pendencias.length > 0
+
+  // Atalho de aprovação no topo: só DH, só quando falta apenas aprovar.
+  const canQuickApprove = canManagePastorSkip && currentStageLabel === 'Aprovado' && !!app.person_id && !isFinal
+  async function finalizarObreiro(fd: FormData) {
+    'use server'
+    return finalizarObreiroCore(slug, fd)
+  }
+
   return (
     <>
       <RefreshOnFocus />
@@ -674,26 +721,61 @@ export default async function FormularioObreiroViewerPage({ params }: Props) {
                 />
               )}
               <AdvanceHistoryList advances={stageAdvances} names={Object.fromEntries(advancerNames)} />
+              {readyWithPendencias && (
+                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                  ⚠ Pronto para aprovar, mas com {pendencias.length === 1 ? '1 pendência' : `${pendencias.length} pendências`}:{' '}
+                  {pendencias.map(p => p.title).join(' · ')}
+                </p>
+              )}
             </div>
           </div>
-          <Link
-            href={`/${slug}/inscricoes/formulario-obreiro/${id}/editar`}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-white text-amber-700 font-semibold text-sm rounded-xl border border-amber-200 hover:bg-amber-50 transition-colors shrink-0"
-          >
-            <Pencil className="size-3.5 inline -mt-0.5" /> Preencher / editar formulário
-          </Link>
+          <div className="flex shrink-0 flex-col items-end gap-2">
+            {/* Depois de aprovado: atalho pro login da pessoa (reenviar acesso, trocar e-mail). */}
+            {app.status === 'aprovado' && canManageChecks && app.person_id && (
+              <Link href={`/${slug}/pessoas/${app.person_id}/acesso`}
+                className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-4 py-2 text-sm font-semibold text-indigo-700 transition-colors hover:bg-indigo-50">
+                <KeyRound className="size-4" /> Acesso e senha
+              </Link>
+            )}
+            {canQuickApprove && (
+              <AprovarObreiroButton
+                item={{
+                  id, personId: app.person_id!, ministryId: app.ministry_id ?? null, nome: nomeCandidato,
+                  email: allFields.email || preform?.email || null,
+                  financeSummary: exAlunoFinanceSummary ?? null,
+                }}
+                orgId={app.organization_id}
+                pendencias={pendencias}
+                manualAdvances={stageAdvances.length}
+                reviewTargetId={sectionNav[0].id}
+                autoOpen={aprovar === '1'}
+                finalizarObreiro={finalizarObreiro}
+                addPhoneAction={adicionarTelefonePessoa.bind(null, app.person_id!)}
+                markSentAction={marcarCredencialEnviada}
+              />
+            )}
+            <Link
+              href={`/${slug}/inscricoes/formulario-obreiro/${id}/editar`}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-white text-amber-700 font-semibold text-sm rounded-xl border border-amber-200 hover:bg-amber-50 transition-colors"
+            >
+              <Pencil className="size-3.5 inline -mt-0.5" /> Preencher / editar formulário
+            </Link>
+          </div>
         </div>
         {app.edited_at && (
           <p className="max-w-3xl mx-auto text-xs text-gray-400 mt-1.5">
             Editado por {editedByName ?? 'um administrador'} em {new Date(app.edited_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })}
           </p>
         )}
+        <div className="max-w-3xl mx-auto">
+          <SectionNav items={sectionNav} />
+        </div>
       </header>
       }>
 
       <main className="max-w-3xl mx-auto px-4 sm:px-6 py-6 space-y-4">
-        {wasStudentBefore && exAlunoFinanceSummary && (
-          <SectionCard title="Situação financeira (ex-aluno)">
+        {showExAlunoFinance && exAlunoFinanceSummary && (
+          <SectionCard id="financeiro-ex-aluno" title="Situação financeira (ex-aluno)">
             <p className="text-xs text-gray-500 mb-2">
               Este candidato já foi aluno da instituição — situação financeira para sua avaliação. Não bloqueia a aprovação.
             </p>
@@ -721,17 +803,10 @@ export default async function FormularioObreiroViewerPage({ params }: Props) {
           )
         })()}
 
-        {SECTIONS.map((section, sIdx) => {
-          const sKey = `s${sIdx + 1}`
+        {visibleSections.map(({ section, sKey }) => {
           const sData = sectionData[sKey] ?? {}
-          const hasData = section.fields.some(f => {
-            const v = sData[f.key] ?? allFields[f.key]
-            return typeof v === 'string' && v.trim()
-          })
-          if (!hasData && sIdx > 0) return null
-
           return (
-            <SectionCard key={sKey} title={section.title}>
+            <SectionCard key={sKey} id={`sec-${sKey}`} title={section.title}>
               {section.fields.map(f => (
                 <FieldRow key={f.key} label={f.label}
                   value={f.key === 'ministerio_escolhido' ? (ministry?.name ?? sData[f.key]) : (sData[f.key] ?? allFields[f.key])}
@@ -742,7 +817,7 @@ export default async function FormularioObreiroViewerPage({ params }: Props) {
         })}
 
         {documentEntries.length > 0 && (
-          <SectionCard title="Documentos enviados">
+          <SectionCard id="documentos" title="Documentos enviados">
             <div className="pt-3">
               <DocumentPreviewGrid
                 documents={documentEntries.map(({ key, label, doc, url }) => ({
@@ -754,7 +829,7 @@ export default async function FormularioObreiroViewerPage({ params }: Props) {
         )}
 
         {/* Referências */}
-        {(pastorRef || amigoRef || liderancaRef || app.pastor_reference_skip_reason || responsavelRef || isMinorCandidate) && (
+        {showReferencias && (
           <SectionCard id="referencias" title="Referências">
             <div className="py-2">
               <p className="text-xs font-semibold text-gray-500 mb-1">Pastor / Líder (obrigatória)</p>
@@ -865,7 +940,7 @@ export default async function FormularioObreiroViewerPage({ params }: Props) {
         </SectionCard>
 
         {/* Hospitalidade — solicitação pode ser feita a qualquer momento, bloqueia a aprovação final */}
-        {(canRequestHospedagem || app.hospedagem_skip_reason) && (
+        {showHospitalidade && (
           <SectionCard id="hospitalidade" title="Hospitalidade">
             <div className="space-y-3">
               {canRequestHospedagem && (

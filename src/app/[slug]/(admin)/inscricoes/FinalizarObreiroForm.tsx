@@ -28,13 +28,15 @@ type Props = {
   finalizarObreiro: (formData: FormData) => Promise<{ error: string } | CreatedAccess>
   addPhoneAction: (formData: FormData) => Promise<{ error: string } | { ok: true; phone: string }>
   markSentAction: (orgUserId: string) => Promise<void>
+  /** Campos extras enviados junto (ex.: justificativa_<pendência> do modal de aprovação). */
+  extraFields?: Record<string, string>
 }
 
 // Última etapa de finalizar um obreiro: cria o login e, em vez de só
 // redirecionar com uma mensagem de sucesso, mostra e-mail/senha prontos com
 // botão de enviar por WhatsApp — igual ao resto do sistema que cria acesso
 // (ver CriarAcessoForm / AccountCredentialsCard).
-export function FinalizarObreiroForm({ item, orgId, bgConcern, bgPending, finalizarObreiro, addPhoneAction, markSentAction }: Props) {
+export function FinalizarObreiroForm({ item, orgId, bgConcern, bgPending, finalizarObreiro, addPhoneAction, markSentAction, extraFields }: Props) {
   const router = useRouter()
   const [created, setCreated] = useState<CreatedAccess | null>(null)
   const [isPending, startTransition] = useTransition()
@@ -79,6 +81,7 @@ export function FinalizarObreiroForm({ item, orgId, bgConcern, bgPending, finali
       <input type="hidden" name="person_id" value={item.personId ?? ''} />
       <input type="hidden" name="ministry_id" value={item.ministryId ?? ''} />
       <input type="hidden" name="name" value={item.nome} />
+      {Object.entries(extraFields ?? {}).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <input
         name="email"
         type="email"
@@ -87,14 +90,9 @@ export function FinalizarObreiroForm({ item, orgId, bgConcern, bgPending, finali
         placeholder="E-mail de login"
         className={INPUT}
       />
-      <input
-        name="password"
-        type="password"
-        required
-        minLength={6}
-        placeholder="Senha temporária"
-        className={INPUT}
-      />
+      <p className="text-xs text-gray-500">
+        A senha provisória é gerada automaticamente (primeiro nome + 3 números) e aparece na próxima tela para enviar por WhatsApp. A pessoa troca no primeiro acesso.
+      </p>
       {(bgConcern || bgPending) && (
         <label className="flex items-start gap-2 text-sm text-amber-800">
           <input type="checkbox" required className="mt-0.5" />

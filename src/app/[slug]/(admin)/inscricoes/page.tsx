@@ -25,8 +25,6 @@ import { criarPreInscricaoManual, criarPreInscricaoObreiroManual } from './actio
 import { SearchBar } from '@/components/ui/SearchBar'
 import { getPeopleFinanceSummaries, type PersonFinanceSummary } from '@/lib/finance/personFinanceStatus'
 import { notifyFinancePendency } from '@/lib/finance/notifyFinancePendency'
-import { lookupPersonPhone, buildWelcomeWhatsappMessage } from '@/lib/staff/accountCredentials'
-import { adicionarTelefonePessoa, marcarCredencialEnviada, type CreatedAccess } from '../pessoas/[personId]/acesso/actions'
 
 type Props = {
   params: Promise<{ slug: string }>
@@ -65,6 +63,8 @@ type InscricaoItem = {
   refSummary?: RefSummary | null
   pastorSkipped?: boolean
   hospedagemSkipped?: boolean
+  /** Etapas avançadas manualmente pelo DH (pipeline_stage_advances). */
+  advancedStages?: string[]
   hospedagemResolved?: boolean
   hospedagemStatus?: string | null
   hospedagemArrivalDate?: string | null
@@ -675,213 +675,6 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       leader_word: leaderWord,
       leader_word_shared: leaderWordShared,
     }).eq('id', id)
-  }
-
-  async function finalizarObreiro(formData: FormData): Promise<{ error: string } | CreatedAccess> {
-    'use server'
-    const { createAdminClient: adm } = await import('@/lib/supabase/admin')
-    const { createClient } = await import('@/lib/supabase/server')
-    const { redirect: redir } = await import('next/navigation')
-    const db = adm()
-    const authClient = await createClient()
-    const id = formData.get('id') as string
-    const orgIdForm = formData.get('org_id') as string
-    const personId = formData.get('person_id') as string
-    const ministryId = (formData.get('ministry_id') as string | null) || null
-    const email = (formData.get('email') as string).trim().toLowerCase()
-    const password = formData.get('password') as string
-    const now = new Date().toISOString()
-    if (!id || !orgIdForm || !personId || !email || !password) return { error: 'Dados obrigatórios faltando.' }
-
-    const { data: { user: actingUser } } = await authClient.auth.getUser()
-    const { data: orgUsers } = await authClient
-      .from('organization_users')
-      .select('organization_id, roles(name)')
-      .eq('user_id', actingUser?.id ?? '')
-      .eq('active', true)
-
-    const memberships = (orgUsers ?? []) as unknown as Array<{ organization_id: string | null; roles: { name: string } | null }>
-    const role = memberships.find(row => row.roles?.name === 'superadmin')?.roles?.name
-      ?? memberships.find(row => row.organization_id === orgIdForm)?.roles?.name
-      ?? ''
-    if (!['superadmin', 'admin_base', 'lider_base', 'dh'].includes(role)) return { error: 'Sem permissão para finalizar.' }
-
-    const { data: pastorRef } = await db.from('reference_forms')
-      .select('status').eq('staff_application_id', id).eq('type', 'pastor').maybeSingle()
-    const { data: skipRow } = await db.from('staff_applications')
-      .select('pastor_reference_skip_reason, hospedagem_skip_reason, leader_word, leader_word_shared, interest_form_id, form_data').eq('id', id).maybeSingle()
-    if (pastorRef?.status !== 'enviado' && !skipRow?.pastor_reference_skip_reason) {
-      redir(`/${slug}/inscricoes?tab=obreiro&flash_error=${encodeURIComponent('Referência do pastor pendente — aguarde a resposta ou registre uma justificativa para pular esta etapa.')}`)
-      return { error: 'Referência do pastor pendente.' }
-    }
-
-    const { data: hospRequest } = await db.from('service_requests')
-      .select('status').eq('staff_application_id', id).eq('request_type', 'hospedagem_obreiro')
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
-    if (hospRequest?.status !== 'resolvido' && !skipRow?.hospedagem_skip_reason) {
-      redir(`/${slug}/inscricoes?tab=obreiro&flash_error=${encodeURIComponent('Hospedagem pendente — aguarde a resposta da hospitalidade ou registre uma justificativa para pular esta etapa.')}`)
-      return { error: 'Hospedagem pendente.' }
-    }
-
-    const { data: { users } } = await db.auth.admin.listUsers({ perPage: 1000 })
-    const existingAuthUser = users.find(authUser => authUser.email?.toLowerCase() === email)
-    let userId = existingAuthUser?.id
-
-    if (!userId) {
-      const fullName = formData.get('name') as string
-      const { data: created, error } = await db.auth.admin.createUser({
-        email,
-        password,
-        email_confirm: true,
-        user_metadata: { full_name: fullName },
-      })
-      if (error || !created.user) return { error: error?.message ?? 'Não foi possível criar o login.' }
-      userId = created.user.id
-
-      // Reaproveita a foto já enviada no formulário de inscrição (seção 10)
-      // como avatar inicial — só faz sentido pra conta recém-criada, nunca
-      // sobrescrevendo um avatar que a pessoa já tenha escolhido depois.
-      const s10 = (skipRow as unknown as { form_data?: Record<string, unknown> } | null)?.form_data?.s10 as
-        { doc_foto?: { path?: string } } | undefined
-      const photoPath = s10?.doc_foto?.path
-      if (photoPath) {
-        const { copyApplicationPhotoToAvatar } = await import('@/lib/auth/copyApplicationPhotoToAvatar')
-        const avatarUrl = await copyApplicationPhotoToAvatar('staff-application-documents', photoPath, userId)
-        if (avatarUrl) {
-          await db.auth.admin.updateUserById(userId, { user_metadata: { full_name: fullName, avatar_url: avatarUrl } })
-        }
-      }
-    }
-
-    let orgUserId = ''
-    const { data: ministryRole } = await db.from('roles').select('id').eq('name', 'obreiro_ministerio').single()
-    if (ministryRole) {
-      const { data: existingOrgUser } = await db
-        .from('organization_users')
-        .select('id')
-        .eq('organization_id', orgIdForm)
-        .eq('user_id', userId)
-        .maybeSingle()
-      if (existingOrgUser) {
-        await db.from('organization_users').update({ role_id: ministryRole.id, active: true, updated_at: now }).eq('id', existingOrgUser.id)
-        orgUserId = existingOrgUser.id
-      } else {
-        const { data: newOrgUser } = await db.from('organization_users')
-          .insert({ organization_id: orgIdForm, user_id: userId, role_id: ministryRole.id, active: true })
-          .select('id').single()
-        orgUserId = newOrgUser?.id ?? ''
-      }
-    }
-
-    const { data: existingProfile } = await db.from('staff_profiles').select('id, active').eq('person_id', personId).maybeSingle()
-    const profilePayload = {
-      organization_id: orgIdForm,
-      person_id: personId,
-      role_title: 'Obreiro',
-      area: ministryId ? null : 'Base',
-      active: true,
-      user_id: userId,
-      accepted_by: actingUser?.id ?? null,
-      accepted_at: now,
-    }
-    if (existingProfile) {
-      await db.from('staff_profiles').update(profilePayload).eq('id', existingProfile.id)
-    } else {
-      await db.from('staff_profiles').insert(profilePayload)
-    }
-
-    // Marca no histórico da pessoa (person_status_history) o início desse
-    // período como obreiro — só quando não estava ativa antes, pra não gerar
-    // linha duplicada num reenvio. É o que permite reconhecer, anos depois,
-    // que alguém já foi obreiro (e desde quando) mesmo após ficar inativo.
-    if (!existingProfile?.active) {
-      await db.from('person_status_history').insert({
-        person_id: personId,
-        status: 'obreiro',
-        started_at: now,
-        created_by: actingUser?.id ?? null,
-      })
-    }
-
-    if (ministryId) {
-      const { data: memberRole } = await db.from('ministry_roles').select('id').eq('ministry_id', ministryId).eq('name', 'Membro').maybeSingle()
-      await db.from('ministry_members').upsert({
-        ministry_id: ministryId,
-        person_id: personId,
-        ministry_role_id: memberRole?.id ?? null,
-        active: true,
-        joined_at: now,
-      }, { onConflict: 'ministry_id,person_id' })
-    }
-
-    await db.from('staff_applications').update({
-      status: 'aprovado',
-      reviewed_at: now,
-      reviewed_by: actingUser?.id ?? null,
-      dh_finalized_at: now,
-      dh_finalized_by: actingUser?.id ?? null,
-    }).eq('id', id)
-
-    await db.from('person_status_history').insert({
-      person_id: personId,
-      status: 'obreiro',
-      started_at: now,
-      created_by: actingUser?.id ?? null,
-    })
-
-    const notifyCandidate = formData.get('notify_candidate') === 'on'
-    const notifyLeader = formData.get('notify_leader') === 'on'
-    if (notifyCandidate || notifyLeader) {
-      let leaderEmail: string | null = null
-      if (notifyLeader && ministryId) {
-        const { data: leaderRow } = await db.from('ministry_leaders').select('user_id').eq('ministry_id', ministryId).maybeSingle()
-        if (leaderRow?.user_id) {
-          const { data: leaderUser } = await db.auth.admin.getUserById(leaderRow.user_id)
-          leaderEmail = leaderUser.user?.email ?? null
-        }
-      }
-      await notifyFinancePendency({
-        organizationId: orgIdForm,
-        personId,
-        personName: (formData.get('name') as string | null) || 'Pessoa',
-        notifyCandidate,
-        notifyLeaderEmail: leaderEmail,
-      })
-    }
-
-    // E-mail de aprovação — best-effort, não bloqueia o redirect
-    const { data: orgRow } = await db.from('organizations').select('name, email').eq('id', orgIdForm).maybeSingle()
-    let ministryName: string | null = null
-    if (ministryId) {
-      const { data: ministryRow } = await db.from('ministries').select('name').eq('id', ministryId).maybeSingle()
-      ministryName = ministryRow?.name ?? null
-    }
-    let candidateLanguage: string | null | undefined
-    if (skipRow?.interest_form_id) {
-      const { data: interestForm } = await db.from('staff_interest_forms')
-        .select('language').eq('id', skipRow.interest_form_id).maybeSingle()
-      candidateLanguage = interestForm?.language
-    }
-    const { sendStaffApprovalEmail } = await import('@/lib/email/sendStaffApprovalEmail')
-    sendStaffApprovalEmail({
-      to: email,
-      candidateName: (formData.get('name') as string | null) || 'Obreiro',
-      organizationName: orgRow?.name ?? 'Organização',
-      ministryName,
-      replyTo: orgRow?.email || 'noreply@sisgomission.com',
-      organizationId: orgIdForm,
-      language: candidateLanguage,
-      leaderWord: skipRow?.leader_word_shared ? skipRow.leader_word : null,
-    }).catch(() => {})
-
-    const phone = await lookupPersonPhone(db, personId)
-    const loginUrl = `https://www.sisgomission.com/${slug}`
-    const whatsappMessage = buildWelcomeWhatsappMessage({
-      fullName: (formData.get('name') as string) || 'Obreiro',
-      orgName: orgRow?.name ?? 'sua base',
-      loginUrl, email, password,
-    })
-    return { ok: true, email, password, phone, orgUserId, whatsappMessage }
   }
 
   async function disponibilizarFormulario(formData: FormData) {
@@ -1728,8 +1521,12 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       const ministry = r.ministries as { name: string } | null
       const school = r.schools as { name: string } | null
 
-      // Se veio de interest_form e está em rascunho, já aparece como pré-inscrição acima
-      if (r.interest_form_id && r.status === 'rascunho') continue
+      // Rascunho nunca é candidatura aqui: se veio de interest_form, já aparece
+      // como pré-inscrição acima; se não veio, é o cadastro de quem JÁ é
+      // obreiro (import de pessoas cria um rascunho pra pessoa completar os
+      // dados — ver lib/import-pessoas) e não tem nada a ver com processo
+      // seletivo. Eram 154 desses aparecendo como "Candidatura".
+      if (r.status === 'rascunho') continue
 
       if (isFinalizado(r.status) && r.refusal_reason) {
         historico.push({
@@ -1795,6 +1592,18 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
           item.bgCheckSummary = summaries.get(item.staffApplicationId) ?? null
           item.backgroundChecks = rowsByApp.get(item.staffApplicationId) ?? []
         }
+      }
+
+      // Avanço manual de etapa (tela da candidatura) — sem isso o card ficava
+      // parado numa etapa que a candidatura já mostra como concluída.
+      const { data: advances } = await sb.from('pipeline_stage_advances')
+        .select('application_id, to_stage').eq('application_type', 'obreiro').in('application_id', obreiroAppIds)
+      const advancedByApp = new Map<string, string[]>()
+      for (const a of (advances ?? []) as Array<{ application_id: string; to_stage: string }>) {
+        advancedByApp.set(a.application_id, [...(advancedByApp.get(a.application_id) ?? []), a.to_stage])
+      }
+      for (const item of items) {
+        if (item.tipo === 'obreiro' && item.staffApplicationId) item.advancedStages = advancedByApp.get(item.staffApplicationId)
       }
 
       const { data: hospRequests } = await sb
@@ -2033,9 +1842,6 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
           aprovar={aprovar}
           salvarPalavraLider={salvarPalavraLider}
           assumirPreInscricaoObreiro={assumirPreInscricaoObreiro}
-          finalizarObreiro={finalizarObreiro}
-          addPhoneAction={adicionarTelefonePessoa}
-          markSentAction={marcarCredencialEnviada}
           disponibilizarFormulario={disponibilizarFormulario}
           disponibilizarFormularioObreiro={disponibilizarFormularioObreiro}
           editarPreInscricao={editarPreInscricao}

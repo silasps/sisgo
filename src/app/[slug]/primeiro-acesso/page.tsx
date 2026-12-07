@@ -25,7 +25,7 @@ export default async function PrimeiroAcessoPage({ params }: Props) {
           <>
             <h1 className="text-lg font-semibold text-gray-900">Defina sua senha</h1>
             <p className="text-sm text-gray-500 mt-1 mb-5">
-              Sua conta foi criada com uma senha padrão. Antes de continuar, defina uma senha só sua.
+              Antes de continuar, defina uma senha nova, só sua.
             </p>
             <TrocarSenhaInicialForm slug={slug} />
           </>

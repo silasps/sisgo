@@ -2,6 +2,9 @@ import { createClient } from '@/lib/supabase/server'
 import { Header } from '@/components/layout/Header'
 import { redirect } from 'next/navigation'
 import { AccountSettingsForm } from './AccountSettingsForm'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { getOpenTerminationForPerson } from '@/lib/staff/termination'
+import { MeuDesligamentoSection } from '@/components/staff/termination/MeuDesligamentoSection'
 
 type Props = { params: Promise<{ slug: string }> }
 
@@ -26,6 +29,14 @@ export default async function ContaPage({ params }: Props) {
     ? metadata.avatar_url
     : null
 
+  // Obreiro ativo nesta base: pode pedir desligamento / acompanhar o pedido.
+  const db = createAdminClient()
+  const { data: org } = await db.from('organizations').select('id').eq('slug', slug).maybeSingle()
+  const { data: staff } = org
+    ? await db.from('staff_profiles').select('person_id').eq('organization_id', org.id).eq('user_id', user.id).eq('active', true).limit(1).maybeSingle()
+    : { data: null }
+  const terminationRequest = org && staff ? await getOpenTerminationForPerson(org.id, staff.person_id) : null
+
   return (
     <>
       <Header title="Minha conta" backHref={`/${slug}/dashboard`} />
@@ -38,6 +49,7 @@ export default async function ContaPage({ params }: Props) {
           avatarUrl={avatarUrl}
           identities={identities}
         />
+        {org && staff && <MeuDesligamentoSection orgId={org.id} slug={slug} request={terminationRequest} />}
       </main>
     </>
   )

@@ -9,6 +9,7 @@ import { ScrollHighlight } from '@/components/ui/ScrollHighlight'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 import { isManagementRole, isOperationalManager } from '@/lib/auth/permissions'
 import { getOpenProcesses, getRecentlyClosedProcesses, type MoveType, type ProcessItem } from '@/lib/processes'
+import { getOpenTerminations } from '@/lib/staff/termination'
 import type { UnitRef } from '@/lib/staff-loans'
 import { getPeopleFinanceSummaries, type PersonFinanceSummary } from '@/lib/finance/personFinanceStatus'
 import { notifyFinancePendency } from '@/lib/finance/notifyFinancePendency'
@@ -207,9 +208,10 @@ export default async function ProcessosPage({ params, searchParams }: Props) {
   // lider_base acompanha, mas quem dá o OK final é DH/admin (OPERATIONAL_ROLES).
   const canDecide = isOperationalManager(role)
 
-  const [open, closed] = await Promise.all([
+  const [open, closed, terminations] = await Promise.all([
     getOpenProcesses(orgId, slug),
     getRecentlyClosedProcesses(orgId, slug),
+    getOpenTerminations(orgId),
   ])
 
   // Funções dos ministérios de destino, pro "Função em ..." do card de configuração.
@@ -321,7 +323,35 @@ export default async function ProcessosPage({ params, searchParams }: Props) {
           )}
         </section>
 
-        {open.length === 0 && (
+        {/* Desligamentos: obreiro pede → líder dá o OK → DH conclui na ficha da pessoa. */}
+        {terminations.length > 0 && (
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-red-900">
+              Desligamentos
+              <span className="ml-2 text-xs bg-red-600 text-white px-1.5 py-0.5 rounded-full">{terminations.length}</span>
+            </h3>
+            <ul className="divide-y divide-gray-100 rounded-xl border border-red-100 bg-white">
+              {terminations.map(t => (
+                <li key={t.id}>
+                  <Link href={`/${slug}/pessoas/${t.personId}/acesso`} className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-red-50/40">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-gray-900">{t.personName}</p>
+                      <p className="text-xs text-gray-500">
+                        {[t.unitName, t.reasonLabel, t.origin === 'lider' ? 'iniciado pelo líder' : 'pedido do obreiro'].filter(Boolean).join(' · ')}
+                        {' · '}{t.daysOpen === 0 ? 'hoje' : `há ${t.daysOpen} dia${t.daysOpen > 1 ? 's' : ''}`}
+                      </p>
+                    </div>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${t.status === 'aguardando_dh' ? 'bg-red-600 text-white' : 'bg-amber-100 text-amber-800'}`}>
+                      {t.statusLabel}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {open.length === 0 && terminations.length === 0 && (
           <div className="bg-white rounded-xl border border-dashed border-purple-200 p-10 text-center">
             <p className="text-3xl mb-3">✓</p>
             <p className="text-gray-400 text-sm">Nenhum processo em andamento no momento.</p>

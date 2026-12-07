@@ -13,8 +13,8 @@ import { obreiroStagesFrom, type Stage } from '@/components/inscricoes/pipelineS
 // bater com o que aparece lá:
 //   • pré-inscrição (staff_interest_forms) aparece até a candidatura ser
 //     enviada — a partir daí quem representa a pessoa é a candidatura;
-//   • candidatura (staff_applications) em rascunho vinda de pré-inscrição
-//     não aparece (a pré-inscrição já mostra);
+//   • candidatura (staff_applications) em rascunho não aparece (a
+//     pré-inscrição já mostra, ou é cadastro de obreiro já ativo do import);
 //   • nada finalizado (mesma lista de isFinalizado em /inscricoes).
 
 const FINAL_STATUSES = ['convertido', 'aprovado', 'descartado', 'reprovado', 'cancelado', 'excluido']
@@ -84,7 +84,8 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
     const appRow = apps.find(a => SENT_APP_STATUSES.includes(a.status)) ?? apps.find(a => a.status === 'rascunho')
     return { r, appRow, appSent: !!appRow && SENT_APP_STATUSES.includes(appRow.status) }
   }).filter(x => !x.appSent)
-  const apps = ((appRaw ?? []) as unknown as AppRaw[]).filter(a => !(a.interest_form_id && a.status === 'rascunho'))
+  // Rascunho: ou a pré-inscrição já mostra, ou é cadastro de obreiro já ativo (import).
+  const apps = ((appRaw ?? []) as unknown as AppRaw[]).filter(a => a.status !== 'rascunho')
 
   // Recomendação do pastor vale pras duas (a pré-inscrição pode já ter
   // candidatura em rascunho com link de pastor gerado); antecedentes e
@@ -94,7 +95,7 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
     ...apps.map(a => a.id),
   ]
   const appIds = apps.map(a => a.id)
-  const [{ data: refs }, { data: checks }, { data: hosp }] = await Promise.all([
+  const [{ data: refs }, { data: checks }, { data: hosp }, { data: advances }] = await Promise.all([
     refAppIds.length > 0
       ? db.from('reference_forms').select('staff_application_id, status').eq('type', 'pastor').in('staff_application_id', refAppIds)
       : Promise.resolve({ data: [] }),
@@ -106,7 +107,14 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
         .eq('request_type', 'hospedagem_obreiro').in('staff_application_id', appIds)
         .order('created_at', { ascending: false })
       : Promise.resolve({ data: [] }),
+    appIds.length > 0
+      ? db.from('pipeline_stage_advances').select('application_id, to_stage')
+        .eq('application_type', 'obreiro').in('application_id', appIds)
+      : Promise.resolve({ data: [] }),
   ])
+  // Avanço manual de etapa feito pelo DH na tela da candidatura.
+  const advanced = new Set(((advances ?? []) as Array<{ application_id: string; to_stage: string }>).map(a => `${a.application_id}|${a.to_stage}`))
+  const adv = (id: string, stage: string) => advanced.has(`${id}|${stage}`)
 
   const pastorDoneIds = new Set(
     ((refs ?? []) as Array<{ staff_application_id: string; status: string }>)
@@ -156,9 +164,9 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
       statusLabel: null,
       stages: obreiroStagesFrom({
         formSubmitted: true,
-        pastorDone: pastorDoneIds.has(a.id) || !!a.pastor_reference_skip_reason,
-        bgDone: !!bg && bg.total > 0 && bg.pendentes === 0,
-        hospedagemDone: hospByApp.get(a.id) === 'resolvido' || !!a.hospedagem_skip_reason,
+        pastorDone: pastorDoneIds.has(a.id) || !!a.pastor_reference_skip_reason || adv(a.id, 'Recomendação do pastor'),
+        bgDone: (!!bg && bg.total > 0 && bg.pendentes === 0) || adv(a.id, 'Verificação de antecedentes'),
+        hospedagemDone: hospByApp.get(a.id) === 'resolvido' || !!a.hospedagem_skip_reason || adv(a.id, 'Hospedagem'),
         approved: false,
       }),
       createdAt: a.applied_at,

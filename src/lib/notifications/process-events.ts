@@ -13,12 +13,28 @@ type NotificationEvent = {
     school_id?: string
     ministry_id?: string
     person_name?: string
+    /** Login do obreiro (desligamento: aviso de "preencha o formulário"). */
+    person_user_id?: string | null
     old_status?: string
     new_status?: string
   }
 }
 
-const EVENT_LABELS: Record<string, { title: string; bodyFn: (p: NotificationEvent['payload']) => string }> = {
+const EVENT_LABELS: Record<string, { title: string; titleFn?: (p: NotificationEvent['payload']) => string; bodyFn: (p: NotificationEvent['payload']) => string }> = {
+  staff_termination_request: {
+    title: 'Desligamento',
+    titleFn: (p) => p.new_status === 'aguardando_formulario' ? 'Formulário de desligamento'
+      : p.new_status === 'aguardando_dh' ? 'Desligamento aguardando o DH' : 'Pedido de desligamento',
+    bodyFn: (p) => p.new_status === 'aguardando_formulario'
+      ? 'Sua liderança iniciou o seu desligamento — preencha o formulário em Minha conta'
+      : p.new_status === 'aguardando_dh'
+      ? `${p.person_name ?? 'Obreiro'}: formulário e OK do líder prontos — conclua em Processos`
+      : `${p.person_name ?? 'Um obreiro'} pediu desligamento — converse e dê o OK no Quadro de Obreiros`,
+  },
+  staff_exit_interview_flagged: {
+    title: 'Entrevista de saída pede atenção',
+    bodyFn: (p) => `${p.person_name ?? 'Um ex-obreiro'} deixou um retorno que a liderança precisa ver`,
+  },
   interest_form: {
     title: 'Nova pré-inscrição',
     bodyFn: (p) => p.person_name
@@ -108,16 +124,25 @@ export async function processNotificationEvents() {
     if (!label) continue
 
     const payload = event.payload
-    const recipients = await getRecipientUserIds(
-      event.event_type,
-      payload.organization_id,
-      payload.school_id,
-      payload.ministry_id,
-    )
+    // Desligamento: cada etapa avisa quem age nela — formulário pendente só
+    // o obreiro; aguardando DH só a gestão; pedido novo gestão + líder da
+    // unidade. Entrevista de saída com alerta: só a gestão (nunca o líder
+    // direto — getRecipientUserIds sem unidade já faz isso).
+    const isTermination = event.event_type === 'staff_termination_request'
+    const recipients = isTermination && payload.new_status === 'aguardando_formulario'
+      ? (payload.person_user_id ? [payload.person_user_id] : [])
+      : isTermination && payload.new_status === 'aguardando_dh'
+      ? await getRecipientUserIds(event.event_type, payload.organization_id)
+      : await getRecipientUserIds(
+        event.event_type,
+        payload.organization_id,
+        payload.school_id,
+        payload.ministry_id,
+      )
 
     if (recipients.length > 0) {
       await sendPushToUsers(recipients, {
-        title: label.title,
+        title: label.titleFn?.(payload) ?? label.title,
         body: label.bodyFn(payload),
         data: {
           event_type: event.event_type,

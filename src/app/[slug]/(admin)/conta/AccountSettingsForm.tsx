@@ -206,6 +206,7 @@ function ProfileSection({
             disabled
             className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500"
           />
+          <p className="mt-1 text-xs text-gray-400">O e-mail é a sua identificação no sistema. Para trocar, fale com a gestão da base (DH).</p>
         </div>
         <button
           type="button"

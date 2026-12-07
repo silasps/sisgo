@@ -25,20 +25,34 @@ export async function lookupPersonPhone(db: AdminClient, personId: string): Prom
     ?? null
 }
 
-// *asterisco* vira negrito no WhatsApp — \n\n separa em parágrafos de
-// verdade (sem isso o texto chega tudo grudado numa linha só).
-export function buildWelcomeWhatsappMessage(p: { fullName: string; orgName: string; loginUrl: string; email: string; password: string }): string {
+// Sem emoji de propósito: o WhatsApp Desktop (link wa.me → app do
+// computador) troca emoji vindo pelo link por "�". Só formatação do próprio
+// WhatsApp: *asterisco* = negrito, \n\n separa parágrafos. Primeiro nome na
+// saudação (o nome completo soava formal demais).
+const firstName = (fullName: string) => fullName.trim().split(/\s+/)[0] || fullName
+
+export function buildWelcomeWhatsappMessage(p: {
+  fullName: string; orgName: string; loginUrl: string; email: string; password: string
+  /** Pessoa já tinha login (ex.: ex-aluno aprovado como obreiro): mantém a senha atual. */
+  existingAccount?: boolean
+}): string {
   return [
-    `Olá, ${p.fullName}!\n\nSeu acesso ao SISGO em *${p.orgName}* foi criado. 👏`,
-    `🔐 *Dados de acesso*\nLink: ${p.loginUrl}\nE-mail: ${p.email}\nSenha provisória: *${p.password}*`,
-    `⚠️ No primeiro acesso você vai precisar trocar essa senha.`,
+    `Olá, ${firstName(p.fullName)}! Tudo bem?`,
+    `Seu acesso ao SISGO, o sistema da *${p.orgName}*, já está pronto.`,
+    p.existingAccount
+      ? `*Seus dados de acesso*\nLink: ${p.loginUrl}\nE-mail: ${p.email}\nSenha: a mesma que você já usa no SISGO`
+      : `*Seus dados de acesso*\nLink: ${p.loginUrl}\nE-mail: ${p.email}\nSenha provisória: *${p.password}*`,
+    ...(p.existingAccount ? [] : ['No primeiro acesso, o sistema vai pedir para você criar uma senha nova.']),
+    'Qualquer dúvida, é só responder esta mensagem.',
   ].join('\n\n')
 }
 
 export function buildResetWhatsappMessage(p: { fullName: string; orgName: string; loginUrl: string; email: string; password: string }): string {
   return [
-    `Olá, ${p.fullName}!\n\nSua senha de acesso ao SISGO em *${p.orgName}* foi redefinida.`,
-    `🔐 *Dados de acesso*\nLink: ${p.loginUrl}\nE-mail: ${p.email}\nNova senha provisória: *${p.password}*`,
-    `⚠️ No próximo acesso você vai precisar trocar essa senha.`,
+    `Olá, ${firstName(p.fullName)}! Tudo bem?`,
+    `Sua senha de acesso ao SISGO, o sistema da *${p.orgName}*, foi redefinida.`,
+    `*Seus dados de acesso*\nLink: ${p.loginUrl}\nE-mail: ${p.email}\nNova senha provisória: *${p.password}*`,
+    'No próximo acesso, o sistema vai pedir para você criar uma senha nova.',
+    'Qualquer dúvida, é só responder esta mensagem.',
   ].join('\n\n')
 }

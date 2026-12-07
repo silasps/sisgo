@@ -24,8 +24,6 @@ import { useAccount } from '@/components/layout/account-context'
 import type { PersonFinanceSummary } from '@/lib/finance/personFinanceStatus'
 import { PersonFinanceBadge } from '@/components/finance/PersonFinanceBadge'
 import { FinancePendingConfirmButton } from '@/components/finance/FinancePendingConfirmButton'
-import { FinalizarObreiroForm } from './FinalizarObreiroForm'
-import type { CreatedAccess } from '../pessoas/[personId]/acesso/actions'
 import { participantNoun } from '@/lib/schools'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 
@@ -61,6 +59,7 @@ type InscricaoItem = {
   refSummary?: { pastor: { status: string; data: Record<string, string> | null } | null; amigo: { status: string; data: Record<string, string> | null } | null } | null
   pastorSkipped?: boolean
   hospedagemSkipped?: boolean
+  advancedStages?: string[]
   hospedagemResolved?: boolean
   hospedagemStatus?: string | null
   hospedagemArrivalDate?: string | null
@@ -123,9 +122,6 @@ type Props = {
   aprovar: (formData: FormData) => Promise<void>
   salvarPalavraLider: (formData: FormData) => Promise<void>
   assumirPreInscricaoObreiro: (formData: FormData) => Promise<void>
-  finalizarObreiro: (formData: FormData) => Promise<{ error: string } | CreatedAccess>
-  addPhoneAction: (personId: string, formData: FormData) => Promise<{ error: string } | { ok: true; phone: string }>
-  markSentAction: (orgUserId: string) => Promise<void>
   disponibilizarFormulario: (formData: FormData) => Promise<{ url?: string; error?: string; emailWarning?: string; schoolId?: string }>
   disponibilizarFormularioObreiro: (formData: FormData) => Promise<{ url?: string; error?: string; emailWarning?: string }>
   editarPreInscricao: (formData: FormData) => Promise<void>
@@ -169,14 +165,18 @@ function urgencyBadge(dias: number) {
 const isFinalizado = (s: string) =>
   ['convertido', 'aprovado', 'descartado', 'reprovado', 'cancelado', 'excluido'].includes(s)
 
+// Aluno e obreiro são processos diferentes (etapas, quem decide, o que vem
+// depois) — nunca numa lista misturada. Antes havia uma aba "Todas" que
+// juntava os dois e confundia as contagens.
 const TIPO_TABS = [
-  { key: 'todas',   label: 'Todas' },
   { key: 'aluno',   label: 'Alunos' },
   { key: 'obreiro', label: 'Obreiros' },
 ]
+const trackOf = (i: { tipo: string }) => (i.tipo === 'obreiro' || i.tipo === 'pre_inscricao_obreiro' ? 'obreiro' : 'aluno')
 
 const ETAPA_TABS = [
-  { key: 'todas',         label: 'Todas as etapas' },
+  // 'todas' = todas as etapas ATIVAS (sem os finalizados) — daí o nome.
+  { key: 'todas',         label: 'Em andamento' },
   { key: 'pre_inscricao', label: 'Pré-inscrição' },
   { key: 'candidatura',   label: 'Candidatura' },
   { key: 'finalizados',   label: 'Finalizados' },
@@ -206,11 +206,12 @@ const ALUNO_STAGE_LABELS = ['Pré-inscrição', 'Formulário enviado', 'Em anál
 // confira lá também.
 function obreiroStages(item: InscricaoItem) {
   const bg = item.bgCheckSummary
+  const adv = new Set(item.advancedStages ?? [])
   return obreiroStagesFrom({
     formSubmitted: item.tipo === 'obreiro' || !!item.hasFormData,
-    pastorDone: item.refSummary?.pastor?.status === 'enviado' || !!item.pastorSkipped,
-    bgDone: (!!bg && bg.total > 0 && bg.pendentes === 0) || (!bg && item.tipo === 'obreiro' && item.status === 'aprovado'),
-    hospedagemDone: !!item.hospedagemResolved || !!item.hospedagemSkipped,
+    pastorDone: item.refSummary?.pastor?.status === 'enviado' || !!item.pastorSkipped || adv.has('Recomendação do pastor'),
+    bgDone: (!!bg && bg.total > 0 && bg.pendentes === 0) || (!bg && item.tipo === 'obreiro' && item.status === 'aprovado') || adv.has('Verificação de antecedentes'),
+    hospedagemDone: !!item.hospedagemResolved || !!item.hospedagemSkipped || adv.has('Hospedagem'),
     approved: item.status === 'aprovado',
   })
 }
@@ -540,9 +541,6 @@ export function InscricoesList({
   aprovar,
   salvarPalavraLider,
   assumirPreInscricaoObreiro,
-  finalizarObreiro,
-  addPhoneAction,
-  markSentAction,
   disponibilizarFormulario,
   disponibilizarFormularioObreiro,
   editarPreInscricao,
@@ -555,11 +553,21 @@ export function InscricoesList({
   solicitarTransferenciaEscola,
   solicitarTransferenciaObreiro,
 }: Props) {
-  const [tab, setTab] = useState(initialTab)
+  const searchParams = useSearchParams()
+  // ?tab=todas (links antigos, busca global) ou sem tab: abre na trilha do
+  // item destacado/buscado; senão em Alunos se houver aluno em andamento.
+  const [tab, setTab] = useState(() => {
+    if (hideAlunoTipo) return 'obreiro'
+    if (initialTab === 'aluno' || initialTab === 'obreiro') return initialTab
+    const hl = searchParams.get('highlight')
+    const q = initialQuery.toLowerCase()
+    const hit = items.find(i => i.id === hl) ?? (q ? items.find(i => i.nome.toLowerCase().includes(q)) : undefined)
+    if (hit) return trackOf(hit)
+    return items.some(i => trackOf(i) === 'aluno' && !isFinalizado(i.status)) ? 'aluno' : 'obreiro'
+  })
   const [etapa, setEtapa] = useState(initialEtapa)
   const [showLinks, setShowLinks] = useState(false)
   const [query, setQuery] = useState(initialQuery)
-  const searchParams = useSearchParams()
   const router = useRouter()
   const account = useAccount()
   const [hasUpdates, setHasUpdates] = useState(false)
@@ -616,22 +624,12 @@ export function InscricoesList({
     return initial
   })
 
-  // Rola até o card (vindo de ?highlight= — ex. "Candidatos em andamento" do
-  // Quadro de Obreiros — ou de um clique no resumo abaixo).
-  const [scrollToId, setScrollToId] = useState<string | null>(() => searchParams.get('highlight'))
+  // Rola até o card vindo de ?highlight= (ex. "Candidatos em andamento" do
+  // Quadro de Obreiros).
+  const highlightOnLoad = useRef(searchParams.get('highlight'))
   useEffect(() => {
-    if (!scrollToId) return
-    document.getElementById(`item-${scrollToId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    setScrollToId(null)
-  }, [scrollToId])
-
-  function focusItem(id: string) {
-    setTab('todas')
-    setEtapa('todas')
-    setQuery('')
-    setExpandedIds(prev => new Set(prev).add(id))
-    setScrollToId(id)
-  }
+    if (highlightOnLoad.current) document.getElementById(`item-${highlightOnLoad.current}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [])
 
   function toggleExpanded(id: string) {
     setExpandedIds(prev => {
@@ -655,15 +653,6 @@ export function InscricoesList({
     i.nome.toLowerCase().includes(query.toLowerCase()) ||
     (i.email ?? '').toLowerCase().includes(query.toLowerCase())
   )
-
-  // "Candidatos em andamento": obreiros ainda no processo seletivo, num
-  // resumo no topo — na lista agrupada por escola eles se perdiam entre as
-  // dezenas de inscrições de aluno. Mesma lista do card do Quadro de Obreiros.
-  const [showAllCandidates, setShowAllCandidates] = useState(false)
-  const openObreiros = visibleItems
-    .filter(i => (i.tipo === 'obreiro' || i.tipo === 'pre_inscricao_obreiro') && !isFinalizado(i.status))
-    .sort((a, b) => a.diasAberto - b.diasAberto)
-  const shownCandidates = showAllCandidates ? openObreiros : openObreiros.slice(0, 5)
 
   const currentLinks = tab === 'aluno' ? linksAluno : tab === 'obreiro' ? linksObreiro : null
   const visibleTipoTabs = hideAlunoTipo ? TIPO_TABS.filter(t => t.key !== 'aluno') : TIPO_TABS
@@ -706,7 +695,7 @@ export function InscricoesList({
     <div className="space-y-4">
       {/* Tabs: tipo de pessoa (quem) — some se só houver um tipo possível (ex: líder de ministério só vê obreiros) */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        {visibleTipoTabs.length > 2 && (
+        {visibleTipoTabs.length > 1 && (
         <div className="flex gap-1 bg-gray-100 p-1 rounded-xl overflow-x-auto scrollbar-none">
           {visibleTipoTabs.map(t => {
             const count = visibleItems.filter(i => matchesTipo(i, t.key) && matchesEtapa(i, etapa)).length
@@ -791,43 +780,6 @@ export function InscricoesList({
           <RefreshCw className="size-4" />
           Novas inscrições disponíveis — toque para atualizar
         </button>
-      )}
-
-      {tab !== 'aluno' && etapa !== 'finalizados' && !query && openObreiros.length > 0 && (
-        <div className="bg-white rounded-xl border border-orange-200 p-4">
-          <h2 className="text-sm font-semibold text-orange-800 mb-2">
-            Candidatos em andamento
-            <span className="ml-2 text-xs bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full">{openObreiros.length}</span>
-          </h2>
-          <ul className="divide-y divide-gray-100">
-            {shownCandidates.map(item => (
-              <li key={item.id}>
-                <button type="button" onClick={() => focusItem(item.id)}
-                  className="-mx-2 w-[calc(100%+1rem)] text-left rounded-lg px-2 py-2 transition-colors hover:bg-orange-50/60"
-                >
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="text-sm font-medium text-gray-900">{item.nome}</span>
-                    {item.escola && <span className="text-xs text-gray-400">{item.escola}</span>}
-                    {item.tipo === 'pre_inscricao_obreiro' && item.status === 'pendente' && (
-                      <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-full bg-yellow-100 text-yellow-700">Aguardando contato</span>
-                    )}
-                    <span className="ml-auto text-xs text-gray-400 tabular-nums">
-                      {item.diasAberto === 0 ? 'hoje' : item.diasAberto === 1 ? 'há 1 dia' : `há ${item.diasAberto} dias`}
-                    </span>
-                  </div>
-                  <div className="mt-0.5"><PipelineStepper stages={obreiroStages(item)} /></div>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {openObreiros.length > 5 && (
-            <button type="button" onClick={() => setShowAllCandidates(s => !s)}
-              className="mt-1 text-xs font-semibold text-orange-700 hover:underline"
-            >
-              {showAllCandidates ? 'Mostrar menos' : `Ver todos (${openObreiros.length})`}
-            </button>
-          )}
-        </div>
       )}
 
       {/* Lista */}
@@ -1468,17 +1420,14 @@ export function InscricoesList({
                               )}
                             </div>
                           )}
-                          <ActionModalButton label="Criar acesso à plataforma e aprovar" tone="green" subtitle={item.nome}>
-                            <FinalizarObreiroForm
-                              item={item}
-                              orgId={orgId}
-                              bgConcern={bgConcern}
-                              bgPending={bgPending}
-                              finalizarObreiro={finalizarObreiro}
-                              addPhoneAction={fd => addPhoneAction(item.personId ?? '', fd)}
-                              markSentAction={markSentAction}
-                            />
-                          </ActionModalButton>
+                          {/* Aprovação só pela tela da candidatura: lá tem a confirmação
+                              e a justificativa obrigatória de cada pendência. */}
+                          {item.staffApplicationId && (
+                            <a href={`/${slug}/inscricoes/formulario-obreiro/${item.staffApplicationId}?aprovar=1`}
+                              className="col-span-2 block w-full text-center text-xs px-3 py-2 border rounded-lg transition-colors font-medium bg-green-50 border-green-200 text-green-700 hover:bg-green-100">
+                              Revisar e aprovar →
+                            </a>
+                          )}
                         </>
                       )}
                       {((item.tipo === 'pre_inscricao_obreiro' || item.tipo === 'obreiro') ? canWriteObreiro : canWriteItem(item)) && (
