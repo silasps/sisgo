@@ -1,6 +1,19 @@
 'use client'
 
+import Link, { useLinkStatus } from 'next/link'
+import { Loader2 } from 'lucide-react'
 import type { Stage } from './pipelineStages'
+
+// "Detalhes →" vira "Carregando…" com spinner enquanto a tela de detalhes
+// carrega — antes era um <a> comum e o clique parecia não ter feito nada.
+function DetalhesLabel() {
+  const { pending } = useLinkStatus()
+  return (
+    <span className="inline-flex items-center gap-1 text-indigo-600 text-xs font-semibold underline-offset-2 group-hover:underline whitespace-nowrap">
+      {pending ? <><Loader2 className="size-3 animate-spin" aria-hidden /> Carregando…</> : 'Detalhes →'}
+    </span>
+  )
+}
 
 export function PipelineStepper({ stages, href, size = 'sm' }: { stages: Stage[]; href?: string; size?: 'sm' | 'md' }) {
   const total = stages.length
@@ -40,16 +53,14 @@ export function PipelineStepper({ stages, href, size = 'sm' }: { stages: Stage[]
 
   if (!href) return content
   return (
-    <a
+    <Link
       href={href}
       onClick={e => e.stopPropagation()}
       className="group flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 hover:opacity-80 transition-opacity"
       title="Ver e gerenciar esta etapa"
     >
       {content}
-      <span className="text-indigo-600 text-xs font-semibold underline-offset-2 group-hover:underline whitespace-nowrap">
-        Detalhes →
-      </span>
-    </a>
+      <DetalhesLabel />
+    </Link>
   )
 }

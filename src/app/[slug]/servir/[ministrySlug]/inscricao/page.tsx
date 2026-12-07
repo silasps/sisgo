@@ -5,6 +5,7 @@ import { StaffRegistrationForm } from '../../StaffRegistrationForm'
 import { getStaffFormDict, normalizeStaffLang } from '@/lib/i18n/staff-forms'
 import { detectLangFromHeader } from '@/lib/i18n/forms'
 import type { Metadata } from 'next'
+import { shareMetadata } from '@/lib/shareMetadata'
 
 type Props = {
   params: Promise<{ slug: string; ministrySlug: string }>
@@ -39,11 +40,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     ? `Preencha o formulário de pré-inscrição para servir em ${ministry.name} — ${org.name}`
     : 'Formulário de pré-inscrição'
 
-  return {
-    title,
-    description,
-    openGraph: { title, description },
-  }
+  return shareMetadata(slug, { title, description })
 }
 
 export default async function StandaloneMinistryRegistrationPage({ params, searchParams }: Props) {

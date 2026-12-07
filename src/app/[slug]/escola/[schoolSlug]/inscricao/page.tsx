@@ -4,6 +4,7 @@ import { headers } from 'next/headers'
 import { RegistrationForm } from '../RegistrationForm'
 import { getFormDict, normalizeLang, detectLangFromHeader } from '@/lib/i18n/forms'
 import type { Metadata } from 'next'
+import { shareMetadata } from '@/lib/shareMetadata'
 
 type Props = {
   params: Promise<{ slug: string; schoolSlug: string }>
@@ -38,11 +39,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     ? `Preencha o formulário de pré-inscrição para ${school.name} — ${org.name}`
     : 'Formulário de pré-inscrição'
 
-  return {
-    title,
-    description,
-    openGraph: { title, description },
-  }
+  return shareMetadata(slug, { title, description })
 }
 
 export default async function StandaloneRegistrationPage({ params, searchParams }: Props) {

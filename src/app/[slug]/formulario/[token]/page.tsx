@@ -1,4 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { shareMetadata, getShareOrg, FORM_SHARE_HINT } from '@/lib/shareMetadata'
+import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { FormularioInscricao } from './FormularioInscricao'
@@ -21,6 +23,19 @@ type Props = {
 // de formulário mudada depois (ex.: modelo aplicado numa turma) nunca
 // aparecia pra quem já tinha aberto o link.
 export const dynamic = 'force-dynamic'
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug, token } = await params
+  const org = await getShareOrg(slug)
+  const { data: app } = await createAdminClient().from('school_applications')
+    .select('schools(name)').eq('token', token).maybeSingle()
+  const school = (app?.schools as unknown as { name: string } | null)?.name
+  return shareMetadata(slug, {
+    title: `Formulário de inscrição${school ? ` — ${school}` : ''}`,
+    description: `${org?.name ?? ''} · ${FORM_SHARE_HINT}`.replace(/^ · /, ''),
+    noindex: true,
+  })
+}
 
 export default async function FormularioPage({ params, searchParams }: Props) {
   const { slug, token } = await params

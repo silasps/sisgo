@@ -6,6 +6,7 @@ import { getRolePreview } from '@/lib/role-preview'
 import { canReviewStaffApplication } from '@/lib/auth/unit-access'
 import { Pencil, KeyRound } from 'lucide-react'
 import { PipelineStepper } from '@/components/inscricoes/PipelineStepper'
+import { ContactButtons } from '@/components/inscricoes/ContactButtons'
 import { stagesFromFlags } from '@/components/inscricoes/pipelineStages'
 import { AvancarEtapaControl, AdvanceHistoryList } from '@/components/inscricoes/AvancarEtapaControl'
 import { DocumentPreviewGrid } from '@/components/inscricoes/DocumentPreviewGrid'
@@ -701,7 +702,11 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
             <Link href={`/${slug}/inscricoes?tab=obreiro`} className="text-xs text-gray-400 hover:text-gray-600">
               ← Voltar às inscrições
             </Link>
-            <h1 className="text-lg font-bold text-gray-900 mt-0.5">{nomeCandidato}</h1>
+            <div className="mt-0.5 flex items-center gap-2">
+              <h1 className="text-lg font-bold text-gray-900">{nomeCandidato}</h1>
+              <ContactButtons name={nomeCandidato} email={allFields.email || preform?.email} phone={allFields.celular || preform?.phone}
+                subject={`Sua inscrição de obreiro${ministry ? ` - ${ministry.name}` : ''}`} />
+            </div>
             <div className="flex items-center gap-2 mt-1">
               <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${STATUS_COLORS[app.status] ?? 'bg-gray-100 text-gray-500'}`}>
                 {STATUS_LABELS[app.status] ?? app.status}

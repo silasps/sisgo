@@ -1,4 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { shareMetadata, getShareOrg } from '@/lib/shareMetadata'
+import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { FormularioReferencia } from './FormularioReferencia'
 import { CheckCircle2 } from 'lucide-react'
@@ -8,6 +10,27 @@ import { orgShortName } from '@/lib/orgShortName'
 type Props = {
   params: Promise<{ slug: string; token: string }>
   searchParams: Promise<{ lang?: string }>
+}
+
+const REF_SHARE_TITLE: Record<string, string> = {
+  pastor: 'Recomendação pastoral',
+  amigo: 'Carta de recomendação',
+  lideranca_experiencia: 'Recomendação de liderança',
+  responsavel: 'Autorização do responsável',
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug, token } = await params
+  const org = await getShareOrg(slug)
+  const { data: ref } = await createAdminClient().from('reference_forms').select('type').eq('token', token).maybeSingle()
+  const responsavel = ref?.type === 'responsavel'
+  return shareMetadata(slug, {
+    title: `${REF_SHARE_TITLE[ref?.type ?? ''] ?? 'Carta de recomendação'}${org ? ` — ${org.name}` : ''}`,
+    description: responsavel
+      ? 'Um menor de idade sob sua responsabilidade quer participar. Confira e autorize, leva poucos minutos.'
+      : 'Seu nome foi indicado como referência de um candidato. São perguntas rápidas e as respostas são confidenciais.',
+    noindex: true,
+  })
 }
 
 export default async function ReferenciaPage({ params, searchParams }: Props) {

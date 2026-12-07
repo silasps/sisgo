@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { notFound } from 'next/navigation'
 import { PesquisaHospitalidadeForm } from './PesquisaHospitalidadeForm'
 import type { Metadata } from 'next'
+import { shareMetadata } from '@/lib/shareMetadata'
 
 type Props = {
   params: Promise<{ slug: string; schoolSlug: string }>
@@ -25,7 +26,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     ? `Conte pra gente como foi sua experiência em ${school.name} — ${org.name}`
     : 'Pesquisa de satisfação'
 
-  return { title, description, openGraph: { title, description } }
+  return shareMetadata(slug, { title, description })
 }
 
 async function findSchool(

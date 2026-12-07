@@ -9,6 +9,7 @@ import { IncompleteFormLinkCard } from '@/components/inscricoes/IncompleteFormLi
 import { DocumentPreviewGrid } from '@/components/inscricoes/DocumentPreviewGrid'
 import { Pencil, FileText, ReceiptText } from 'lucide-react'
 import { PipelineStepper } from '@/components/inscricoes/PipelineStepper'
+import { ContactButtons } from '@/components/inscricoes/ContactButtons'
 import { stagesFromFlags } from '@/components/inscricoes/pipelineStages'
 import { AvancarEtapaControl, AdvanceHistoryList } from '@/components/inscricoes/AvancarEtapaControl'
 import { getStageAdvances, resolveAdvancerNames } from '@/lib/pipelineStageAdvance'
@@ -553,6 +554,9 @@ export default async function FormularioViewerPage({ params }: Props) {
           <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${STATUS_COLORS[app.status] ?? 'bg-gray-100 text-gray-500'}`}>
             {STATUS_LABELS[app.status] ?? app.status}
           </span>
+          <ContactButtons name={nomeCandidato} email={preform?.email || (formData.email as string | undefined)}
+            phone={preform?.phone || (formData.celular as string | undefined)}
+            subject={`Sua inscrição - ${escola?.name ?? 'Escola'}`} />
         </div>
         <div className="mt-2">
           <PipelineStepper stages={stages} />

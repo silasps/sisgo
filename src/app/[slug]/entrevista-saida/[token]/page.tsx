@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
+import { shareMetadata, getShareOrg } from '@/lib/shareMetadata'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { ExitInterviewForm } from './ExitInterviewForm'
 
@@ -7,7 +8,15 @@ import { ExitInterviewForm } from './ExitInterviewForm'
 // no desligamento). Sigilosa: só DH e liderança da base veem as respostas.
 type Props = { params: Promise<{ slug: string; token: string }> }
 
-export const metadata: Metadata = { title: 'Como foi seu tempo aqui?', robots: { index: false } }
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params
+  const org = await getShareOrg(slug)
+  return shareMetadata(slug, {
+    title: `Como foi seu tempo${org ? ` na ${org.name}` : ' aqui'}?`,
+    description: 'Perguntas rápidas e sigilosas sobre a sua experiência servindo na base.',
+    noindex: true,
+  })
+}
 
 export default async function EntrevistaSaidaPage({ params }: Props) {
   const { slug, token } = await params

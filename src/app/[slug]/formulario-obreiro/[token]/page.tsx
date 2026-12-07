@@ -1,4 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { shareMetadata, getShareOrg, FORM_SHARE_HINT } from '@/lib/shareMetadata'
+import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { FormularioObreiro } from './FormularioObreiro'
@@ -9,6 +11,20 @@ import { PROFILE_COMPLETION_BLOCK_AFTER } from '@/lib/profile-completion'
 type Props = {
   params: Promise<{ slug: string; token: string }>
   searchParams: Promise<{ print?: string; lang?: string }>
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug, token } = await params
+  const org = await getShareOrg(slug)
+  const { data: app } = await createAdminClient().from('staff_applications')
+    .select('person_id, ministries(name)').eq('token', token).maybeSingle()
+  const ministry = (app?.ministries as unknown as { name: string } | null)?.name
+  // Obreiro que já serve (importado) só está atualizando o cadastro.
+  const { data: profile } = app?.person_id
+    ? await createAdminClient().from('staff_profiles').select('id').eq('person_id', app.person_id).eq('active', true).limit(1).maybeSingle()
+    : { data: null }
+  const title = profile ? 'Atualização do seu cadastro de obreiro' : `Inscrição de obreiro${ministry ? ` — ${ministry}` : ''}`
+  return shareMetadata(slug, { title, description: `${org?.name ?? ''} · ${FORM_SHARE_HINT}`.replace(/^ · /, ''), noindex: true })
 }
 
 export default async function FormularioObreiroPage({ params, searchParams }: Props) {
