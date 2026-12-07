@@ -81,6 +81,27 @@ export function AllAppsPanel() {
   const [searching, setSearching] = useState(false)
   const pathname = usePathname()
   const requestId = useRef(0)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null)
+
+  // No computador a busca já abre com o cursor no campo. No celular não: o
+  // teclado subia sozinho e cobria metade das opções — lá o teclado só abre
+  // quando a pessoa toca no campo.
+  useEffect(() => {
+    if (open && window.matchMedia('(min-width: 768px) and (pointer: fine)').matches) inputRef.current?.focus()
+  }, [open])
+
+  // Com o teclado aberto, o iOS não encolhe a tela: a lista continuava
+  // "por trás" do teclado e o último item ficava escondido. Acompanha a área
+  // visível de verdade (visualViewport) para o painel terminar acima dele.
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!open || !vv) return
+    const update = () => setViewportHeight(vv.height)
+    update()
+    vv.addEventListener('resize', update)
+    return () => { vv.removeEventListener('resize', update); setViewportHeight(null) }
+  }, [open])
 
   useEffect(() => { if (open) closeAllApps() }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!open) { setQuery(''); setDataResults([]) } }, [open])
@@ -111,19 +132,24 @@ export function AllAppsPanel() {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] bg-white flex flex-col pt-[env(safe-area-inset-top)] md:bg-black/30 md:items-start md:justify-center md:pt-20"
+      className="fixed inset-x-0 top-0 h-dvh z-[100] bg-white flex flex-col pt-[env(safe-area-inset-top)] md:inset-0 md:h-auto md:bg-black/30 md:items-start md:justify-center md:pt-20"
+      style={viewportHeight ? { height: viewportHeight } : undefined}
       onClick={e => { if (e.target === e.currentTarget) closeAllApps() }}
     >
       <div className="flex flex-col w-full h-full md:h-auto md:max-h-[80vh] md:max-w-2xl md:mx-auto md:rounded-2xl md:shadow-xl bg-white overflow-hidden">
         <div className="flex items-center gap-2 px-4 py-3 border-b border-gray-100 shrink-0">
-          <Search size={16} className="text-gray-400 shrink-0" />
-          <input
-            autoFocus
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            placeholder="Buscar em tudo que o sisgo oferece..."
-            className="flex-1 min-w-0 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none"
-          />
+          <label className="flex flex-1 min-w-0 items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 transition-colors focus-within:border-brand-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-100">
+            <Search size={17} className="text-brand-500 shrink-0" aria-hidden />
+            <input
+              ref={inputRef}
+              type="search"
+              enterKeyHint="search"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              placeholder="Buscar em tudo que o sisgo oferece..."
+              className="flex-1 min-w-0 bg-transparent text-base md:text-sm text-gray-800 placeholder:text-gray-500 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+            />
+          </label>
           <button
             onClick={closeAllApps}
             className="p-1.5 -mr-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors shrink-0"
@@ -133,7 +159,11 @@ export function AllAppsPanel() {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
+        {/* Arrastar a lista fecha o teclado (como nos apps nativos), para ver as opções. */}
+        <div
+          className="flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+2rem)] space-y-5"
+          onTouchMove={() => { if (document.activeElement === inputRef.current) inputRef.current?.blur() }}
+        >
           {dataResults.length > 0 && <ResultsList results={dataResults} />}
           {searching && dataResults.length === 0 && (
             <p className="text-xs text-gray-400 text-center py-1">Buscando…</p>
