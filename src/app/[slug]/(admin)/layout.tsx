@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { renewDraftFormTokens } from '@/lib/draftFormToken'
 import { AppShell } from '@/components/layout/AppShell'
 import { SuperAdminContextBar } from '@/components/layout/SuperAdminContextBar'
 import { notFound, redirect } from 'next/navigation'
@@ -352,15 +353,18 @@ export default async function SlugLayout({ children, params }: Props) {
   // `reminder_skips` (migration 146) conta quantas vezes a pessoa já clicou
   // "Depois" — vinculado à candidatura (banco), não ao navegador, pra não se
   // perder ao trocar de dispositivo (a pessoa já está logada nessa hora).
+  // O link do aviso renova o prazo do token (renewDraftFormTokens): quem voltou
+  // depois de 30 dias caía em "link expirado" mesmo logado.
   let pendingProfileCompletion: { tipo: 'aluno' | 'obreiro'; table: 'school_applications' | 'staff_applications'; id: string; token: string; skipsUsed: number } | null = null
   if (studentPersonId) {
     const { data: rascunhoAluno } = await sbAdmin
       .from('school_applications')
-      .select('id, token, reminder_skips')
+      .select('id, token, reminder_skips, token_expires_at')
       .eq('person_id', studentPersonId)
       .eq('status', 'rascunho')
       .maybeSingle()
     if (rascunhoAluno?.token) {
+      await renewDraftFormTokens(sbAdmin, 'school_applications', [rascunhoAluno])
       pendingProfileCompletion = {
         tipo: 'aluno', table: 'school_applications', id: rascunhoAluno.id,
         token: rascunhoAluno.token, skipsUsed: rascunhoAluno.reminder_skips ?? 0,
@@ -370,11 +374,12 @@ export default async function SlugLayout({ children, params }: Props) {
   if (!pendingProfileCompletion && personIdForLinked) {
     const { data: rascunhoObreiro } = await sbAdmin
       .from('staff_applications')
-      .select('id, token, reminder_skips')
+      .select('id, token, reminder_skips, token_expires_at')
       .eq('person_id', personIdForLinked)
       .eq('status', 'rascunho')
       .maybeSingle()
     if (rascunhoObreiro?.token) {
+      await renewDraftFormTokens(sbAdmin, 'staff_applications', [rascunhoObreiro])
       pendingProfileCompletion = {
         tipo: 'obreiro', table: 'staff_applications', id: rascunhoObreiro.id,
         token: rascunhoObreiro.token, skipsUsed: rascunhoObreiro.reminder_skips ?? 0,

@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { renewDraftFormTokens } from '@/lib/draftFormToken'
 
 export type PessoaSemEmail = {
   personId: string
@@ -28,9 +29,11 @@ export async function listarObreirosSemEmail(organizationId: string, slug: strin
   const personIds = perfis.map(p => p.person_id)
   const { data: applications } = await db
     .from('staff_applications')
-    .select('person_id, token')
+    .select('id, person_id, token, token_expires_at')
     .in('person_id', personIds)
     .eq('status', 'rascunho')
+  // A gestão copia daqui o link pra reenviar — não pode entregar link vencido.
+  await renewDraftFormTokens(db, 'staff_applications', applications ?? [])
 
   const tokenByPerson = new Map((applications ?? []).map(a => [a.person_id, a.token as string | null]))
 
