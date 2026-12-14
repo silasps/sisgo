@@ -1,16 +1,35 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Image from 'next/image'
 import { WifiOff, Compass, RotateCw, Home, Globe } from 'lucide-react'
 import { MISSION_VERSES, type MissionVerse } from '@/lib/missionVerses'
 
-type Props = { error?: Error & { digest?: string } }
+type Props = {
+  error?: Error & { digest?: string }
+  /** Só para /erro-preview: força o estado e não recarrega sozinha. */
+  preview?: 'online' | 'offline'
+}
+
+// Rostos de várias nações em volta do ícone. Sem internet as fotos não
+// carregam — cada uma some sozinha (onError) e fica só o ícone.
+const FACES_LEFT = ['people-africa', 'people-asia']
+const FACES_RIGHT = ['people-india', 'people-arab']
+
+function Face({ name, className }: { name: string; className: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return null
+  return (
+    <Image src={`/images/${name}.jpg`} alt="" width={48} height={48} sizes="48px" onError={() => setFailed(true)}
+      className={`size-12 shrink-0 rounded-full object-cover ring-4 ring-[#15343B] ${className}`} />
+  )
+}
 
 // "Início" de quem está dentro de uma base é o painel dela, não a landing.
 // Páginas públicas da base (formulários, carteirinha…) voltam pra página da
 // base; rotas de topo (login, superadmin…) pra própria raiz.
 const PANEL_ROOTS = new Set(['superadmin', 'supervisor'])
-const TOP_LEVEL = new Set(['api', 'auth', 'bases', 'cadastro', 'l', 'login', 'oportunidades', 'pricing', 'privacidade', 'verificar-cadastro'])
+const TOP_LEVEL = new Set(['api', 'auth', 'bases', 'cadastro', 'erro-preview', 'l', 'login', 'oportunidades', 'pricing', 'privacidade', 'verificar-cadastro'])
 const PUBLIC_ORG_PAGES = new Set([
   'carteirinha', 'entrevista-saida', 'escola', 'formulario', 'formulario-obreiro', 'lavanderia',
   'pesquisa-hospitalidade', 'primeiro-acesso', 'privacidade', 'referencia', 'servir', 'verificar-email',
@@ -25,16 +44,17 @@ function homeHref(pathname: string) {
 // Tela de erro do app inteiro (error.tsx / global-error.tsx), no lugar do
 // "Application error: a client-side exception" cru do Next. Sem internet é
 // o caso mais comum (chunk que não carrega): avisa e recarrega sozinha
-// quando a conexão volta. Tudo aqui funciona offline — sem imagem nem fonte
-// externa, versículo vem do bundle.
-export function ErrorScreen({ error }: Props) {
-  const [online, setOnline] = useState(true)
+// quando a conexão volta. Funciona offline: versículo vem do bundle e as
+// fotos são só enfeite (somem se não carregarem).
+export function ErrorScreen({ error, preview }: Props) {
+  const [online, setOnline] = useState(preview !== 'offline')
   // Sorteado só no cliente: a tela também pode vir renderizada do servidor,
   // e um Math.random() no render quebraria a hidratação.
   const [verse, setVerse] = useState<MissionVerse | null>(null)
 
   useEffect(() => {
     setVerse(MISSION_VERSES[Math.floor(Math.random() * MISSION_VERSES.length)])
+    if (preview) return
     setOnline(navigator.onLine)
     const goOffline = () => setOnline(false)
     // Voltou a conexão: recarrega a página inteira (reset() não resolve
@@ -46,7 +66,7 @@ export function ErrorScreen({ error }: Props) {
       window.removeEventListener('offline', goOffline)
       window.removeEventListener('online', goOnline)
     }
-  }, [])
+  }, [preview])
 
   useEffect(() => {
     if (error) console.error(error)
@@ -62,8 +82,12 @@ export function ErrorScreen({ error }: Props) {
       <section className="relative w-full max-w-lg text-center">
         <p className="mb-8 text-xs font-semibold tracking-[0.35em] text-teal-200/70">SISGO</p>
 
-        <div className="mx-auto mb-5 flex size-14 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/15">
-          <Icon className="size-7 text-teal-100" />
+        <div className="mb-6 flex items-center justify-center">
+          {FACES_LEFT.map((f, i) => <Face key={f} name={f} className={i === 0 ? 'opacity-70' : '-ml-3'} />)}
+          <div className="relative z-10 -mx-3 flex size-16 shrink-0 items-center justify-center rounded-full bg-[#1f4b52] ring-4 ring-[#15343B]">
+            <Icon className="size-7 text-teal-100" />
+          </div>
+          {FACES_RIGHT.map((f, i) => <Face key={f} name={f} className={i === 1 ? '-ml-3 opacity-70' : ''} />)}
         </div>
 
         <h1 className="text-2xl font-semibold">
