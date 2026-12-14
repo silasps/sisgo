@@ -185,6 +185,29 @@ export async function getUnitPeople(unit: UnitRef): Promise<{ personId: string; 
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
 }
 
+export type PastTermination = { id: string; date: string; reasonLabel: string }
+
+/**
+ * Termos de desligamento da pessoa (mais recente primeiro) e se ela está
+ * desligada agora — tem termo e nenhum perfil de obreiro ativo (se voltou a
+ * servir depois, o termo antigo fica só como histórico).
+ */
+export async function getTerminationStatus(orgId: string, personId: string): Promise<{ terminations: PastTermination[]; currentlyTerminated: boolean }> {
+  const db = createAdminClient()
+  const [{ data: rows }, { count: activeProfiles }] = await Promise.all([
+    db.from('staff_terminations').select('id, created_at, reason_category')
+      .eq('organization_id', orgId).eq('person_id', personId).order('created_at', { ascending: false }),
+    db.from('staff_profiles').select('id', { count: 'exact', head: true })
+      .eq('organization_id', orgId).eq('person_id', personId).eq('active', true),
+  ])
+  const terminations = (rows ?? []).map(r => ({
+    id: r.id as string,
+    date: new Date(r.created_at as string).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Sao_Paulo' }),
+    reasonLabel: TERMINATION_REASON_LABELS[r.reason_category as string] ?? (r.reason_category as string),
+  }))
+  return { terminations, currentlyTerminated: terminations.length > 0 && (activeProfiles ?? 0) === 0 }
+}
+
 const LEADER_ROLE_LABELS: Record<string, string> = {
   admin_base: 'Administração da base',
   lider_base: 'Líder da base',

@@ -8,7 +8,9 @@ import { PROFILE_ROLES, HEALTH_ROLES, MANAGEMENT_ROLES } from '@/lib/auth/permis
 import { requestEmergencyAccess } from './emergencia/actions'
 import { REASON_LABELS } from './emergencia/constants'
 import { EmergencyRequestForm } from './emergencia/EmergencyRequestForm'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, FileText } from 'lucide-react'
+import Link from 'next/link'
+import { getTerminationStatus } from '@/lib/staff/termination'
 
 type Props = {
   children: React.ReactNode
@@ -116,10 +118,14 @@ export default async function PessoaWorkspaceLayout({ children, params }: Props)
 
   type SchoolLinkRaw = { role: string; schools: { name: string } | null }
   type MinistryLinkRaw = { ministry_roles: { name: string } | null; ministries: { name: string } | null }
-  const [{ data: schoolLinksRaw }, { data: ministryLinksRaw }] = await Promise.all([
+  const [{ data: schoolLinksRaw }, { data: ministryLinksRaw }, termination] = await Promise.all([
     db.from('school_staff').select('role, schools(name)').eq('person_id', personId).eq('active', true),
     db.from('ministry_members').select('ministry_roles(name), ministries(name)').eq('person_id', personId).eq('active', true),
+    getTerminationStatus(org.id, personId),
   ])
+  // Termo e entrevista de saída são só da gestão (ver desligamento/[terminationId]).
+  const canOpenTermo = MANAGEMENT_ROLES.includes(role as never)
+  const lastTermination = termination.currentlyTerminated ? termination.terminations[0] : null
   const serveEmLabels = [
     ...((schoolLinksRaw ?? []) as unknown as SchoolLinkRaw[])
       .filter(l => l.schools)
@@ -149,6 +155,17 @@ export default async function PessoaWorkspaceLayout({ children, params }: Props)
           {serveEmLabels.length > 0 ? serveEmLabels.join(' · ') : 'Nenhum vínculo com escola ou ministério ainda.'}
         </p>
       </div>
+      {lastTermination && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-red-100 bg-red-50 px-4 py-2 text-xs text-red-800 md:px-6">
+          <span><span className="font-semibold">Desligado em {lastTermination.date}</span>{canOpenTermo && ` · ${lastTermination.reasonLabel}`}</span>
+          {canOpenTermo && (
+            <Link href={`/${slug}/pessoas/${personId}/desligamento/${lastTermination.id}`}
+              className="inline-flex items-center gap-1 font-semibold underline hover:text-red-900">
+              <FileText className="size-3.5" /> Ver termo de desligamento
+            </Link>
+          )}
+        </div>
+      )}
       <WorkspaceTabBar tabs={tabs} />
       {children}
     </>

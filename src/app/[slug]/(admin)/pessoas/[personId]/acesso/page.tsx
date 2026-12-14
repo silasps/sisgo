@@ -12,7 +12,9 @@ import { ResetPasswordCard } from './ResetPasswordCard'
 import { UpdateEmailCard } from './UpdateEmailCard'
 import { DesligarObreiroCard } from '../desligamento/DesligarObreiroCard'
 import { concluirDesligamento } from '@/lib/staff/terminationActions'
-import { getOpenTerminationForPerson, getTerminationChecklist, getLeaderOptions } from '@/lib/staff/termination'
+import { getOpenTerminationForPerson, getTerminationChecklist, getLeaderOptions, getTerminationStatus } from '@/lib/staff/termination'
+import Link from 'next/link'
+import { FileText } from 'lucide-react'
 import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 import { addSchoolCoLeaderByPerson, removeSchoolLeader } from '../../../escolas/[id]/actions'
 import { addMinistryCoLeaderByPerson, removeMinistryLeader } from '../../../ministerios/[id]/actions'
@@ -139,10 +141,11 @@ export default async function PessoaAcessoPage({ params }: Props) {
       .map(r => ({ type: 'ministry' as const, id: r.ministry_id, name: r.ministries!.name })),
   ]
 
-  const [terminationRequest, terminationChecklist, leaderOptions] = await Promise.all([
+  const [terminationRequest, terminationChecklist, leaderOptions, terminationStatus] = await Promise.all([
     getOpenTerminationForPerson(org.id, personId),
     getTerminationChecklist(org.id, personId),
     getLeaderOptions(org.id, personId),
+    getTerminationStatus(org.id, personId),
   ])
 
   const handleRemoverAcesso = async () => {
@@ -200,31 +203,57 @@ export default async function PessoaAcessoPage({ params }: Props) {
               : 'Nunca entrou'}
           </dd>
         </dl>
-        {(authUser.user?.user_metadata as Record<string, unknown> | undefined)?.must_change_password === true && (
+        {!terminationStatus.currentlyTerminated && (authUser.user?.user_metadata as Record<string, unknown> | undefined)?.must_change_password === true && (
           <p className="mt-2 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
             Ainda não trocou a senha provisória — se disser que não consegue entrar, reenvie o acesso abaixo.
           </p>
         )}
       </div>
-      <ResetPasswordCard
-        fullName={person.full_name}
-        action={redefinirSenha.bind(null, staffProfile.user_id, personId, org.id, slug)}
-        addPhoneAction={adicionarTelefonePessoa.bind(null, personId)}
-      />
+      {/* Desligado: o acesso foi encerrado — reenviar senha não faz sentido. */}
+      {!terminationStatus.currentlyTerminated && (
+        <ResetPasswordCard
+          fullName={person.full_name}
+          action={redefinirSenha.bind(null, staffProfile.user_id, personId, org.id, slug)}
+          addPhoneAction={adicionarTelefonePessoa.bind(null, personId)}
+        />
+      )}
       <UpdateEmailCard
         currentEmail={authUser.user?.email ?? ''}
         action={atualizarEmailLogin.bind(null, staffProfile.user_id, personId)}
       />
-      <DesligarObreiroCard
-        fullName={person.full_name}
-        slug={slug}
-        orgId={org.id}
-        personId={personId}
-        request={terminationRequest}
-        checklist={terminationChecklist}
-        leaders={leaderOptions}
-        action={concluirDesligamento.bind(null, org.id, slug, personId)}
-      />
+      {terminationStatus.currentlyTerminated ? (
+        // Já desligada: nada de "Desligar" de novo — fica o registro e o termo.
+        <div className="space-y-3 rounded-xl border border-red-100 bg-white p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-semibold text-gray-900">Desligamento</h2>
+            <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">Concluído</span>
+          </div>
+          <p className="text-xs text-gray-500">
+            Desligado em {terminationStatus.terminations[0].date} · {terminationStatus.terminations[0].reasonLabel}.
+            O acesso foi encerrado e a pessoa saiu das escolas, ministérios e da hospedagem.
+          </p>
+          <div className="space-y-1.5">
+            {terminationStatus.terminations.map(t => (
+              <Link key={t.id} href={`/${slug}/pessoas/${personId}/desligamento/${t.id}`}
+                className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">
+                <FileText className="size-4 text-gray-400" />
+                Termo de desligamento — {t.date}
+              </Link>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <DesligarObreiroCard
+          fullName={person.full_name}
+          slug={slug}
+          orgId={org.id}
+          personId={personId}
+          request={terminationRequest}
+          checklist={terminationChecklist}
+          leaders={leaderOptions}
+          action={concluirDesligamento.bind(null, org.id, slug, personId)}
+        />
+      )}
       <form action={handleRemoverAcesso} className="bg-white rounded-xl border border-red-100 p-5">
         <h2 className="font-semibold text-gray-900 mb-1">Remover acesso</h2>
         <p className="text-xs text-gray-400 mb-3">
