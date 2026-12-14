@@ -6,9 +6,12 @@ import { toast } from 'sonner'
 import { UserX, AlertTriangle, Loader2 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { TERMINATION_REASON_LABELS } from '@/lib/staff/terminationPolicy'
-import type { TerminationRequest, TerminationChecklist } from '@/lib/staff/termination'
+import type { TerminationRequest, TerminationChecklist, LeaderOption } from '@/lib/staff/termination'
 import { cancelarDesligamento } from '@/lib/staff/terminationActions'
 import { TerminationSummary } from '@/components/staff/termination/TerminationSummary'
+import { SearchableSelectModal } from '@/components/ui/SearchableSelectModal'
+
+const OTHER_LEADER = '__outro__'
 
 type Props = {
   fullName: string
@@ -17,6 +20,8 @@ type Props = {
   personId: string
   request: TerminationRequest | null
   checklist: TerminationChecklist
+  /** Líderes da base (papel de liderança ou líder de escola/ministério). */
+  leaders: LeaderOption[]
   action: (formData: FormData) => Promise<{ error: string } | { ok: true; terminationId: string }>
 }
 
@@ -24,15 +29,21 @@ type Props = {
 // obreiro / iniciado pelo líder) mostra o formulário enviado, o OK do líder e
 // as pendências de saída, e o DH conclui. Sem processo, continua dando para
 // desligar direto (casos excepcionais: disciplinar, pessoa inacessível).
-// Concluir revoga o acesso, tira das unidades/lideranças e gera o termo +
+// Concluir revoga o acesso, tira das unidades/lideranças, libera o quarto na
+// Hospedagem e gera o termo +
 // a entrevista de saída. Diferente de "Remover acesso": o cadastro continua.
-export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, checklist, action }: Props) {
+export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, checklist, leaders, action }: Props) {
   const router = useRouter()
   const [direct, setDirect] = useState(false)
   const [reasonCategory, setReasonCategory] = useState('')
   const [reasonText, setReasonText] = useState('')
   const [hadPriorConversation, setHadPriorConversation] = useState(false)
-  const [leaderName, setLeaderName] = useState('')
+  // Líder já vem escolhido quando só um lidera a unidade onde a pessoa serve.
+  const [leaderPick, setLeaderPick] = useState(() => {
+    const own = leaders.filter(l => l.leadsPersonUnit)
+    return own.length === 1 ? own[0].userId : ''
+  })
+  const [customLeader, setCustomLeader] = useState('')
   const [isPending, startTransition] = useTransition()
   const useRequestForm = !!request?.formSubmittedAt
 
@@ -42,7 +53,7 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
     if (!useRequestForm) {
       fd.set('reason_category', reasonCategory)
       if (hadPriorConversation) fd.set('had_prior_conversation', 'on')
-      fd.set('leader_name', leaderName)
+      fd.set('leader_name', leaderPick === OTHER_LEADER ? customLeader.trim() : leaders.find(l => l.userId === leaderPick)?.name ?? '')
     }
     startTransition(async () => {
       const res = await action(fd)
@@ -51,15 +62,19 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
     })
   }
 
-  const checklistItems = [
+  const pendingItems = [
     checklist.financePending && `Financeiro: ${checklist.financeLabel}`,
-    checklist.activeRoom && `Quarto ainda alocado: ${checklist.activeRoom} — libere em Hospedagem`,
+  ].filter((x): x is string => !!x)
+  // Desligamento é em cascata: isso tudo é desfeito sozinho ao concluir.
+  const cascadeItems = [
+    checklist.activeRoom && `Sai da Hospedagem: ${checklist.activeRoom} fica livre`,
+    checklist.units.length > 0 && `Sai de: ${checklist.units.join(', ')}`,
     checklist.leaderships.length > 0 && `Deixa de liderar: ${checklist.leaderships.join(', ')}`,
   ].filter((x): x is string => !!x)
 
   const confirmButton = (label: string, disabled: boolean) => (
     <ConfirmDialog variant="danger" confirmLabel="Concluir desligamento" onConfirm={conclude}
-      message={`Concluir o desligamento de ${fullName}? O acesso é encerrado na hora, a pessoa sai das escolas/ministérios e um termo é gerado.`}>
+      message={`Concluir o desligamento de ${fullName}? O acesso é encerrado na hora, a pessoa sai das escolas/ministérios e da hospedagem, e um termo é gerado.`}>
       <button type="button" disabled={disabled || isPending}
         className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50">
         {isPending && <Loader2 className="size-4 animate-spin" />}
@@ -84,10 +99,17 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
         </p>
       )}
 
-      {checklistItems.length > 0 && (
+      {pendingItems.length > 0 && (
         <div className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-3">
           <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-900"><AlertTriangle className="size-3.5" /> Pendências de saída (não impedem concluir)</p>
-          {checklistItems.map(i => <p key={i} className="text-xs text-amber-800">• {i}</p>)}
+          {pendingItems.map(i => <p key={i} className="text-xs text-amber-800">• {i}</p>)}
+        </div>
+      )}
+
+      {cascadeItems.length > 0 && (
+        <div className="space-y-1 rounded-lg border border-gray-200 bg-gray-50 p-3">
+          <p className="text-xs font-semibold text-gray-700">Ao concluir, automaticamente:</p>
+          {cascadeItems.map(i => <p key={i} className="text-xs text-gray-600">• {i}</p>)}
         </div>
       )}
 
@@ -126,8 +148,27 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-gray-500">Nome do líder</label>
-                <input value={leaderName} onChange={e => setLeaderName(e.target.value)}
-                  className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400" />
+                <SearchableSelectModal
+                  name="leader_pick"
+                  defaultValue={leaderPick}
+                  onChange={setLeaderPick}
+                  placeholder="Selecionar líder..."
+                  searchPlaceholder="Buscar por nome ou unidade..."
+                  title="Líder responsável"
+                  emptyLabel="Nenhum líder encontrado."
+                  options={[
+                    ...leaders.map(l => ({
+                      id: l.userId,
+                      label: l.name,
+                      sublabel: l.leadsPersonUnit ? `${l.detail} · onde a pessoa serve` : l.detail,
+                    })),
+                    { id: OTHER_LEADER, label: 'Outra pessoa (digitar o nome)', sublabel: 'Só em caso excepcional, ex.: líder que não está no sistema' },
+                  ]}
+                />
+                {leaderPick === OTHER_LEADER && (
+                  <input autoFocus value={customLeader} onChange={e => setCustomLeader(e.target.value)} placeholder="Nome do líder"
+                    className="mt-2 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400" />
+                )}
               </div>
               <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700">
                 <input type="checkbox" checked={hadPriorConversation} onChange={e => setHadPriorConversation(e.target.checked)} className="rounded border-gray-300" />

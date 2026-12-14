@@ -12,7 +12,7 @@ import { ResetPasswordCard } from './ResetPasswordCard'
 import { UpdateEmailCard } from './UpdateEmailCard'
 import { DesligarObreiroCard } from '../desligamento/DesligarObreiroCard'
 import { concluirDesligamento } from '@/lib/staff/terminationActions'
-import { getOpenTerminationForPerson, getTerminationChecklist } from '@/lib/staff/termination'
+import { getOpenTerminationForPerson, getTerminationChecklist, getLeaderOptions } from '@/lib/staff/termination'
 import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 import { addSchoolCoLeaderByPerson, removeSchoolLeader } from '../../../escolas/[id]/actions'
 import { addMinistryCoLeaderByPerson, removeMinistryLeader } from '../../../ministerios/[id]/actions'
@@ -139,9 +139,10 @@ export default async function PessoaAcessoPage({ params }: Props) {
       .map(r => ({ type: 'ministry' as const, id: r.ministry_id, name: r.ministries!.name })),
   ]
 
-  const [terminationRequest, terminationChecklist] = await Promise.all([
+  const [terminationRequest, terminationChecklist, leaderOptions] = await Promise.all([
     getOpenTerminationForPerson(org.id, personId),
     getTerminationChecklist(org.id, personId),
+    getLeaderOptions(org.id, personId),
   ])
 
   const handleRemoverAcesso = async () => {
@@ -221,6 +222,7 @@ export default async function PessoaAcessoPage({ params }: Props) {
         personId={personId}
         request={terminationRequest}
         checklist={terminationChecklist}
+        leaders={leaderOptions}
         action={concluirDesligamento.bind(null, org.id, slug, personId)}
       />
       <form action={handleRemoverAcesso} className="bg-white rounded-xl border border-red-100 p-5">

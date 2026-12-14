@@ -10,8 +10,8 @@ import { getPersonFinanceSummary } from '@/lib/finance/personFinanceStatus'
 
 // Processo de desligamento de obreiro (migration 175):
 //   obreiro envia o formulário (Configurações da conta) → líder dá o OK →
-//   DH conclui (revoga acesso, tira das unidades/lideranças, gera termo e a
-//   entrevista de saída). O líder também pode iniciar: aí o obreiro recebe o
+//   DH conclui (revoga acesso, tira das unidades/lideranças, libera o quarto
+//   na Hospedagem, gera termo e a entrevista de saída). O líder também pode iniciar: aí o obreiro recebe o
 //   aviso, envia o formulário e o pedido vai direto pro DH.
 // Sem assinatura presencial — o envio do formulário com a declaração aceita
 // é a formalização. O desligamento direto do DH (sem formulário) continua
@@ -185,6 +185,83 @@ export async function getUnitPeople(unit: UnitRef): Promise<{ personId: string; 
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
 }
 
+const LEADER_ROLE_LABELS: Record<string, string> = {
+  admin_base: 'Administração da base',
+  lider_base: 'Líder da base',
+  lider_eted: 'Líder de escola',
+  lider_ministerio: 'Líder de ministério',
+}
+
+export type LeaderOption = { userId: string; name: string; detail: string; leadsPersonUnit: boolean }
+
+/**
+ * Líderes da base para o campo "Nome do líder" do desligamento direto: quem
+ * tem papel de liderança (principal ou acumulado) ou lidera/colidera alguma
+ * escola ou ministério. Os líderes das unidades onde a pessoa serve vêm
+ * primeiro. A própria pessoa fica de fora.
+ */
+export async function getLeaderOptions(orgId: string, personId: string): Promise<LeaderOption[]> {
+  const db = createAdminClient()
+  const [units, { data: orgUsers }, { data: sl }, { data: ml }, { data: selfProfiles }] = await Promise.all([
+    getServingUnits(orgId, personId),
+    db.from('organization_users').select('user_id, extra_roles, roles(name)').eq('organization_id', orgId).eq('active', true),
+    db.from('school_leaders').select('user_id, school_id, schools(name)').eq('organization_id', orgId),
+    db.from('ministry_leaders').select('user_id, ministry_id, ministries(name)').eq('organization_id', orgId),
+    db.from('staff_profiles').select('user_id').eq('organization_id', orgId).eq('person_id', personId),
+  ])
+  const selfIds = new Set((selfProfiles ?? []).map(p => p.user_id))
+  const servingUnitIds = new Set(units.map(u => u.id))
+  const activeIds = new Set<string>()
+  const byUser = new Map<string, { roles: string[]; units: string[]; leadsPersonUnit: boolean }>()
+  const entry = (userId: string) => {
+    let e = byUser.get(userId)
+    if (!e) { e = { roles: [], units: [], leadsPersonUnit: false }; byUser.set(userId, e) }
+    return e
+  }
+
+  for (const ou of (orgUsers ?? []) as unknown as { user_id: string; extra_roles: string[] | null; roles: { name: string } | null }[]) {
+    if (!ou.user_id || selfIds.has(ou.user_id)) continue
+    activeIds.add(ou.user_id)
+    const roles = [...new Set([ou.roles?.name, ...(ou.extra_roles ?? [])])].filter((r): r is string => !!r && r in LEADER_ROLE_LABELS)
+    if (roles.length > 0) entry(ou.user_id).roles.push(...roles)
+  }
+  const unitRows = [
+    ...((sl ?? []) as unknown as { user_id: string; school_id: string; schools: { name: string } | null }[])
+      .map(r => ({ userId: r.user_id, unitId: r.school_id, name: r.schools?.name })),
+    ...((ml ?? []) as unknown as { user_id: string; ministry_id: string; ministries: { name: string } | null }[])
+      .map(r => ({ userId: r.user_id, unitId: r.ministry_id, name: r.ministries?.name })),
+  ]
+  for (const r of unitRows) {
+    if (!activeIds.has(r.userId) || !r.name) continue
+    const e = entry(r.userId)
+    if (!e.units.includes(r.name)) e.units.push(r.name)
+    if (servingUnitIds.has(r.unitId)) e.leadsPersonUnit = true
+  }
+  if (byUser.size === 0) return []
+
+  const userIds = [...byUser.keys()]
+  const { data: profiles } = await db.from('staff_profiles').select('user_id, people(full_name)')
+    .eq('organization_id', orgId).in('user_id', userIds)
+  const names = new Map<string, string>()
+  for (const p of (profiles ?? []) as unknown as { user_id: string; people: { full_name: string } | null }[]) {
+    // Login ligado a mais de um cadastro de pessoa: fica o nome mais completo.
+    const name = p.people?.full_name
+    if (name && name.length > (names.get(p.user_id)?.length ?? 0)) names.set(p.user_id, name)
+  }
+  const missing = userIds.filter(id => !names.has(id))
+  if (missing.length > 0) for (const [id, name] of await userNames(db, missing)) names.set(id, name)
+
+  return userIds
+    .map(userId => {
+      const e = byUser.get(userId)!
+      const detail = e.units.length > 0
+        ? `Lidera ${e.units.join(', ')}`
+        : e.roles.map(r => LEADER_ROLE_LABELS[r]).join(' · ')
+      return { userId, name: names.get(userId) ?? '—', detail, leadsPersonUnit: e.leadsPersonUnit }
+    })
+    .sort((a, b) => Number(b.leadsPersonUnit) - Number(a.leadsPersonUnit) || a.name.localeCompare(b.name, 'pt-BR'))
+}
+
 export type TerminationChecklist = {
   financePending: boolean
   financeLabel: string | null
@@ -193,7 +270,11 @@ export type TerminationChecklist = {
   leaderships: string[]
 }
 
-/** Pendências de saída — só aviso pro DH, não bloqueia a conclusão. */
+/**
+ * O que o DH precisa saber antes de concluir: financeiro em aberto é
+ * pendência de verdade (não bloqueia); quarto, unidades e lideranças são
+ * desfeitos sozinhos pelo concludeTermination — aparecem só como aviso.
+ */
 export async function getTerminationChecklist(orgId: string, personId: string): Promise<TerminationChecklist> {
   const db = createAdminClient()
   const [finance, units, { data: profiles }, { data: room }] = await Promise.all([
@@ -227,9 +308,55 @@ export async function getTerminationChecklist(orgId: string, personId: string): 
 }
 
 /**
+ * Desligamento em cascata também na Hospedagem: estadia em andamento (já
+ * começou, com ou sem check-in formal) vira check-out hoje; reserva que
+ * ainda não começou é cancelada. A cama volta a ficar livre se ninguém mais
+ * estiver alocado nela; quarto inteiro, se não sobrar outra alocação ativa.
+ */
+async function releaseRoomAllocations(db: Admin, orgId: string, personId: string, now: string, today: string) {
+  const { data } = await db.from('room_allocations').select('id, room_id, bed_id, status, check_in, notes')
+    .eq('organization_id', orgId).eq('person_id', personId).in('status', ['confirmada', 'checkin'])
+  const rows = (data ?? []) as { id: string; room_id: string; bed_id: string | null; status: string; check_in: string; notes: string | null }[]
+  if (rows.length === 0) return
+
+  const started = rows.filter(r => r.status === 'checkin' || r.check_in <= today)
+  const future = rows.filter(r => !started.includes(r))
+  if (started.length > 0) {
+    await db.from('room_allocations').update({ status: 'checkout', actual_check_out: today, updated_at: now })
+      .in('id', started.map(r => r.id))
+  }
+  await Promise.all(future.map(r => db.from('room_allocations').update({
+    status: 'cancelada',
+    notes: r.notes ? `${r.notes}\n[Cancelado] Desligamento` : '[Cancelado] Desligamento',
+    updated_at: now,
+  }).eq('id', r.id)))
+
+  const stillActive = (column: 'bed_id' | 'room_id', id: string) => db.from('room_allocations')
+    .select('id', { count: 'exact', head: true })
+    .eq('organization_id', orgId).eq(column, id).in('status', ['confirmada', 'checkin'])
+  const bedIds = [...new Set(rows.map(r => r.bed_id).filter((id): id is string => !!id))]
+  const wholeRoomIds = [...new Set(rows.filter(r => !r.bed_id).map(r => r.room_id))]
+  await Promise.all([
+    ...bedIds.map(async bedId => {
+      const { count } = await stillActive('bed_id', bedId)
+      if ((count ?? 0) === 0) {
+        await db.from('beds').update({ status: 'disponivel', updated_at: now }).eq('id', bedId).eq('organization_id', orgId)
+      }
+    }),
+    ...wholeRoomIds.map(async roomId => {
+      const { count } = await stillActive('room_id', roomId)
+      if ((count ?? 0) === 0) {
+        await db.from('beds').update({ status: 'disponivel', updated_at: now })
+          .eq('room_id', roomId).eq('organization_id', orgId).in('status', ['ocupada', 'reservada'])
+      }
+    }),
+  ])
+}
+
+/**
  * Conclui o desligamento (DH): revoga o acesso, tira a pessoa das escolas,
- * ministérios e lideranças, registra o termo (staff_terminations) e cria a
- * entrevista de saída (link sem login). Usado pelo processo e pelo
+ * ministérios e lideranças, libera o quarto/cama na Hospedagem, registra o
+ * termo (staff_terminations) e cria a entrevista de saída (link sem login). Usado pelo processo e pelo
  * desligamento direto.
  */
 export async function concludeTermination(params: {
@@ -271,6 +398,7 @@ export async function concludeTermination(params: {
   if (ministryIds.length > 0) {
     await db.from('ministry_members').update({ active: false, left_at: today }).eq('person_id', params.personId).in('ministry_id', ministryIds)
   }
+  await releaseRoomAllocations(db, params.orgId, params.personId, now, today)
   // Fecha o período de obreiro no histórico (reconhece o ex-obreiro se voltar).
   await db.from('person_status_history').update({ ended_at: now })
     .eq('person_id', params.personId).eq('status', 'obreiro').is('ended_at', null)
