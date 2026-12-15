@@ -1,6 +1,13 @@
 # SISGO — Arquitetura do Sistema
 
-**Atualizado:** 10 de agosto de 2026 — sessão longa de correções de escopo/
+**Atualizado:** 15 de dezembro de 2026 — ciclo de vida do vínculo do
+obreiro (desligamento definitivo com cadastro só de consulta, afastamento e
+desligamento temporário de até 3 meses com lembrete/vencimento por cron,
+readmissão com dados recuperados e validação da liderança), busca de
+pessoas tolerante a erro com nome e sobrenome e tela de erro com o símbolo
+do SISGO e versículos na NAA. Detalhes na seção 5-bis.
+
+**Atualização anterior:** 10 de agosto de 2026 — sessão longa de correções de escopo/
 permissão (empurrar usuário sem base + `pendente_alocacao`; acúmulo de
 papéis no menu e em Hospedagem; líder de ETED vendo candidatos/inscrições
 de escolas que não lidera; líder de escola/seminário com mais edição) e do
@@ -159,6 +166,8 @@ adotado no `system.architecture.md` do projeto GO Guide.
                             (projeto jocumat-site, repositório separado)
 /api/payments/*           → Webhooks e criação de cobranças
 /api/push/*               → Registro e processamento de push
+/api/cron/staff-leaves    → Cron diário (Vercel, 11h UTC ≈ 08h BRT, CRON_SECRET):
+                            lembrete e vencimento de afastamento/desligamento temporário
 /api/auth/native-callback → Passthrough do OAuth nativo (deep link sisgo://)
 ```
 
@@ -757,6 +766,123 @@ qualquer usuário logado) · `hospedagem` (quartos/camas, agenda, **lavanderia**
 
 ---
 
+## 5-bis. Obreiros: ciclo de vida do vínculo
+
+Tudo que muda o vínculo de um obreiro com a instituição passa por um
+processo com etapas (pedido → OK do líder → DH conclui), nunca por um botão
+solto que apaga coisas. Regra geral: **nada é apagado**, só encerrado com
+data, e cada processo deixa registro próprio.
+
+### Desligamento definitivo (migrations 158 e 175)
+
+- **Tabelas:** `staff_termination_requests` (o processo: quem pediu, tipo,
+  status `aguardando_formulario` → `aguardando_lider` → `aguardando_dh` →
+  `concluido`/`cancelado`), `staff_terminations` (o desligamento efetivado:
+  categoria e texto do motivo, unidade, líder, `retained_until` = retenção
+  LGPD de 5 anos) e `staff_exit_interviews` (entrevista de saída, só a gestão
+  vê).
+- **Quem inicia:** o obreiro em Minha conta (`MeuDesligamentoSection`) ou o
+  líder pelo Quadro de Obreiros (`UnitTerminationsCard`); o DH pode desligar
+  direto do perfil (`DesligarObreiroCard`). Ações em
+  `src/lib/staff/terminationActions.ts`.
+- **Cascata** (`concludeTermination` em `src/lib/staff/termination.ts`):
+  login (`organization_users`) inativo, lideranças removidas, perfil
+  `staff_profiles.active=false` + `left_at`, `school_staff`/`ministry_members`
+  inativos, quarto liberado (`releaseRoomAllocations`), período `obreiro` de
+  `person_status_history` fechado, termo gerado
+  (`/pessoas/[id]/desligamento/[terminationId]`).
+- **Depois de desligado o cadastro é só consulta:** os guards de servidor
+  (`getStaffLockError` em `src/lib/staff/leave.ts`, usado em
+  `obreiros/actions.ts`, `acesso/actions.ts`, `carteirinha/actions.ts`,
+  `resolvePersonToUserId.ts`) recusam qualquer movimentação (papel,
+  liderança, unidade, carteirinha). A única volta é **Readmitir** (abaixo).
+  A pessoa continua aparecendo em Pessoas para DH, administração e liderança
+  da base, com o selo "Desligado".
+
+### Afastamento e desligamento temporário (migration 176)
+
+- **Mesmo processo do desligamento**, com `staff_termination_requests.kind`
+  (`definitivo` | `desligamento_temporario` | `afastamento`),
+  `leave_ends_on` e `keep_room`. Ao concluir, `concluirDesligamento` chama
+  `startLeave` em vez da cascata definitiva.
+- **Tabela `staff_leaves`:** um período aberto por pessoa (índice único
+  parcial), status `ativo | vencido | retornou | convertido | encerrado`,
+  `snapshot` jsonb (papel, extra_roles, ids de `school_staff`/
+  `ministry_members`, lideranças — para devolver no retorno), `extensions`
+  jsonb (prorrogações do DH), `reminder_sent_at`, `expired_at`,
+  `returned_at/by`, `termination_id`.
+- **Regras** (`src/lib/staff/leavePolicy.ts`, client-safe): máximo 3 meses
+  (`LEAVE_MAX_MONTHS`), lembrete 15 dias antes (`LEAVE_REMINDER_DAYS`),
+  datas no fuso America/Sao_Paulo (`todayIso`).
+
+| | Desligamento temporário | Afastamento |
+|---|---|---|
+| Taxa de ligação (regra `obreiro` de `finance_fee_rules`, gerada só para `staff_profiles.active`) | não cobra (perfil inativo) | continua cobrando (perfil ativo) |
+| Termos de obreiro ligado (`canIssueLinkTerms`) | sem acesso | com acesso |
+| Login | só consulta (papel vira `obreiro_ministerio` sem extras) | normal |
+| Hospedagem | sai | DH escolhe manter ou liberar o quarto |
+| Equipe e liderança | sai (guardado no snapshot) | mantém (selo "Afastado até dd/mm") |
+| Volta no prazo | DH registra o retorno → `registerReturn` devolve papel, unidades e lideranças | DH registra o retorno |
+| Prazo vencido | vira desligamento definitivo automático (`endLeaveWithTermination`) | vira pendência do DH: retorno, prorrogação (`extendLeave`, até +3 meses por vez) ou desligamento |
+
+- **Situação do vínculo:** `getStaffLinkStatus` → `ativo | afastado |
+  desligado_temporario | desligado | sem_vinculo`. Aparece na faixa do
+  perfil (`layout.tsx`), na aba Acesso (`LeaveManageCard`), em Minha conta
+  (`MeuVinculoCard`), nas equipes de escola/ministério, em Pessoas (selos) e
+  em `/processos` (seção "Afastamentos e desligamentos temporários";
+  vencidos contam nas pendências do DH).
+- **Cron diário** `/api/cron/staff-leaves` → `processStaffLeaves`
+  (`src/lib/staff/leaveCron.ts`), idempotente: primeiro os vencidos
+  (temporário → definitivo; afastamento → `vencido` + evento
+  `staff_leave_expired` para a gestão), depois os lembretes (e-mail pt/en/es
+  via `sendStaffLeaveEmail` respeitando `getEmailQuota`, mais push pelo
+  `sendPushToUsers`, que só chega a quem tem o app nativo). Não marca
+  `reminder_sent_at` se a cota de e-mail acabou, para tentar de novo.
+
+### Readmissão (volta pela ligação de novo)
+
+- Botão **Readmitir** no perfil do desligado → `sendDirectStaffInvite` com
+  `personId` → `createAndSendStaffApplication`
+  (`src/lib/staff/staffApplicationInvite.ts`).
+- **Detecção automática:** a pessoa tem `staff_applications` aprovada nesta
+  organização e nenhum `staff_profiles` ativo (vale também para quem chega
+  pela pré-inscrição pública).
+- **Dados recuperados:** do último formulário aprovado copia `s2` (dados
+  pessoais e endereço), `s3` (família), `s4` (igreja) e só os arquivos de
+  `s10`. Saúde, declarações, "servir na base" e os aceites LGPD são
+  respondidos de novo. **Os arquivos são copiados no Storage** para a pasta
+  da nova candidatura: o formulário apaga o arquivo antigo quando a pessoa
+  troca um documento, e se as duas candidaturas apontassem para o mesmo
+  arquivo a troca apagaria o documento do cadastro anterior.
+- Marca `form_data.prefill.readmissao = { from_application_id, approved_at,
+  documentos, revisar }`. O formulário mostra "Que bom ter você de volta!" e
+  exige as caixas `readm_endereco_revisado` (seção 2) e
+  `readm_documentos_revisados` (seção 10); `enviarFormularioObreiro` confere
+  as duas no servidor.
+- **Validação da liderança:** o aceite (`leader_accepted_at`) só é gravado
+  na criação se quem enviou é líder do ministério/escola de destino. Senão
+  fica pendente até o líder do destino ou a liderança da base (não o DH)
+  clicar em "Validar o retorno" na candidatura (`validarReadmissaoLider`).
+  Enquanto isso a aprovação do DH mostra a pendência `lideranca`
+  (`src/lib/staff/obreiroPendencias.ts`); aprovar com pendência exige
+  justificativa. A lista de Inscrições marca "Readmissão de obreiro".
+- **Aprovação** (`finalizarObreiroCore`): reativa o perfil limpando
+  `left_at`, grava **uma** linha `obreiro` em `person_status_history` (antes
+  gravava duas) e, quando o destino é escola, cria o vínculo em
+  `school_staff` (antes só tratava ministério).
+
+### Outras mudanças desta etapa
+
+- **Busca de Pessoas** (`src/lib/search/fuzzy.ts`): compara palavra por
+  palavra, cada uma com sua tolerância (0 erro até 3 letras, 1 até 9, 2
+  acima) e ignorando partículas (da, de, dos, a…). Antes, qualquer erro numa
+  busca com nome e sobrenome zerava o resultado.
+- **Tela de erro** (`src/components/ErrorScreen.tsx`): símbolo do SISGO no
+  centro, selo de sem-internet no canto, versículos em
+  `src/lib/missionVerses.ts` na NAA (conferidos em fonte, nunca de memória).
+
+---
+
 ## 6. Módulo de Hospedagem
 
 - **Hierarquia real** (migrations 110-112): `blocks` → `floors` (FK
@@ -960,5 +1086,11 @@ Autosserviço com pagamento por tempo. Cada máquina tem um relé Wi-Fi
 - Importação de inscrições externas (Google Forms):
   `node scripts/import-applications/run.mjs <arquivo> --org=<slug>`
   (ver `scripts/import-applications/README.md`; fluxo dry-run → `--confirm`).
+- **Crons (vercel.json):** `/api/push/process` a cada minuto (fila de
+  notificações) e `/api/cron/staff-leaves` diário às 11h UTC (afastamentos
+  e desligamentos temporários). Os dois exigem `Authorization: Bearer
+  $CRON_SECRET`. **O banco do `.env.local` é produção:** um evento de teste
+  em `notification_events` é processado por esse cron em até 1 minuto e vira
+  push real para a gestão — apague eventos de teste na hora.
 - Deploy: push na `main` → build automático na Vercel. O domínio apex
   redireciona para `www` na borda da Vercel.
