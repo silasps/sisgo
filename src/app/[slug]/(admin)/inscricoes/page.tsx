@@ -3,12 +3,9 @@ import { isReadmission } from '@/lib/staff/obreiroPendencias'
 import { createClient } from '@/lib/supabase/server'
 import { Header } from '@/components/layout/Header'
 import { notFound, redirect } from 'next/navigation'
-import { ClipboardList, Mail, MessageCircle } from 'lucide-react'
-import { NovaPreInscricaoButton, NovaPreInscricaoObreiroButton, EditarPreInscricaoButton, EditarPreInscricaoObreiroButton, MarcarRecebidoExternoButton, LinksReferenciaAdminButton } from './InscricoesModals'
+import { NovaPreInscricaoButton, NovaPreInscricaoObreiroButton } from './InscricoesModals'
 import { EnviarFormularioObreiroDiretoButton } from '@/components/inscricoes/EnviarFormularioObreiroDiretoButton'
 import { getOrCreateShortLink } from '@/lib/shortLinks'
-import { RecusarModal } from './RecusarModal'
-import { DisponibilizarFormularioButton } from './DisponibilizarFormularioButton'
 import { getEmailQuota } from '@/lib/email/getEmailQuota'
 import { getRolePreview } from '@/lib/role-preview'
 import { getMySchools, getMyMinistries, getLinkedMinistryIds, type LinkedSchool, type LinkedMinistry } from '@/lib/auth/unit-access'
@@ -23,7 +20,6 @@ import { InscricaoLinkCard } from './InscricaoLinkCard'
 import { MinistryLinkCard } from './MinistryLinkCard'
 import { InscricoesList } from './InscricoesList'
 import { criarPreInscricaoManual, criarPreInscricaoObreiroManual } from './actions'
-import { SearchBar } from '@/components/ui/SearchBar'
 import { getPeopleFinanceSummaries, type PersonFinanceSummary } from '@/lib/finance/personFinanceStatus'
 import { notifyFinancePendency } from '@/lib/finance/notifyFinancePendency'
 
@@ -157,33 +153,6 @@ async function assertCanRequestTransfer(organizationId: string) {
   return { userId: actingUser.id, role }
 }
 
-const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
-  pendente:           { label: 'Pendente',      color: 'bg-yellow-100 text-yellow-700' },
-  formulario_enviado: { label: 'Form. enviado', color: 'bg-blue-100 text-blue-700' },
-  em_contato:         { label: 'Em contato',    color: 'bg-purple-100 text-purple-700' },
-  em_analise:         { label: 'Em análise',    color: 'bg-blue-100 text-blue-700' },
-  convertido:         { label: 'Convertido',    color: 'bg-green-100 text-green-700' },
-  aprovado:           { label: 'Aprovado',      color: 'bg-green-100 text-green-700' },
-  reprovado:          { label: 'Reprovado',     color: 'bg-red-100 text-red-700' },
-  descartado:         { label: 'Recusado',      color: 'bg-gray-100 text-gray-500' },
-  cancelado:          { label: 'Cancelado',     color: 'bg-gray-100 text-gray-500' },
-}
-
-function urgencyBorderColor(dias: number) {
-  if (dias <= 1) return 'border-l-green-400'
-  if (dias === 2) return 'border-l-yellow-400'
-  if (dias === 3) return 'border-l-orange-400'
-  return 'border-l-red-500'
-}
-
-function urgencyBadge(dias: number) {
-  if (dias === 0) return { label: 'Hoje', color: 'bg-green-100 text-green-700' }
-  if (dias === 1) return { label: '1d',   color: 'bg-green-100 text-green-700' }
-  if (dias === 2) return { label: '2d',   color: 'bg-yellow-100 text-yellow-700' }
-  if (dias === 3) return { label: '3d',   color: 'bg-orange-100 text-orange-700' }
-  return { label: `${dias}d`, color: 'bg-red-100 text-red-700' }
-}
-
 function getUserDisplayName(user: { email?: string; user_metadata?: Record<string, unknown> } | null | undefined) {
   const metadata = user?.user_metadata ?? {}
   const name = metadata.full_name ?? metadata.name
@@ -277,12 +246,6 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
     if (ministryId && (leaderMinistryIds.includes(ministryId) || linkedMinistryIds.includes(ministryId))) return true
     // Candidatura de obreiro ainda sem destino: fica visível a quem lidera ministério.
     return tipo === 'obreiro' && !schoolId && !ministryId && leaderMinistryIds.length > 0
-  }
-
-  const canWriteItem = (item: InscricaoItem) => {
-    if (canWrite) return true
-    if (canWriteEted && item.schoolId && allowedSchoolIds!.includes(item.schoolId)) return true
-    return false
   }
 
   let openClassesQuery = sb
