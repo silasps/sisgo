@@ -24,8 +24,27 @@ function levenshtein(a: string, b: string) {
   return dp[a.length][b.length]
 }
 
-function maxDistFor(queryLength: number) {
-  return queryLength <= 9 ? 1 : 2
+function maxDistFor(wordLength: number) {
+  if (wordLength <= 3) return 0
+  return wordLength <= 9 ? 1 : 2
+}
+
+// Partículas de nome ("Maria da Silva", "a Meneghini") não ajudam a achar
+// ninguém e não devem impedir o match quando faltam no cadastro.
+const PARTICLES = new Set(['a', 'o', 'e', 'da', 'de', 'do', 'das', 'dos'])
+
+/** Distância da palavra digitada até a palavra do nome que mais se parece com ela. */
+function wordDistance(qWord: string, tWords: string[]): number | null {
+  const maxDist = maxDistFor(qWord.length)
+  let best: number | null = null
+  for (const word of tWords) {
+    if (word.startsWith(qWord)) return 0
+    // Compara com o começo da palavra do nome (+ folga), pra que um
+    // sobrenome digitado pela metade e com erro ainda bata.
+    const d = levenshtein(qWord, word.slice(0, qWord.length + maxDist))
+    if (d <= maxDist && (best === null || d < best)) best = d
+  }
+  return best
 }
 
 /** Score de match pra um único campo — null quando não bate, menor é melhor. */
@@ -37,13 +56,20 @@ function fieldScore(query: string, text: string | null | undefined): number | nu
   if (t === q) return 0
   if (t.startsWith(q)) return 1
   if (t.includes(q)) return 2
-  const maxDist = maxDistFor(q.length)
-  let best: number | null = null
-  for (const word of t.split(/\s+/)) {
-    const d = levenshtein(q, word.slice(0, q.length + maxDist))
-    if (d <= maxDist && (best === null || d < best)) best = d
+  // Palavra por palavra: cada palavra digitada precisa bater com alguma
+  // palavra do nome, cada uma com a sua tolerância a erro. Antes a frase
+  // inteira era comparada com cada palavra, então "Giovanna Meneguini" não
+  // achava "Giovanna Meneghini" (1 letra errada).
+  const tWords = t.split(/\s+/).filter(Boolean)
+  const qWords = q.split(/\s+/).filter(w => w && !PARTICLES.has(w))
+  if (qWords.length === 0) return null
+  let total = 0
+  for (const qWord of qWords) {
+    const d = wordDistance(qWord, tWords)
+    if (d === null) return null
+    total += d
   }
-  return best === null ? null : 3 + best
+  return 3 + total
 }
 
 /** Melhor score entre vários campos de uma linha — null quando nenhum campo bate. */
