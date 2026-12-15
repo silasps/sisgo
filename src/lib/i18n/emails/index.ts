@@ -196,6 +196,50 @@ const financePendingDict = {
   },
 }
 
+// ── Afastamento / desligamento temporário de obreiro (lib/staff/leaveCron) ──
+const staffLeaveDict = {
+  pt: {
+    titleReminder: 'Seu período está terminando',
+    titleEnded: 'Seu período terminou',
+    greeting: 'Olá, {name}',
+    reminderAfastamento: 'Seu afastamento temporário junto à <strong style="color:#111827;">{org}</strong> termina em <strong style="color:#111827;">{date}</strong>. Converse com a sua liderança para combinar a sua volta — se precisar de mais tempo, o DH pode prorrogar.',
+    reminderTemporario: 'Seu desligamento temporário junto à <strong style="color:#111827;">{org}</strong> termina em <strong style="color:#111827;">{date}</strong>. Para voltar e retomar de onde parou, converse com a sua liderança antes dessa data. Depois dela, o desligamento passa a ser definitivo e a volta exige de novo o processo de ligação.',
+    endedAfastamento: 'O prazo do seu afastamento temporário junto à <strong style="color:#111827;">{org}</strong> terminou em <strong style="color:#111827;">{date}</strong>. Converse com a sua liderança — o DH vai registrar o seu retorno ou combinar os próximos passos.',
+    endedTemporario: 'O prazo do seu desligamento temporário junto à <strong style="color:#111827;">{org}</strong> terminou em <strong style="color:#111827;">{date}</strong> sem retorno, e o desligamento passou a ser definitivo. Se quiser voltar a servir, fale com a liderança: a volta passa de novo pelo processo de ligação, aproveitando os dados que já temos.',
+    contact: 'Dúvidas? Entre em contato:',
+    disclaimer: 'Este e-mail foi enviado automaticamente por causa do prazo do seu afastamento/desligamento temporário.',
+    subjectReminder: 'Seu período termina em {date} — {org}',
+    subjectEnded: 'Seu período terminou — {org}',
+  },
+  en: {
+    titleReminder: 'Your period is ending soon',
+    titleEnded: 'Your period has ended',
+    greeting: 'Hello, {name}',
+    reminderAfastamento: 'Your temporary leave with <strong style="color:#111827;">{org}</strong> ends on <strong style="color:#111827;">{date}</strong>. Talk to your leadership to plan your return — if you need more time, HR can extend it.',
+    reminderTemporario: 'Your temporary disconnection from <strong style="color:#111827;">{org}</strong> ends on <strong style="color:#111827;">{date}</strong>. To come back and pick up where you left off, talk to your leadership before that date. After it, the disconnection becomes permanent and returning requires the joining process again.',
+    endedAfastamento: 'Your temporary leave with <strong style="color:#111827;">{org}</strong> ended on <strong style="color:#111827;">{date}</strong>. Talk to your leadership — HR will register your return or agree on the next steps.',
+    endedTemporario: 'Your temporary disconnection from <strong style="color:#111827;">{org}</strong> ended on <strong style="color:#111827;">{date}</strong> without a return, so it is now permanent. If you want to serve again, talk to the leadership: returning goes through the joining process again, reusing the information we already have.',
+    contact: 'Questions? Contact us:',
+    disclaimer: 'This email was sent automatically because of the deadline of your temporary leave/disconnection.',
+    subjectReminder: 'Your period ends on {date} — {org}',
+    subjectEnded: 'Your period has ended — {org}',
+  },
+  es: {
+    titleReminder: 'Tu período está terminando',
+    titleEnded: 'Tu período terminó',
+    greeting: 'Hola, {name}',
+    reminderAfastamento: 'Tu alejamiento temporal de <strong style="color:#111827;">{org}</strong> termina el <strong style="color:#111827;">{date}</strong>. Habla con tu liderazgo para acordar tu regreso — si necesitas más tiempo, RR. HH. puede prorrogarlo.',
+    reminderTemporario: 'Tu desvinculación temporal de <strong style="color:#111827;">{org}</strong> termina el <strong style="color:#111827;">{date}</strong>. Para volver y retomar donde lo dejaste, habla con tu liderazgo antes de esa fecha. Después, la desvinculación pasa a ser definitiva y volver exige de nuevo el proceso de vinculación.',
+    endedAfastamento: 'El plazo de tu alejamiento temporal de <strong style="color:#111827;">{org}</strong> terminó el <strong style="color:#111827;">{date}</strong>. Habla con tu liderazgo — RR. HH. registrará tu regreso o acordará los próximos pasos.',
+    endedTemporario: 'El plazo de tu desvinculación temporal de <strong style="color:#111827;">{org}</strong> terminó el <strong style="color:#111827;">{date}</strong> sin regreso, y la desvinculación pasó a ser definitiva. Si quieres volver a servir, habla con el liderazgo: volver pasa de nuevo por el proceso de vinculación, aprovechando los datos que ya tenemos.',
+    contact: '¿Dudas? Contáctanos:',
+    disclaimer: 'Este correo fue enviado automáticamente por el plazo de tu alejamiento/desvinculación temporal.',
+    subjectReminder: 'Tu período termina el {date} — {org}',
+    subjectEnded: 'Tu período terminó — {org}',
+  },
+}
+export function getStaffLeaveDict(lang: EmailLang) { return staffLeaveDict[lang] }
+
 export function getRejectionDict(lang: EmailLang) { return rejectionDict[lang] }
 export function getStaffApprovalDict(lang: EmailLang) { return staffApprovalDict[lang] }
 export function getFinancePendingDict(lang: EmailLang) { return financePendingDict[lang] }

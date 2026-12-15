@@ -55,6 +55,12 @@ export function addMonthsIso(date: string, months: number): string {
   return target.toISOString().slice(0, 10)
 }
 
+/** Soma dias a uma data "AAAA-MM-DD". */
+export function addDaysIso(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
+}
+
 /** Data máxima de fim a partir de `from` (início do período ou fim anterior, na prorrogação). */
 export function maxLeaveEnd(from: string = todayIso()): string {
   return addMonthsIso(from, LEAVE_MAX_MONTHS)
