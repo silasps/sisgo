@@ -160,7 +160,7 @@ export async function darParecerPedidoObreiro(slug: string, schoolId: string, _p
   }
 
   // Sem e-mail no cadastro: usa o do login do aluno (o DH precisa do contato).
-  let email = pick('email')
+  let email: string | null = pick('email')
   if (!email && req.user_id) {
     const { data: u } = await db.auth.admin.getUserById(req.user_id)
     email = u.user?.email ?? null
