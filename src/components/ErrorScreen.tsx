@@ -108,7 +108,7 @@ export function ErrorScreen({ error, preview }: Props) {
             &ldquo;{verse?.text}&rdquo;
           </blockquote>
           <figcaption className="mt-3 text-xs font-semibold tracking-wide text-teal-200/80">
-            {verse?.reference} <span className="font-normal text-teal-200/50">· ARC</span>
+            {verse?.reference} <span className="font-normal text-teal-200/50">· NAA</span>
           </figcaption>
         </figure>
 
