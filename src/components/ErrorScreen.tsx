@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
-import { WifiOff, Compass, RotateCw, Home, Globe } from 'lucide-react'
+import { WifiOff, RotateCw, Home, Globe } from 'lucide-react'
+import { SisgoSymbol } from '@/components/marketing/SisgoWordmark'
 import { MISSION_VERSES, type MissionVerse } from '@/lib/missionVerses'
 
 type Props = {
@@ -11,8 +12,8 @@ type Props = {
   preview?: 'online' | 'offline'
 }
 
-// Rostos de várias nações em volta do ícone. Sem internet as fotos não
-// carregam — cada uma some sozinha (onError) e fica só o ícone.
+// Rostos de várias nações em volta do logo. Sem internet as fotos não
+// carregam — cada uma some sozinha (onError) e fica só o logo (SVG inline).
 const FACES_LEFT = ['people-africa', 'people-asia']
 const FACES_RIGHT = ['people-india', 'people-arab']
 
@@ -72,8 +73,6 @@ export function ErrorScreen({ error, preview }: Props) {
     if (error) console.error(error)
   }, [error])
 
-  const Icon = online ? Compass : WifiOff
-
   return (
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-[#15343B] px-5 py-10 text-white">
       <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(47,160,155,0.25),transparent_60%)]" />
@@ -84,8 +83,13 @@ export function ErrorScreen({ error, preview }: Props) {
 
         <div className="mb-6 flex items-center justify-center">
           {FACES_LEFT.map((f, i) => <Face key={f} name={f} className={i === 0 ? 'opacity-70' : '-ml-3'} />)}
-          <div className="relative z-10 -mx-3 flex size-16 shrink-0 items-center justify-center rounded-full bg-[#1f4b52] ring-4 ring-[#15343B]">
-            <Icon className="size-7 text-teal-100" />
+          <div className="relative z-10 -mx-3 flex size-[72px] shrink-0 items-center justify-center rounded-full bg-[#102a30] ring-4 ring-[#15343B]">
+            <SisgoSymbol size={62} />
+            {!online && (
+              <span className="absolute -bottom-0.5 -right-0.5 flex size-6 items-center justify-center rounded-full bg-amber-400 ring-2 ring-[#15343B]">
+                <WifiOff className="size-3.5 text-[#15343B]" strokeWidth={2.5} />
+              </span>
+            )}
           </div>
           {FACES_RIGHT.map((f, i) => <Face key={f} name={f} className={i === 1 ? '-ml-3 opacity-70' : ''} />)}
         </div>
