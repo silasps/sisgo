@@ -74,6 +74,12 @@ export default async function EditarTurmaPage({ params }: Props) {
       registrations_open: formData.get('registrations_open') === 'on',
       online_applications: formData.get('online_applications') === 'on',
       active: formData.get('active') === 'on',
+      // Só a turma de ETED tem os dois campos abaixo no formulário (pedido
+      // do aluno para virar obreiro — ver lib/students/staffRequest).
+      ...(formData.has('theory_ends_on') ? {
+        theory_ends_on: (formData.get('theory_ends_on') as string) || null,
+        staff_request_open: formData.get('staff_request_open') === 'on',
+      } : {}),
     }).eq('id', classId)
 
     redirect(`/${slug}/escolas/${id}/turmas/${classId}`)
@@ -238,6 +244,19 @@ export default async function EditarTurmaPage({ params }: Props) {
                 <Field label="Data de término" name="ends_at" type="date" defaultValue={toDateInput(turma.ends_at)} />
                 <Field label="Prazo de inscrição" name="registration_deadline" type="date" defaultValue={toDateInput((turma as unknown as { registration_deadline: string | null }).registration_deadline)} />
               </div>
+              {escola.school_type === 'eted' && (
+                <div className="mt-4 pt-4 border-t border-gray-100 grid sm:grid-cols-3 gap-4 items-start">
+                  <div>
+                    <Field label="Fim da fase teórica" name="theory_ends_on" type="date" defaultValue={toDateInput(turma.theory_ends_on)} />
+                    <p className="text-xs text-gray-400 mt-1">4 semanas antes desse dia os alunos podem pedir para servir como obreiro.</p>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Toggle name="staff_request_open" label="Liberar já o pedido para servir como obreiro"
+                      description="Os alunos desta turma já veem o pedido no Início, sem esperar as 4 semanas antes do fim da fase teórica."
+                      defaultChecked={!!turma.staff_request_open} />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Financeiro */}

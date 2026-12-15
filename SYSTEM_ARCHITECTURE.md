@@ -8,7 +8,8 @@ pessoas tolerante a erro com nome e sobrenome, tela de erro com o símbolo
 do SISGO e versículos na NAA, **histórico de movimentação** (aba Histórico
 do perfil) e **passagens entre instituições pelo CPF** (com consentimento,
 mostrando só instituição, vínculo, período e contato de referência).
-Detalhes nas seções 5-bis e 5-ter.
+Detalhes nas seções 5-bis e 5-ter. Também: **aluno da ETED pede para ser
+obreiro** no fim da fase teórica, com parecer do líder da escola (5-quater).
 
 **Atualização anterior:** 10 de agosto de 2026 — sessão longa de correções de escopo/
 permissão (empurrar usuário sem base + `pendente_alocacao`; acúmulo de
@@ -952,6 +953,48 @@ data, e cada processo deixa registro próprio.
   que chega de fato enquanto ninguém tem o app.
 - **Onde aparece:** cartão `CrossOrgHistoryCard` no topo da candidatura de
   obreiro e de aluno (só gestão) e na aba Histórico do perfil.
+
+---
+
+## 5-quater. Aluno da ETED pede para ser obreiro (migration 178)
+
+No fim da fase teórica, o aluno pode pedir para servir na base.
+
+- **Turma:** só na ETED, a edição da turma tem "Fim da fase teórica"
+  (`school_classes.theory_ends_on`) e a caixa "Liberar já o pedido"
+  (`staff_request_open`).
+- **Janela** (`getStaffRequestWindow` em `lib/students/staffRequest.ts`):
+  - aluno com matrícula ativa numa turma ativa de ETED;
+  - abre 4 semanas antes do fim da teoria, ou na hora se o líder liberar;
+  - fica aberta até o fim da turma;
+  - não aparece para quem já é obreiro ativo.
+- **Aluno:** card no Início (`StudentStaffRequestSlot` →
+  `StudentStaffRequestCard`) com "Onde quer servir" (ministério, escola ou
+  "ainda não sei") e o motivo. Depois de enviar, o card mostra só o
+  andamento ("com o líder da escola" / "encaminhado"), nunca o parecer.
+  Enquanto o líder não responde, o aluno pode cancelar.
+- **Pedido:** `student_staff_requests`, um aberto por pessoa. Status:
+  `aguardando_lider` → `encaminhado`, ou `cancelado`.
+- **Aviso:**
+  - evento `student_staff_request` (push) e e-mail (`sendNoticeEmail`) só
+    para os líderes da escola;
+  - a gestão não recebe esse aviso (`UNIT_LEADER_ONLY_EVENTS` em
+    `notifications/recipients.ts`).
+- **Parecer do líder** (painel `LeaderStaffRequestsPanel` na aba Geral da
+  escola, para o líder ou a gestão):
+  - opções: recomendo / recomendo com ressalvas / não recomendo;
+  - o comentário é obrigatório, exceto em "recomendo".
+- **Ao dar o parecer**, `darParecerPedidoObreiro` cria a pré-inscrição de
+  obreiro (`staff_interest_forms`):
+  - com `student_staff_request_id`, o destino escolhido e o motivo como
+    mensagem;
+  - com o e-mail do cadastro ou, se não houver, o do login;
+  - o trigger da 174 avisa a gestão e o ministério ou escola de destino, e
+    daí segue o fluxo normal de obreiro.
+- **Inscrições:**
+  - selo "Aluno da ETED → obreiro" com o parecer (opinião, comentário,
+    líder, turma);
+  - na candidatura, a seção "Pedido do aluno da ETED".
 
 ---
 

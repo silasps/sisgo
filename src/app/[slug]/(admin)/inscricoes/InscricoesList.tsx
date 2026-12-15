@@ -68,6 +68,8 @@ type InscricaoItem = {
   candidateDepartureDate?: string | null
   /** Inscrição de hospedagem de casal (uma por casal): nome do cônjuge. */
   lodgingSpouseName?: string | null
+  /** Pedido de aluno da ETED (migration 178): parecer do líder da escola. */
+  studentRequest?: { opinion: string; opinionLabel: string; comment: string | null; leaderName: string | null; schoolName: string | null; className: string | null; leaderAt: string | null } | null
   financeSummary?: PersonFinanceSummary | null
 }
 
@@ -980,6 +982,19 @@ export function InscricoesList({
                     )}
                     {item.notes && (
                       <p className="text-xs text-gray-400 mt-1 bg-gray-50 px-2 py-1 rounded">Obs: {item.notes}</p>
+                    )}
+                    {item.studentRequest && (
+                      <div className={`text-xs mt-1.5 px-2 py-1.5 rounded border ${
+                        item.studentRequest.opinion === 'recomendo' ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : item.studentRequest.opinion === 'nao_recomendo' ? 'bg-red-50 border-red-200 text-red-800'
+                        : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+                        <p>
+                          <span className="font-semibold">Parecer do líder{item.studentRequest.schoolName ? ` da ${item.studentRequest.schoolName}` : ''}: {item.studentRequest.opinionLabel}</span>
+                          {item.studentRequest.leaderName ? ` — ${item.studentRequest.leaderName}` : ''}
+                          {item.studentRequest.className ? ` · turma ${item.studentRequest.className}` : ''}
+                        </p>
+                        {item.studentRequest.comment && <p className="mt-0.5 whitespace-pre-line">{item.studentRequest.comment}</p>}
+                      </div>
                     )}
                     {/* Formulário preenchido, links de recomendação etc. — só em Detalhes (link do stepper) */}
                     <p className="text-xs text-gray-300 mt-1.5">

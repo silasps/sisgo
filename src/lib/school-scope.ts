@@ -7,6 +7,52 @@ export async function getStudentSchoolIds(
   userId: string,
   email: string | null
 ) {
+  const personIdList = await getStudentPersonIds(db, organizationId, userId, email)
+  if (personIdList.length === 0) return []
+  const schoolIds = new Set<string>()
+
+  const { data: enrollments } = await db
+    .from('class_students')
+    .select('class_id')
+    .in('person_id', personIdList)
+    .eq('status', 'ativo')
+
+  const classIds = [...new Set(((enrollments ?? []) as Array<{ class_id: string }>).map(row => row.class_id))]
+
+  if (classIds.length > 0) {
+    const { data: classes } = await db
+      .from('school_classes')
+      .select('id, school_id, schools!inner(organization_id)')
+      .in('id', classIds)
+      .eq('schools.organization_id', organizationId)
+
+    for (const row of (classes ?? []) as unknown as Array<{ school_id: string | null }>) {
+      if (row.school_id) schoolIds.add(row.school_id)
+    }
+  }
+
+  const { data: applications } = await db
+    .from('student_applications')
+    .select('school_id')
+    .eq('organization_id', organizationId)
+    .in('person_id', personIdList)
+    .eq('status', 'aprovado')
+
+  for (const app of (applications ?? []) as Array<{ school_id: string | null }>) {
+    if (app.school_id) schoolIds.add(app.school_id)
+  }
+
+  return [...schoolIds]
+}
+
+/** Pessoas (people.id) de aluno ativo ligadas a este login: pelo
+ *  student_profiles.user_id e, se não houver, pelo e-mail de contato. */
+export async function getStudentPersonIds(
+  db: ReturnType<typeof createAdminClient>,
+  organizationId: string,
+  userId: string,
+  email: string | null
+): Promise<string[]> {
   const personIds = new Set<string>()
 
   const { data: profilesByUser, error: profilesByUserError } = await db
@@ -46,41 +92,5 @@ export async function getStudentSchoolIds(
     }
   }
 
-  if (personIds.size === 0) return []
-
-  const personIdList = [...personIds]
-  const schoolIds = new Set<string>()
-
-  const { data: enrollments } = await db
-    .from('class_students')
-    .select('class_id')
-    .in('person_id', personIdList)
-    .eq('status', 'ativo')
-
-  const classIds = [...new Set(((enrollments ?? []) as Array<{ class_id: string }>).map(row => row.class_id))]
-
-  if (classIds.length > 0) {
-    const { data: classes } = await db
-      .from('school_classes')
-      .select('id, school_id, schools!inner(organization_id)')
-      .in('id', classIds)
-      .eq('schools.organization_id', organizationId)
-
-    for (const row of (classes ?? []) as unknown as Array<{ school_id: string | null }>) {
-      if (row.school_id) schoolIds.add(row.school_id)
-    }
-  }
-
-  const { data: applications } = await db
-    .from('student_applications')
-    .select('school_id')
-    .eq('organization_id', organizationId)
-    .in('person_id', personIdList)
-    .eq('status', 'aprovado')
-
-  for (const app of (applications ?? []) as Array<{ school_id: string | null }>) {
-    if (app.school_id) schoolIds.add(app.school_id)
-  }
-
-  return [...schoolIds]
+  return [...personIds]
 }

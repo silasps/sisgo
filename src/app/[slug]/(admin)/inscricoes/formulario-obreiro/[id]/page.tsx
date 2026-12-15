@@ -31,6 +31,7 @@ import { AprovarObreiroButton } from './AprovarObreiroButton'
 import { computeObreiroPendencias, getReadmission } from '@/lib/staff/obreiroPendencias'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import { CrossOrgHistoryCard } from '@/components/people/CrossOrgHistoryCard'
+import { getStaffRequestsByIds, destinationLabels, OPINION_LABELS, OPINION_COLORS } from '@/lib/students/staffRequest'
 import { loadCrossOrgForApplication } from '@/lib/people/crossOrgHistory'
 
 type Props = { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ aprovar?: string }> }
@@ -526,6 +527,19 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const pessoa = app.people as unknown as { full_name: string } | null
   const nomeCandidato = (formData.s2 as Record<string, string> | undefined)?.nome ?? preform?.full_name ?? pessoa?.full_name ?? '—'
 
+  // Veio do pedido de um aluno da ETED (migration 178): mostra o parecer do
+  // líder da escola, que foi dado antes de chegar aqui.
+  let studentRequest: (Awaited<ReturnType<typeof getStaffRequestsByIds>> extends Map<string, infer V> ? V : never) | null = null
+  let studentRequestDestination = ''
+  if (app.interest_form_id) {
+    const { data: sif } = await sb.from('staff_interest_forms').select('student_staff_request_id').eq('id', app.interest_form_id).maybeSingle()
+    const reqId = (sif as { student_staff_request_id: string | null } | null)?.student_staff_request_id
+    if (reqId) {
+      studentRequest = (await getStaffRequestsByIds([reqId])).get(reqId) ?? null
+      if (studentRequest) studentRequestDestination = (await destinationLabels([studentRequest]))(studentRequest)
+    }
+  }
+
   // Readmissão: já foi obreiro aqui; dados recuperados do último cadastro e
   // a liderança precisa validar o retorno de novo (ver staffApplicationInvite).
   const readmissao = getReadmission(app.form_data)
@@ -723,6 +737,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const alertSections = new Set(pendencias.map(p => p.sectionId))
   const sectionNavBase: SectionNavItem[] = [
     ...(readmissao ? [{ id: 'readmissao', label: 'Readmissão' }] : []),
+    ...(studentRequest ? [{ id: 'pedido-aluno', label: 'Pedido do aluno' }] : []),
     ...(showExAlunoFinance ? [{ id: 'financeiro-ex-aluno', label: 'Financeiro (ex-aluno)' }] : []),
     ...visibleSections.map(({ section, sKey }) => ({ id: `sec-${sKey}`, label: section.title })),
     ...(documentEntries.length > 0 ? [{ id: 'documentos', label: 'Documentos' }] : []),
@@ -828,6 +843,29 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
 
       <main className="max-w-3xl mx-auto px-4 sm:px-6 py-6 space-y-4">
         <CrossOrgHistoryCard places={crossOrg.places} sameOrgPeople={crossOrg.sameOrgPeople} slug={slug} />
+        {studentRequest && (
+          <SectionCard id="pedido-aluno" title="Pedido do aluno da ETED">
+            <div className="space-y-3 text-sm text-gray-700">
+              <p>
+                Pediu para servir como obreiro no fim da {studentRequest.schoolName ?? 'escola'}
+                {studentRequest.className ? ` (turma ${studentRequest.className})` : ''}, em{' '}
+                {new Date(studentRequest.created_at).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.
+                {' '}Onde quer servir: {studentRequestDestination}.
+              </p>
+              <p className="italic border-l-2 border-gray-200 pl-2 whitespace-pre-line">&ldquo;{studentRequest.motivation}&rdquo;</p>
+              {studentRequest.leader_opinion && (
+                <div className={`rounded-lg border px-3 py-2 ${OPINION_COLORS[studentRequest.leader_opinion]}`}>
+                  <p className="font-semibold">
+                    Parecer do líder da escola: {OPINION_LABELS[studentRequest.leader_opinion]}
+                    {studentRequest.leaderName ? ` — ${studentRequest.leaderName}` : ''}
+                    {studentRequest.leader_at ? `, ${new Date(studentRequest.leader_at).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}` : ''}
+                  </p>
+                  {studentRequest.leader_comment && <p className="mt-1 whitespace-pre-line">{studentRequest.leader_comment}</p>}
+                </div>
+              )}
+            </div>
+          </SectionCard>
+        )}
         {readmissao && (
           <SectionCard id="readmissao" title="Readmissão">
             <div className="space-y-3 text-sm text-gray-700">

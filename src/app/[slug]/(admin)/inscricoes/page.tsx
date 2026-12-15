@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isReadmission } from '@/lib/staff/obreiroPendencias'
+import { getStaffRequestsByIds, OPINION_LABELS } from '@/lib/students/staffRequest'
 import { createClient } from '@/lib/supabase/server'
 import { Header } from '@/components/layout/Header'
 import { notFound, redirect } from 'next/navigation'
@@ -70,7 +71,11 @@ type InscricaoItem = {
   candidateDepartureDate?: string | null
   lodgingSpouseName?: string | null
   financeSummary?: PersonFinanceSummary | null
+  /** Pré-inscrição que veio do pedido de um aluno da ETED (migration 178), com o parecer do líder da escola. */
+  studentRequest?: StudentRequestInfo | null
 }
+
+type StudentRequestInfo = { opinion: string; opinionLabel: string; comment: string | null; leaderName: string | null; schoolName: string | null; className: string | null; leaderAt: string | null }
 
 type BackgroundCheckRow = { id: string; check_type: string; country: string | null; status: string; issued_at: string | null; expires_at: string | null; notes: string | null; flagged_concern: boolean }
 
@@ -1248,7 +1253,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       .order('applied_at', { ascending: false }),
     sb
       .from('staff_interest_forms')
-      .select('id, full_name, email, phone, message, status, created_at, responded_at, refusal_reason, reviewed_by, ministry_id, school_id, person_id, assumed_by, assumed_at, created_by, ministries(name), schools(name), staff_applications(id, status, form_data, token)')
+      .select('id, full_name, email, phone, message, status, created_at, responded_at, refusal_reason, reviewed_by, ministry_id, school_id, person_id, assumed_by, assumed_at, created_by, student_staff_request_id, ministries(name), schools(name), staff_applications(id, status, form_data, token)')
       .eq('organization_id', orgId)
       .order('created_at', { ascending: false }),
   ])
@@ -1376,11 +1381,24 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       ministry_id: string | null; school_id: string | null; person_id: string | null
       assumed_by: string | null; assumed_at: string | null
       created_by: string | null
+      student_staff_request_id: string | null
       ministries: { name: string } | null
       schools: { name: string } | null
       staff_applications: { id: string; status: string; form_data: Record<string, unknown> | null; token: string | null }[] | null
     }
     const sifResult = staffInterestRes
+    // Pedidos de aluno da ETED que viraram estas pré-inscrições (com o parecer).
+    const studentRequests = await getStaffRequestsByIds(
+      ((sifResult.data ?? []) as unknown as SIFRaw[]).map(r => r.student_staff_request_id).filter((v): v is string => !!v),
+    )
+    const studentRequestInfo = (id: string | null): StudentRequestInfo | null => {
+      const r = id ? studentRequests.get(id) : null
+      if (!r || !r.leader_opinion) return null
+      return {
+        opinion: r.leader_opinion, opinionLabel: OPINION_LABELS[r.leader_opinion], comment: r.leader_comment,
+        leaderName: r.leaderName, schoolName: r.schoolName, className: r.className, leaderAt: r.leader_at,
+      }
+    }
 
     for (const r of ((sifResult.data ?? []) as unknown as SIFRaw[])) {
       const ministry = r.ministries as { name: string } | null
@@ -1411,7 +1429,10 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
           id: r.id, tipo: 'pre_inscricao_obreiro',
           ...(isReadmission(appRow?.form_data)
             ? { tipoLabel: 'Readmissão de obreiro', tipoColor: 'bg-sky-50 text-sky-700' }
+            : r.student_staff_request_id
+            ? { tipoLabel: 'Aluno da ETED → obreiro', tipoColor: 'bg-violet-50 text-violet-700' }
             : { tipoLabel: 'Pré-inscrição Obreiro', tipoColor: 'bg-orange-50 text-orange-700' }),
+          studentRequest: studentRequestInfo(r.student_staff_request_id),
           nome: r.full_name, email: r.email, phone: r.phone ?? null,
           escola: ministry?.name ?? school?.name ?? null, schoolId: r.school_id, turma: null, classId: null,
           mensagem: r.message, status: r.status, notes: null,
@@ -1424,7 +1445,8 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
         }
         items.push(item)
         if (r.assumed_by) assumedLookups.push({ item, userId: r.assumed_by })
-        if (r.created_by) createdByLookups.push({ item, userId: r.created_by })
+        // Do pedido do aluno o created_by é o líder que deu o parecer — não é "convite direto".
+        if (r.created_by && !r.student_staff_request_id) createdByLookups.push({ item, userId: r.created_by })
       }
     }
 

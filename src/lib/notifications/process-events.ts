@@ -21,6 +21,11 @@ type NotificationEvent = {
     ends_on?: string
     /** cross_org_history: nomes das outras instituições por onde a pessoa passou. */
     places?: string
+    /** annual_report: unidade, ano do balanço, prazo (dd/mm) e se é lembrete. */
+    unit_name?: string
+    year?: number
+    deadline?: string
+    reminder?: boolean
     old_status?: string
     new_status?: string
   }
@@ -56,6 +61,21 @@ const EVENT_LABELS: Record<string, { title: string; titleFn?: (p: NotificationEv
   cross_org_history: {
     title: 'Passagem por outras instituições',
     bodyFn: (p) => `${p.person_name ?? 'Um candidato'} já passou por ${p.places ?? 'outra instituição do SISGO'} — veja os contatos na inscrição`,
+  },
+  // Aluno da ETED pediu para servir como obreiro: o líder da escola dá o
+  // parecer (lib/students/staffRequestActions). Só os líderes da escola.
+  student_staff_request: {
+    title: 'Aluno quer servir como obreiro',
+    bodyFn: (p) => `${p.person_name ?? 'Um aluno'} pediu para servir na base — dê o seu parecer na página da escola`,
+  },
+  // Balanço de fim de ano (lib/annual-report): abertura e lembretes, só para
+  // os líderes da unidade.
+  annual_report: {
+    title: 'Balanço de fim de ano',
+    titleFn: (p) => p.reminder ? `Balanço ${p.year ?? ''} pendente`.trim() : `Balanço ${p.year ?? ''}`.trim(),
+    bodyFn: (p) => p.reminder
+      ? `O balanço ${p.unit_name ? `de ${p.unit_name} ` : ''}ainda não foi confirmado${p.deadline ? ` — prazo ${p.deadline}` : ''}`
+      : `A base abriu o balanço do ano${p.deadline ? ` (prazo ${p.deadline})` : ''} — preencha o ${p.unit_name ? `de ${p.unit_name}` : 'da sua unidade'} na aba Balanço`,
   },
   staff_exit_interview_flagged: {
     title: 'Entrevista de saída pede atenção',

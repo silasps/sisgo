@@ -143,6 +143,9 @@ export type Database = {
           active: boolean; created_at: string; updated_at: string
           // added by migration 003_schools_public_page
           accept_applications: boolean | null
+          // added by migration 178_student_staff_requests
+          theory_ends_on: string | null
+          staff_request_open: boolean
         }
         Insert: { school_id: string; name: string; year?: number | null; semester?: number | null; starts_at?: string | null; ends_at?: string | null; max_students?: number | null; active?: boolean; accept_applications?: boolean | null }
         Update: Partial<Database['public']['Tables']['school_classes']['Insert']>

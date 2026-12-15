@@ -14,6 +14,7 @@ import { AreaTabs } from './AreaTabs'
 import { getMyAreas, buildAreaTabs } from './areas'
 import { PersonalAccountCard } from './PersonalAccountCard'
 import { VerseOfDayCard } from './VerseOfDayCard'
+import { StudentStaffRequestSlot } from '@/components/students/StudentStaffRequestSlot'
 import { getOpenProcesses } from '@/lib/processes'
 import { ProcessosCard } from '@/components/processos/ProcessosCard'
 import type { AnnouncementListItem } from '@/components/ui/AnnouncementList'
@@ -159,6 +160,10 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
           )}
 
           <VerseOfDayCard verse={verse} />
+
+          {!preview && (
+            <StudentStaffRequestSlot slug={slug} orgId={orgId} userId={user?.id ?? ''} email={user?.email ?? null} />
+          )}
 
           <PersonalAccountCard slug={slug} orgId={orgId} userId={user?.id ?? ''} laundryEnabled={laundryEnabled} />
 

@@ -8,6 +8,8 @@ import { getSchoolLink } from '@/lib/auth/unit-access'
 import { Users, BookOpen, ClipboardList, AlertTriangle } from 'lucide-react'
 import { MuralClient } from '../../ministerios/[id]/mural/MuralClient'
 import { schoolDisplayType } from '@/lib/schools'
+import { getPendingStaffRequestsForSchool } from '@/lib/students/staffRequest'
+import { LeaderStaffRequestsPanel } from '@/components/students/LeaderStaffRequestsPanel'
 
 type Props = {
   params: Promise<{ slug: string; id: string }>
@@ -127,6 +129,9 @@ export default async function EscolaOverviewPage({ params }: Props) {
     await db.from('school_messages').delete().eq('id', messageId).eq('school_id', id)
   }
 
+  // Alunos pedindo para servir como obreiro, esperando o parecer do líder.
+  const staffRequests = canWrite ? await getPendingStaffRequestsForSchool(orgId, id) : []
+
   const base = `/${slug}/escolas/${id}`
   const missingItems = [
     !leaderCount && { text: 'Esta escola ainda não tem um líder definido.', href: `${base}/configuracoes#lideranca`, cta: 'Atribuir líder →' },
@@ -151,6 +156,16 @@ export default async function EscolaOverviewPage({ params }: Props) {
             </div>
           ))}
         </div>
+      )}
+      {staffRequests.length > 0 && (
+        <LeaderStaffRequestsPanel
+          slug={slug}
+          schoolId={id}
+          items={staffRequests.map(r => ({
+            id: r.id, personName: r.personName, className: r.className,
+            destinationLabel: r.destinationLabel, motivation: r.motivation, createdAt: r.created_at,
+          }))}
+        />
       )}
       <main className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
       {/* Sidebar — mobile: faixa horizontal no topo / desktop: coluna direita */}
