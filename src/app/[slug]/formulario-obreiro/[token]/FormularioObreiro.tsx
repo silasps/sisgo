@@ -1374,6 +1374,12 @@ function S10DocumentosAceite({ data, isBrazilian, estadoCivil, temPassaporte, se
             {d.s10.lgpd_checkbox}
           </span>
         </label>
+        <label className="flex items-start gap-3 p-3 rounded-xl border border-gray-100 cursor-pointer hover:border-amber-200">
+          <input type="checkbox" name="aceite_historico_instituicoes" value="sim" required
+            defaultChecked={data?.aceite_historico_instituicoes === 'sim'}
+            className="mt-0.5 accent-amber-600 flex-shrink-0" />
+          <span className="text-sm text-gray-700">{d.s10.historico_consent}</span>
+        </label>
         {!isMinor && (
           <label className="flex items-start gap-3 p-3 rounded-xl border border-gray-100 cursor-pointer hover:border-amber-200">
             <input type="checkbox" name="maior_18" value="sim" required

@@ -362,6 +362,7 @@ export const ptDict: StaffFormDict = {
     lgpd_heading: 'Lei Geral de Proteção de Dados (LGPD)',
     lgpd_text: 'Ao enviar este formulário, você autoriza o tratamento dos seus dados pessoais para fins exclusivos do processo de seleção de obreiros desta instituição, conforme a Lei nº 13.709/2018 (LGPD). Seus dados serão armazenados de forma segura e não serão compartilhados com terceiros.',
     lgpd_checkbox: 'Li e concordo com os termos de tratamento de dados acima.',
+    historico_consent: 'Autorizo que o SISGO verifique, pelo meu CPF, se já tive vínculo com outras instituições que usam o sistema e informe a esta instituição somente o nome delas, o tipo de vínculo (aluno ou obreiro), o período e o contato para referência. Nenhum outro dado meu é compartilhado.',
     maior_18: 'Declaro que sou maior de 18 anos.',
     decl_ciencia_verificacao: 'Estou ciente de que meus dados poderão ser objeto de verificação de antecedentes, incluindo consulta a certidões e referências, análise junto à liderança de bases ou escolas em que já servi (quando aplicável), verificação de pendências financeiras em escolas anteriores e outras checagens semelhantes, como parte do processo de proteção de crianças e adolescentes da instituição.',
   },

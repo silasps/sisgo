@@ -144,7 +144,7 @@ export default async function PessoaWorkspaceLayout({ children, params }: Props)
     { href: `${base}/carteirinha`, label: 'Carteirinha' },
     { href: `${base}/financeiro`, label: 'Financeiro' },
     { href: `${base}/hospedagem`, label: 'Hospedagem' },
-    ...(MANAGEMENT_ROLES.includes(role as never) ? [{ href: `${base}/transferencias`, label: 'Transferências' }] : []),
+    ...(MANAGEMENT_ROLES.includes(role as never) ? [{ href: `${base}/historico`, label: 'Histórico' }] : []),
     ...(MANAGEMENT_ROLES.includes(role as never) ? [{ href: `${base}/acesso`, label: 'Acesso' }] : []),
     ...(HEALTH_ROLES.includes(role as never) ? [{ href: `${base}/saude`, label: 'Saúde' }] : []),
   ]

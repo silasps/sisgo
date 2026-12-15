@@ -30,6 +30,8 @@ import { adicionarTelefonePessoa, marcarCredencialEnviada } from '../../../pesso
 import { AprovarObreiroButton } from './AprovarObreiroButton'
 import { computeObreiroPendencias, getReadmission } from '@/lib/staff/obreiroPendencias'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { CrossOrgHistoryCard } from '@/components/people/CrossOrgHistoryCard'
+import { loadCrossOrgForApplication } from '@/lib/people/crossOrgHistory'
 
 type Props = { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ aprovar?: string }> }
 
@@ -480,6 +482,15 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const allowed = await canReviewStaffApplication({ userId: user.id, orgId: org.id, role: userRole, preview }, app.school_id, app.ministry_id)
   if (!allowed) notFound()
 
+  // Passagens por outras instituições do SISGO + CPF duplicado aqui: só a
+  // gestão (quem decide a entrada). Ver lib/people/crossOrgHistory.ts.
+  const crossOrg = canManageChecks
+    ? await loadCrossOrgForApplication({
+      organizationId: app.organization_id, applicationType: 'obreiro', applicationId: app.id,
+      personId: app.person_id, formData: app.form_data, submitted: app.status !== 'rascunho', slug,
+    })
+    : { places: [], sameOrgPeople: [] }
+
   let wasStudentBefore = false
   let exAlunoFinanceSummary: PersonFinanceSummary | null = null
   if (canManageChecks && app.person_id) {
@@ -816,6 +827,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
       }>
 
       <main className="max-w-3xl mx-auto px-4 sm:px-6 py-6 space-y-4">
+        <CrossOrgHistoryCard places={crossOrg.places} sameOrgPeople={crossOrg.sameOrgPeople} slug={slug} />
         {readmissao && (
           <SectionCard id="readmissao" title="Readmissão">
             <div className="space-y-3 text-sm text-gray-700">

@@ -10,6 +10,8 @@ import { DocumentPreviewGrid } from '@/components/inscricoes/DocumentPreviewGrid
 import { Pencil, FileText, ReceiptText } from 'lucide-react'
 import { PipelineStepper } from '@/components/inscricoes/PipelineStepper'
 import { ContactButtons } from '@/components/inscricoes/ContactButtons'
+import { CrossOrgHistoryCard } from '@/components/people/CrossOrgHistoryCard'
+import { loadCrossOrgForApplication } from '@/lib/people/crossOrgHistory'
 import { stagesFromFlags } from '@/components/inscricoes/pipelineStages'
 import { AvancarEtapaControl, AdvanceHistoryList } from '@/components/inscricoes/AvancarEtapaControl'
 import { getStageAdvances, resolveAdvancerNames } from '@/lib/pipelineStageAdvance'
@@ -428,7 +430,7 @@ export default async function FormularioViewerPage({ params }: Props) {
     .from('school_applications')
     .select(`
       id, status, form_data, created_at, edited_by, edited_at,
-      organization_id, school_id,
+      organization_id, school_id, person_id, interest_form_id,
       schools(name, form_config),
       school_classes(name, form_config),
       school_interest_forms(full_name, email, phone)
@@ -443,6 +445,21 @@ export default async function FormularioViewerPage({ params }: Props) {
   // pelo papel principal — ver comentário em lib/auth/unit-access.ts.
   const allowed = await canAccessSchool({ userId: user.id, orgId: org.id, role: userRole, preview }, app.school_id)
   if (!allowed) notFound()
+
+  // Passagens por outras instituições do SISGO + CPF duplicado aqui: só a
+  // gestão (quem decide a entrada). Ver lib/people/crossOrgHistory.ts.
+  let crossOrg: Awaited<ReturnType<typeof loadCrossOrgForApplication>> = { places: [], sameOrgPeople: [] }
+  if (['superadmin', 'admin_base', 'lider_base', 'dh'].includes(userRole)) {
+    let personId = (app as { person_id?: string | null }).person_id ?? null
+    const interestFormId = (app as { interest_form_id?: string | null }).interest_form_id ?? null
+    if (!personId && interestFormId) {
+      personId = (await sb.from('school_interest_forms').select('person_id').eq('id', interestFormId).maybeSingle()).data?.person_id ?? null
+    }
+    crossOrg = await loadCrossOrgForApplication({
+      organizationId: app.organization_id, applicationType: 'aluno', applicationId: app.id,
+      personId, formData: app.form_data, submitted: app.status !== 'rascunho', slug,
+    })
+  }
 
   const formData = (app.form_data as Record<string, unknown>) ?? {}
   const isExterno = (formData as Record<string, unknown>).source === 'externo'
@@ -599,6 +616,8 @@ export default async function FormularioViewerPage({ params }: Props) {
             <p className="text-indigo-300 text-xs mt-1.5">Edite os campos diretamente aqui no sistema.</p>
           </div>
         </div>
+
+        <CrossOrgHistoryCard places={crossOrg.places} sameOrgPeople={crossOrg.sameOrgPeople} slug={slug} />
 
         {/* Tabs: Candidato / Referências */}
         <div className={`grid gap-5 ${(showPastorRef || showAmigoRef) ? 'lg:grid-cols-3' : ''}`}>

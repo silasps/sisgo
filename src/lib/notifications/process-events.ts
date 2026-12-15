@@ -19,6 +19,8 @@ type NotificationEvent = {
     kind?: string
     /** Afastamento/desligamento temporário (staff_leaves): fim do período. */
     ends_on?: string
+    /** cross_org_history: nomes das outras instituições por onde a pessoa passou. */
+    places?: string
     old_status?: string
     new_status?: string
   }
@@ -50,6 +52,10 @@ const EVENT_LABELS: Record<string, { title: string; titleFn?: (p: NotificationEv
   staff_leave_expired: {
     title: 'Afastamento com prazo vencido',
     bodyFn: (p) => `${p.person_name ?? 'Um obreiro'}: o afastamento terminou — registre o retorno, prorrogue ou desligue em Processos`,
+  },
+  cross_org_history: {
+    title: 'Passagem por outras instituições',
+    bodyFn: (p) => `${p.person_name ?? 'Um candidato'} já passou por ${p.places ?? 'outra instituição do SISGO'} — veja os contatos na inscrição`,
   },
   staff_exit_interview_flagged: {
     title: 'Entrevista de saída pede atenção',

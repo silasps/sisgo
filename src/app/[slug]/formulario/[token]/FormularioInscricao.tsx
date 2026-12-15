@@ -1470,6 +1470,12 @@ function S16Aceite({ data, guidelines }: { data?: Record<string, string>; guidel
             <span className="text-sm text-gray-700">{decl} *</span>
           </label>
         ))}
+        <label className="flex items-start gap-3 p-3 rounded-xl border border-gray-100 hover:border-indigo-200 cursor-pointer">
+          <input type="checkbox" name="aceite_historico_instituicoes" value="sim"
+            defaultChecked={data?.aceite_historico_instituicoes === 'sim'} required
+            className="mt-0.5 accent-indigo-600 flex-shrink-0" />
+          <span className="text-sm text-gray-700">{d.s16.historico_consent} *</span>
+        </label>
       </div>
       {!!guidelines?.length && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">

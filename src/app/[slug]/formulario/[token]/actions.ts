@@ -256,6 +256,22 @@ export async function enviarFormulario(slug: string, token: string) {
     }
   }
 
+  // Passagens por outras instituições do SISGO pelo CPF (com o consentimento
+  // da seção 16) + duplicado na própria instituição — ver crossOrgHistory.ts.
+  if (appFull) {
+    const { data: personRow } = await sb.from('school_applications').select('person_id, interest_form_id').eq('id', app.id).single()
+    let personId = (personRow?.person_id as string | null) ?? null
+    if (!personId && personRow?.interest_form_id) {
+      const { data: f } = await sb.from('school_interest_forms').select('person_id').eq('id', personRow.interest_form_id).maybeSingle()
+      personId = f?.person_id ?? null
+    }
+    const { checkOnSubmit } = await import('@/lib/people/crossOrgHistory')
+    await checkOnSubmit({
+      organizationId: appFull.organization_id, applicationType: 'aluno', applicationId: app.id,
+      personId, formData: appFull.form_data, slug,
+    })
+  }
+
   return { success: true }
 }
 

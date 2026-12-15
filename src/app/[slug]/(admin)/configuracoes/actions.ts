@@ -65,6 +65,30 @@ export async function updateOrgEmail(orgId: string, slug: string, formData: Form
   revalidatePath(`/${slug}/configuracoes`)
 }
 
+// Contato que aparece para outras instituições do SISGO quando alguém que
+// passou por aqui se inscreve lá (lib/people/crossOrgHistory.ts). DH também
+// edita: é ele quem atende os pedidos de referência sobre pessoas.
+export async function updateReferenceContact(orgId: string, slug: string, formData: FormData) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return
+  const { data: memberships } = await supabase.from('organization_users')
+    .select('organization_id, roles(name)').eq('user_id', user.id).eq('active', true)
+  const list = (memberships ?? []) as Array<{ organization_id: string | null; roles: unknown }>
+  const roleOf = (m: { roles: unknown }) => (m.roles as { name: string } | null)?.name
+  const allowed = list.some(m => roleOf(m) === 'superadmin')
+    || list.some(m => m.organization_id === orgId && ['lider_base', 'admin_base', 'dh'].includes(roleOf(m) ?? ''))
+  if (!allowed) return
+  const val = (k: string) => ((formData.get(k) as string | null) ?? '').trim() || null
+  await createAdminClient().from('organizations').update({
+    reference_contact_name: val('reference_contact_name'),
+    reference_contact_role: val('reference_contact_role'),
+    reference_contact_phone: val('reference_contact_phone'),
+    reference_contact_email: val('reference_contact_email'),
+  }).eq('id', orgId)
+  revalidatePath(`/${slug}/configuracoes`)
+}
+
 export async function updateAccentColor(orgId: string, slug: string, colorKey: string) {
   if (!(colorKey in ACCENT_COLORS)) return
   const admin = await verifyAccess(orgId)

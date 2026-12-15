@@ -362,6 +362,7 @@ export const esDict: StaffFormDict = {
     lgpd_heading: 'Protección de datos personales',
     lgpd_text: 'Al enviar este formulario, autoriza el tratamiento de sus datos personales exclusivamente para el proceso de selección de obreros de esta institución, conforme a las leyes de protección de datos aplicables. Sus datos serán almacenados de forma segura y no se compartirán con terceros.',
     lgpd_checkbox: 'He leído y acepto los términos de tratamiento de datos anteriores.',
+    historico_consent: 'Autorizo que SISGO verifique, con mi CPF, si ya tuve vínculo con otras instituciones que usan el sistema e informe a esta institución solamente su nombre, el tipo de vínculo (alumno u obrero), el período y el contacto de referencia. Ningún otro dato mío se comparte.',
     maior_18: 'Declaro que soy mayor de 18 años.',
     decl_ciencia_verificacao: 'Soy consciente de que mis datos podrán ser objeto de verificación de antecedentes, incluyendo la consulta de certificados y referencias, análisis junto al liderazgo de bases o escuelas en las que ya serví (cuando corresponda), verificación de pendencias financieras en escuelas anteriores y otras verificaciones similares, como parte del proceso de protección de niños y adolescentes de la institución.',
   },

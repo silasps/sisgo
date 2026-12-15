@@ -4,8 +4,11 @@
 obreiro (desligamento definitivo com cadastro só de consulta, afastamento e
 desligamento temporário de até 3 meses com lembrete/vencimento por cron,
 readmissão com dados recuperados e validação da liderança), busca de
-pessoas tolerante a erro com nome e sobrenome e tela de erro com o símbolo
-do SISGO e versículos na NAA. Detalhes na seção 5-bis.
+pessoas tolerante a erro com nome e sobrenome, tela de erro com o símbolo
+do SISGO e versículos na NAA, **histórico de movimentação** (aba Histórico
+do perfil) e **passagens entre instituições pelo CPF** (com consentimento,
+mostrando só instituição, vínculo, período e contato de referência).
+Detalhes nas seções 5-bis e 5-ter.
 
 **Atualização anterior:** 10 de agosto de 2026 — sessão longa de correções de escopo/
 permissão (empurrar usuário sem base + `pendente_alocacao`; acúmulo de
@@ -880,6 +883,75 @@ data, e cada processo deixa registro próprio.
 - **Tela de erro** (`src/components/ErrorScreen.tsx`): símbolo do SISGO no
   centro, selo de sem-internet no canto, versículos em
   `src/lib/missionVerses.ts` na NAA (conferidos em fonte, nunca de memória).
+
+## 5-ter. Histórico de movimentação e passagens entre instituições (migration 177)
+
+### Linha do tempo dentro da instituição
+
+- **`person_unit_events`**: toda entrada/saída de equipe (`ministry_members`,
+  `school_staff`) e de liderança (`ministry_leaders`, `school_leaders`) vira
+  um evento (`entrou | saiu | assumiu_lideranca | deixou_lideranca`) gravado
+  **por gatilho no banco** (`log_unit_member_event`, `log_unit_leader_event`).
+  Pega qualquer caminho que mexa nessas tabelas sem cada tela precisar
+  lembrar de registrar. Guarda o nome da unidade no momento (`unit_name`),
+  porque a unidade pode ser renomeada ou apagada depois. `actor_id` =
+  `auth.uid()`, que fica nulo quando a escrita vem do service role (a
+  maioria). A migration carregou o que já existia (`source='backfill'`,
+  datas só com dia: entradas de `joined_at`, saídas de `left_at`,
+  lideranças de `created_at`).
+- **Leitura:** `getPersonTimeline` (`src/lib/staff/movementHistory.ts`) junta
+  na hora os processos que já têm tabela própria (`staff_applications`
+  aprovadas, com "Readmitido" quando há `prefill.readmissao`;
+  `staff_loans`/`ministry_transfers` efetivados via `getProcessesForPerson`;
+  `staff_leaves` com prorrogações, retorno e vencimento;
+  `staff_terminations`; matrículas em `class_students`) com os eventos de
+  equipe/liderança. Eventos a até 3 minutos de um processo aparecem dentro
+  dele (ex.: a transferência mostra "saiu de X / entrou em Y").
+- **Tela:** aba **Histórico** do perfil (`/pessoas/[id]/historico`, só gestão:
+  `MANAGEMENT_ROLES`, que inclui o DH). Tem a linha do tempo, as passagens
+  por outras instituições já encontradas e a lista detalhada de
+  movimentações entre ministérios/escolas. `/transferencias` (a aba antiga)
+  redireciona para ela.
+
+### Passagens por outras instituições do SISGO (pelo CPF)
+
+- **Regra de privacidade (decisão do usuário):** a instituição que recebe
+  uma inscrição vê de cada passagem **só** nome/cidade da instituição,
+  vínculo (aluno/obreiro), período e o contato de referência. Nunca motivo
+  de saída, saúde, financeiro, documentos ou anotações; para saber mais,
+  fala com o contato. Ver tudo seria antiético.
+- **Consentimento:** caixa obrigatória `aceite_historico_instituicoes` no
+  aceite final dos dois formulários (obreiro `s10`, escola `s16`; textos em
+  `staff-forms`/`forms` pt/en/es). Sem ela, a consulta a outras instituições
+  não roda.
+- **Busca:** função `find_people_by_cpf(cpf)` (SECURITY DEFINER, **só
+  service role**: `authenticated`/`anon` não podem chamar) procura o CPF
+  normalizado em `person_documents`, `staff_applications.form_data.s2.cpf` e
+  `school_applications.form_data.s5.cpf`, com índices de expressão nas três.
+  Hoje o CPF dos formulários só fica no `form_data` (vai para
+  `person_documents` apenas pelo import), por isso as três fontes.
+- **Resumo** (`runCrossOrgCheck` em `src/lib/people/crossOrgHistory.ts`): por
+  organização encontrada (ativa), período de obreiro pelos `staff_profiles`
+  (`joined_at`/`left_at`; "atual" se ativo) e de aluno pelas turmas
+  (`class_students` → `school_classes.starts_at/ends_at`). Quem lá só teve
+  pré-inscrição não conta como passagem. O contato vem de
+  `organizations.reference_contact_*` (Configurações → "Contato para
+  referências", editável por superadmin/admin_base/lider_base/dh) ou, sem
+  ele, do telefone/e-mail geral da instituição.
+- **Também acusa duplicado na própria instituição:** outro `people` daqui
+  com o mesmo CPF (`same_org_person_ids`). Esse aparece mesmo sem o
+  consentimento, porque é dado da própria instituição.
+- **Quando roda:** no envio do formulário (`enviarFormularioObreiro`,
+  `enviarFormulario` da escola → `checkOnSubmit`, sem nunca derrubar o
+  envio) e, para inscrições antigas, na primeira vez que a gestão abre a
+  candidatura (`loadCrossOrgForApplication`, sem notificar). O resultado
+  fica em `cross_org_history_checks` (uma linha por inscrição).
+- **Aviso à gestão** (só na primeira vez que acha passagens): evento
+  `cross_org_history` na fila de push e e-mail para a gestão da instituição
+  que recebe (`sendCrossOrgHistoryEmail`, respeitando a cota). O e-mail é o
+  que chega de fato enquanto ninguém tem o app.
+- **Onde aparece:** cartão `CrossOrgHistoryCard` no topo da candidatura de
+  obreiro e de aluno (só gestão) e na aba Histórico do perfil.
 
 ---
 

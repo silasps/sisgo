@@ -296,6 +296,14 @@ export async function enviarFormularioObreiro(slug: string, token: string): Prom
 
   await enviarPedidosDeReferencia(sb, slug, app.id, app.organization_id, appFull ?? null, formSections)
 
+  // Passagens por outras instituições do SISGO pelo CPF (com o consentimento
+  // da seção 10) + duplicado na própria instituição — ver crossOrgHistory.ts.
+  const { checkOnSubmit } = await import('@/lib/people/crossOrgHistory')
+  await checkOnSubmit({
+    organizationId: app.organization_id, applicationType: 'obreiro', applicationId: app.id,
+    personId: appFull?.person_id ?? null, formData: app.form_data, slug,
+  })
+
   return { success: true }
 }
 

@@ -362,6 +362,7 @@ export const enDict: StaffFormDict = {
     lgpd_heading: 'Data Protection',
     lgpd_text: 'By submitting this form, you authorize the processing of your personal data exclusively for the staff selection process of this institution, in accordance with applicable data protection laws. Your data will be stored securely and will not be shared with third parties.',
     lgpd_checkbox: 'I have read and agree to the data processing terms above.',
+    historico_consent: 'I authorize SISGO to check, using my CPF, whether I have been linked to other institutions that use the system and to share with this institution only their names, the type of link (student or staff), the period and their reference contact. No other data of mine is shared.',
     maior_18: 'I declare that I am over 18 years old.',
     decl_ciencia_verificacao: "I understand that my data may be subject to a background check, including reference and record verification, review with the leadership of bases or schools I've previously served at (when applicable), verification of outstanding financial obligations at previous schools, and other similar checks, as part of the institution's child and adolescent protection process.",
   },

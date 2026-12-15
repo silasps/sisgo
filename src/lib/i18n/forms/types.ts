@@ -449,6 +449,7 @@ export interface FormDict {
     orientacoes_title: string
     orientacoes_intro: string
     orientacoes_aceite: string
+    historico_consent: string
   }
 
   // ── Reference form ─────────────────────────────────────────────────────

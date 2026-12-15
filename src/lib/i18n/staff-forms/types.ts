@@ -368,6 +368,7 @@ export interface StaffFormDict {
     lgpd_heading: string
     lgpd_text: string
     lgpd_checkbox: string
+    historico_consent: string
     maior_18: string
     decl_ciencia_verificacao: string
     menor_aviso_titulo: string

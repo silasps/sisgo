@@ -469,6 +469,7 @@ export const enDict: FormDict = {
     orientacoes_title: 'Lodging guidelines',
     orientacoes_intro: 'Each participant must bring:',
     orientacoes_aceite: 'I have read and agree with the lodging guidelines.',
+    historico_consent: 'I authorize SISGO to check, using my CPF, whether I have been linked to other institutions that use the system and to share with this institution only their names, the type of link (student or staff), the period and their reference contact. No other data of mine is shared.',
   },
 
   ref: {

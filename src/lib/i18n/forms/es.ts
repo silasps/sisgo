@@ -469,6 +469,7 @@ export const esDict: FormDict = {
     orientacoes_title: 'Orientaciones de alojamiento',
     orientacoes_intro: 'Cada participante deberá traer:',
     orientacoes_aceite: 'Leí y estoy de acuerdo con las orientaciones de alojamiento.',
+    historico_consent: 'Autorizo que SISGO verifique, con mi CPF, si ya tuve vínculo con otras instituciones que usan el sistema e informe a esta institución solamente su nombre, el tipo de vínculo (alumno u obrero), el período y el contacto de referencia. Ningún otro dato mío se comparte.',
   },
 
   ref: {

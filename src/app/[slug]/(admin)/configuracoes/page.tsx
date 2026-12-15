@@ -4,7 +4,7 @@ import { Header } from '@/components/layout/Header'
 import { notFound, redirect } from 'next/navigation'
 import { BrandingForm } from './BrandingForm'
 import { ConfigForm } from './ConfigForm'
-import { updateAreaCashScopes, updateRoleAccumulations, updateIdCardEnabled, updateStaffCommunicationLanguages, updateStudentCommunicationLanguages, updateInstitutionRulesText, addSchoolCreationDelegate, removeSchoolCreationDelegate, updateChatPolicy, blockChatUser, unblockChatUser, updateOrgEmail } from './actions'
+import { updateAreaCashScopes, updateRoleAccumulations, updateIdCardEnabled, updateStaffCommunicationLanguages, updateStudentCommunicationLanguages, updateInstitutionRulesText, addSchoolCreationDelegate, removeSchoolCreationDelegate, updateChatPolicy, blockChatUser, unblockChatUser, updateOrgEmail, updateReferenceContact } from './actions'
 import { asLooseClient } from '@/lib/supabase/loose-client'
 import { schoolDisplayType } from '@/lib/schools'
 import { LANGUAGES } from '@/lib/i18n/phoneCountries'
@@ -17,6 +17,7 @@ type Props = { params: Promise<{ slug: string }> }
 
 const BRANDING_ROLES = ['superadmin', 'lider_base']
 const ORG_EMAIL_ROLES = ['superadmin', 'lider_base', 'admin_base']
+const REFERENCE_CONTACT_ROLES = ['superadmin', 'lider_base', 'admin_base', 'dh']
 const CASH_SCOPE_ROLES = ['superadmin', 'lider_base']
 const ACCUMULATION_ROLES = ['superadmin', 'lider_base']
 const SCHOOL_DELEGATE_ROLES = ['superadmin', 'lider_base']
@@ -44,7 +45,7 @@ export default async function ConfiguracoesPage({ params }: Props) {
 
   const { data: org } = await supabase
     .from('organizations')
-    .select('id, name, slug, email, city, state, logo_url, accent_color, role_accumulations, id_card_enabled, staff_communication_languages, student_communication_languages, institution_rules_text')
+    .select('id, name, slug, email, phone, reference_contact_name, reference_contact_role, reference_contact_phone, reference_contact_email, city, state, logo_url, accent_color, role_accumulations, id_card_enabled, staff_communication_languages, student_communication_languages, institution_rules_text')
     .eq('slug', slug)
     .single()
 
@@ -65,6 +66,7 @@ export default async function ConfiguracoesPage({ params }: Props) {
 
   const canBrand = BRANDING_ROLES.includes(roleName)
   const canEditOrgEmail = ORG_EMAIL_ROLES.includes(roleName)
+  const canEditReferenceContact = REFERENCE_CONTACT_ROLES.includes(roleName)
   const canConfigureCashScopes = CASH_SCOPE_ROLES.includes(roleName)
   const canConfigureAccumulations = ACCUMULATION_ROLES.includes(roleName)
   const canManageSchoolDelegates = SCHOOL_DELEGATE_ROLES.includes(roleName)
@@ -174,6 +176,41 @@ export default async function ConfiguracoesPage({ params }: Props) {
             <Row label="E-mail" value={org.email} />
           )}
         </Section>
+
+        {canEditReferenceContact && (
+          <div className="bg-white rounded-xl border border-gray-200 p-5">
+            <h2 className="font-semibold text-gray-900 mb-1">Contato para referências</h2>
+            <p className="text-sm text-gray-500 mb-4">
+              Quando alguém que passou por aqui se inscrever em outra instituição que usa o SISGO,
+              ela vê que a pessoa passou por esta base (só o nome da base, o vínculo e o período)
+              e este contato, para pedir referência. Sem ele, vai o telefone/e-mail geral da base.
+            </p>
+            <ConfigForm
+              action={async (formData) => { 'use server'; await updateReferenceContact(org.id, slug, formData) }}
+              buttonLabel="Salvar contato"
+              className="space-y-3"
+            >
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-medium text-gray-500">Nome
+                  <input name="reference_contact_name" defaultValue={org.reference_contact_name ?? ''} placeholder="Ex.: Maria Souza"
+                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900" />
+                </label>
+                <label className="block text-xs font-medium text-gray-500">Função
+                  <input name="reference_contact_role" defaultValue={org.reference_contact_role ?? ''} placeholder="Ex.: DH"
+                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900" />
+                </label>
+                <label className="block text-xs font-medium text-gray-500">Telefone / WhatsApp
+                  <input name="reference_contact_phone" defaultValue={org.reference_contact_phone ?? ''} placeholder="(41) 99999-9999" inputMode="tel"
+                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900" />
+                </label>
+                <label className="block text-xs font-medium text-gray-500">E-mail
+                  <input type="email" name="reference_contact_email" defaultValue={org.reference_contact_email ?? ''} placeholder="dh@suabase.org"
+                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900" />
+                </label>
+              </div>
+            </ConfigForm>
+          </div>
+        )}
 
         {canBrand ? (
           <BrandingForm
