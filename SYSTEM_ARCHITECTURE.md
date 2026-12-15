@@ -9,7 +9,9 @@ do SISGO e versículos na NAA, **histórico de movimentação** (aba Histórico
 do perfil) e **passagens entre instituições pelo CPF** (com consentimento,
 mostrando só instituição, vínculo, período e contato de referência).
 Detalhes nas seções 5-bis e 5-ter. Também: **aluno da ETED pede para ser
-obreiro** no fim da fase teórica, com parecer do líder da escola (5-quater).
+obreiro** no fim da fase teórica, com parecer do líder da escola (5-quater), e
+**balanço de fim de ano**: cada líder preenche o da sua unidade e a base vê os
+totais por período e imprime (5-quinquies).
 
 **Atualização anterior:** 10 de agosto de 2026 — sessão longa de correções de escopo/
 permissão (empurrar usuário sem base + `pendente_alocacao`; acúmulo de
@@ -164,6 +166,8 @@ adotado no `system.architecture.md` do projeto GO Guide.
 /[slug]/carteirinha/...   → Verificação pública da carteirinha digital
 /[slug]/lavanderia        → Painel público da lavanderia (QR code)
 /[slug]/referencia, /servir, /verificar-email → Fluxos públicos diversos
+/[slug]/imprimir-balanco  → Balanço do ano para imprimir/PDF (só gestão; fora do
+                            layout do app, uma seção por página A4 deitada)
 
 /api/public/[slug]/*      → API pública JSON (info, events, schools, stats)
                             com CORS — consumida pelo site institucional
@@ -172,6 +176,7 @@ adotado no `system.architecture.md` do projeto GO Guide.
 /api/push/*               → Registro e processamento de push
 /api/cron/staff-leaves    → Cron diário (Vercel, 11h UTC ≈ 08h BRT, CRON_SECRET):
                             lembrete e vencimento de afastamento/desligamento temporário
+                            e cobrança do balanço de fim de ano (seção 5-quinquies)
 /api/auth/native-callback → Passthrough do OAuth nativo (deep link sisgo://)
 ```
 
@@ -182,7 +187,7 @@ adotado no `system.architecture.md` do projeto GO Guide.
 `comunicacao` (anúncios e eventos de base com audiência por papel — lider_base
 e Ministério de Comunicação) · `presenca` · `pendentes` · `financeiro` ·
 `caixa` · `minhas-contas` · `cozinha` · `refeicoes` · `reservas` ·
-`manutencao` · `configuracoes` ·
+`manutencao` · `configuracoes` · `balanco` (balanço de fim de ano, gestão) ·
 `conta` (perfil pessoal — nome, foto com recorte, senha, contas
 conectadas — aberto a qualquer usuário logado, sem checagem de papel) ·
 `minha-carteirinha` · `minha-lavanderia` (lavanderia como cliente, para
@@ -996,6 +1001,77 @@ No fim da fase teórica, o aluno pode pedir para servir na base.
     líder, turma);
   - na candidatura, a seção "Pedido do aluno da ETED".
 
+
+## 5-quinquies. Balanço de fim de ano (migration 179)
+
+Todo fim de ano a base pede dados a cada líder e monta o balanço (alunos,
+locais de prático no Brasil e no mundo, impactos, projeto social,
+pioneirismo). Decisões do usuário (2026-12-15):
+
+- cada líder preenche o da sua unidade;
+- os registros são feitos durante o ano, com um fechamento anual com prazo e
+  cobrança;
+- seções fixas que o sistema soma, mais perguntas extras da base;
+- página com totais, filtros e PDF, onde a base também cria seções e dados.
+
+Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
+`reminders`, `geo`) e `components/annual-report/`.
+
+- **Registros durante o ano** (`unit_activities`):
+  - tipos: prático (escola/equipe/igreja), impacto evangelístico ou evento
+    com público;
+  - cada um com local (cidade/região, UF, país ISO-2), datas, pessoas
+    alcançadas, equipe e observação;
+  - têm unidade (escola ou ministério) ou são "da base" (os dois nulos,
+    lançados em `/balanco`);
+  - como tudo tem data, qualquer período pode ser filtrado.
+- **Turmas:** o nº de alunos conta as matrículas (`class_students`) ou, se o
+  líder informar, `school_classes.reported_student_count`. "Turma que não
+  está no sistema" cria uma `school_classes` inativa, sem inscrição, só para
+  o balanço.
+- **Aba "Balanço"** da escola e do ministério (líder da unidade e gestão,
+  `UnitReportPanel`):
+  - registros e turmas do período;
+  - com o fechamento aberto, a parte que o líder escreve (pessoas atendidas,
+    atividades oferecidas, novidades, perguntas extras) e "Confirmar
+    balanço";
+  - dá para corrigir até a base encerrar;
+  - **ministério vinculado a uma escola** (`linked_ministry_id`) não tem
+    balanço próprio: a aba aponta para a escola.
+- **Fechamento** (`annual_reports`, um por ano):
+  - a gestão abre em `/balanco` com período, prazo e perguntas extras
+    (`extra_questions`: texto ou número; todas, só escolas ou só
+    ministérios);
+  - ao abrir, cria uma `annual_report_units` para cada escola ativa e cada
+    ministério ativo não vinculado, cria as seções fixas e avisa os líderes;
+  - aviso: evento `annual_report` (push, só líder da unidade) e e-mail
+    (`sendNoticeEmail`);
+  - unidade sem líder aparece marcada "sem líder" em "Ver unidades".
+- **Cobrança:**
+  - automática no cron diário (`processAnnualReportReminders`), 7 dias
+    antes do prazo e no dia;
+  - manual pelo botão "Cobrar pendentes";
+  - `last_reminder_at` evita repetir no mesmo dia;
+  - o líder também vê a pendência em Pendentes (`AnnualReportPendingCard`).
+- **Consolidado** (`consolidate`), filtrável por ano, período e unidade:
+  - alunos das escolas (ETED + segundo nível), de seminário e de eventos;
+  - maior impacto por pessoas alcançadas, mais "também estivemos em…";
+  - locais no Brasil (impactos × escolas/equipes/igrejas, sem repetir);
+  - países fora do Brasil por continente, com o total;
+  - ministérios e projetos (pessoas atendidas, atividades, eventos com
+    público);
+  - o que os líderes escreveram como novidades;
+  - respostas às perguntas extras.
+- **Seções e dados à mão:**
+  - `annual_report_sections`: as fixas têm `key`; as da base são criadas
+    com "+ Nova seção";
+  - `annual_report_items`: "+ Dado" em qualquer seção, com número, sufixo
+    (ex.: "421+"), texto e detalhe;
+  - seção pode ser renomeada, reordenada e ocultada; a seção da base pode
+    ser excluída.
+- **Impressão:** `/[slug]/imprimir-balanco` tem capa "Nosso {ano}" e uma
+  seção por página. Seção oculta ou vazia não sai.
+
 ---
 
 ## 6. Módulo de Hospedagem
@@ -1203,7 +1279,7 @@ Autosserviço com pagamento por tempo. Cada máquina tem um relé Wi-Fi
   (ver `scripts/import-applications/README.md`; fluxo dry-run → `--confirm`).
 - **Crons (vercel.json):** `/api/push/process` a cada minuto (fila de
   notificações) e `/api/cron/staff-leaves` diário às 11h UTC (afastamentos
-  e desligamentos temporários). Os dois exigem `Authorization: Bearer
+  e desligamentos temporários + cobrança do balanço de fim de ano). Os dois exigem `Authorization: Bearer
   $CRON_SECRET`. **O banco do `.env.local` é produção:** um evento de teste
   em `notification_events` é processado por esse cron em até 1 minuto e vira
   push real para a gestão — apague eventos de teste na hora.

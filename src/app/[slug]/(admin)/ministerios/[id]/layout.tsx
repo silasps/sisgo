@@ -39,6 +39,8 @@ export default async function MinisterioWorkspaceLayout({ children, params }: Pr
     // Tarefas é do ministério em si: só quem tem vínculo (líder/membro) —
     // gestão e papel de departamento sem vínculo entram no resto, não aqui.
     ...(link ? [{ href: `${base}/tarefas`, label: 'Tarefas', icon: 'tarefas' as const }] : []),
+    // Balanço de fim de ano (lib/annual-report): líder do ministério e gestão.
+    ...(isManagement || link === 'lider' ? [{ href: `${base}/balanco`, label: 'Balanço', icon: 'balanco' as const }] : []),
   ]
 
   return (

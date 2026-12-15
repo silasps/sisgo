@@ -48,6 +48,8 @@ export default async function EscolaWorkspaceLayout({ children, params }: Props)
     // Tarefas é da escola em si: só quem tem vínculo (líder/obreiro) — a
     // gestão sem vínculo entra no resto da escola, não aqui.
     ...(link ? [{ href: `${base}/tarefas`, label: 'Tarefas', icon: 'tarefas' as const }] : []),
+    // Balanço de fim de ano (lib/annual-report): líder da escola e gestão.
+    ...(canConfigure || isManagement ? [{ href: `${base}/balanco`, label: 'Balanço', icon: 'balanco' as const }] : []),
     ...(canConfigure ? [
       { href: `${base}/pesquisa`, label: 'Pesquisa de Satisfação', icon: 'pesquisa' as const },
       { href: `${base}/configuracoes`, label: 'Configurações', icon: 'configuracoes' as const, alsoMatches: [`${base}/turmas`, `${base}/formulario`] },

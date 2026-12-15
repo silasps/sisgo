@@ -9,7 +9,7 @@ import {
   ChefHat, Package, Boxes, DollarSign, Receipt, Settings, LogOut,
   UserCheck, CalendarDays, Wrench, Building2, Eye, Code2, Inbox, CookingPot,
   Hotel, DoorOpen, WashingMachine, Shirt, IdCard, Megaphone,
-  Menu, Search, MessageCircle, Workflow,
+  Menu, Search, MessageCircle, Workflow, ChartPie,
   type LucideIcon,
 } from 'lucide-react'
 import { useAllApps } from './all-apps-context'
@@ -41,6 +41,7 @@ export const ICON_MAP: Record<string, LucideIcon | typeof MinisteriosIcon> = {
   calendario:     CalendarDays,
   pendentes:      AlertTriangle,
   processos:      Workflow,
+  balanco:        ChartPie,
   chat:           MessageCircle,
   comunicacao:    Megaphone,
   pessoas:        Users,

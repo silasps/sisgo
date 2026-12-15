@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { MessageCircle, Users, LayoutDashboard, Settings, Smile, Kanban, GraduationCap } from 'lucide-react'
+import { MessageCircle, Users, LayoutDashboard, Settings, Smile, Kanban, GraduationCap, ChartPie } from 'lucide-react'
 
 const ICON_MAP = {
   chat: MessageCircle,
@@ -12,6 +12,7 @@ const ICON_MAP = {
   pesquisa: Smile,
   tarefas: Kanban,
   alunos: GraduationCap,
+  balanco: ChartPie,
 }
 
 type Tab = { href: string; label: string; icon?: keyof typeof ICON_MAP; alsoMatches?: string[] }

@@ -13,6 +13,7 @@ import { PendentesFilterPanel } from './PendentesFilterPanel'
 import { getOpenProcesses } from '@/lib/processes'
 import { ProcessosCard } from '@/components/processos/ProcessosCard'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { AnnualReportPendingCard } from '@/components/annual-report/AnnualReportPendingCard'
 
 type Props = {
   params: Promise<{ slug: string }>
@@ -979,6 +980,9 @@ export default async function PendentesPage({ params, searchParams }: Props) {
         }
       />
       <main className="p-4 md:p-6 space-y-4">
+
+        {/* Balanço de fim de ano das unidades que a pessoa lidera (lib/annual-report) */}
+        <AnnualReportPendingCard slug={slug} orgId={orgId} userId={user?.id ?? ''} role={role} preview={preview} />
 
         {isPreview && (
           <div className="border rounded-lg px-4 py-3 text-sm bg-amber-50 border-amber-200 text-amber-800">

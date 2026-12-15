@@ -140,6 +140,7 @@ function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPen
     { href: `/${slug}/calendario`,   label: 'Calendário',       icon: 'calendario',    show: true },
     { href: `/${slug}/pendentes`,    label: 'Pendentes',        icon: 'pendentes',     show: true, alert: hasPending },
     { href: `/${slug}/processos`,    label: 'Processos',        icon: 'processos',     show: isManagement, alert: hasProcessesAwaitingDh },
+    { href: `/${slug}/balanco`,      label: 'Balanço',          icon: 'balanco',       show: isManagement },
     { href: `/${slug}/chat`,         label: 'Chat',             icon: 'chat',          show: true, alert: hasChatUnread },
     { href: `/${slug}/comunicacao`,  label: 'Comunicação',      icon: 'comunicacao',   show: role === 'lider_base' || role === 'superadmin' || is('comunicacao') },
     { href: `/${slug}/pessoas`,      label: 'Pessoas',          icon: 'pessoas',       show: canSeePessoas },
