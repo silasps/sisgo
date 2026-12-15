@@ -197,6 +197,8 @@ type DirectInviteParams = {
   phone: string | null
   message: string | null
   createdBy: string | null
+  /** Readmissão: já sabemos quem é — não depende do e-mail/telefone bater. */
+  personId?: string | null
 }
 
 // Fluxo 2: líder/DH já conversou com a pessoa fora do sistema e envia o
@@ -236,5 +238,6 @@ export async function sendDirectStaffInvite(params: DirectInviteParams): Promise
     phone: params.phone?.trim() || null,
     language: null,
     leaderAcceptedBy: params.createdBy,
+    personId: params.personId ?? null,
   })
 }

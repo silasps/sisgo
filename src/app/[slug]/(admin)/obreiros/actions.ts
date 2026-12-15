@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { triggerSiteRevalidation } from '@/lib/revalidate-webhook'
+import { isCurrentlyTerminated, TERMINATED_LOCK_ERROR } from '@/lib/staff/termination'
 import { assignLeader, addMember } from '../ministerios/[id]/actions'
 import { addSchoolStaff } from '../escolas/[id]/actions'
 
@@ -68,6 +69,24 @@ async function resolveRole(admin: ReturnType<typeof createAdminClient>, rawRoleI
   return data
 }
 
+// Pessoa desligada: nem troca de função nem "Reativar" solto — o caminho de
+// volta é a readmissão (formulário de obreiro → aprovação), que reativa tudo
+// junto. Ver TERMINATED_LOCK_ERROR em lib/staff/termination.
+async function isTerminatedOrgUser(admin: ReturnType<typeof createAdminClient>, orgUserId: string): Promise<boolean> {
+  const { data: orgUser } = await admin.from('organization_users').select('organization_id, user_id').eq('id', orgUserId).maybeSingle()
+  if (!orgUser?.user_id) return false
+  const { data: profiles } = await admin.from('staff_profiles').select('person_id')
+    .eq('organization_id', orgUser.organization_id).eq('user_id', orgUser.user_id)
+  for (const p of profiles ?? []) {
+    if (p.person_id && await isCurrentlyTerminated(orgUser.organization_id, p.person_id)) return true
+  }
+  return false
+}
+
+function withLockError(path: string) {
+  return `${path}${path.includes('?') ? '&' : '?'}flash_error=${encodeURIComponent(TERMINATED_LOCK_ERROR)}`
+}
+
 export async function changeRole(formData: FormData) {
   const orgUserId = formData.get('org_user_id') as string
   const userId = formData.get('user_id') as string
@@ -85,6 +104,7 @@ export async function changeRole(formData: FormData) {
   if (!roleId) return
 
   const admin = createAdminClient()
+  if (await isTerminatedOrgUser(admin, orgUserId)) redirect(withLockError(redirectTo))
   const role = await resolveRole(admin, roleId)
   if (!role || BLOCKED_ROLE_NAMES.includes(role.name)) return
 
@@ -280,6 +300,7 @@ export async function toggleActive(formData: FormData) {
   const sentTo = (formData.get('sent_to') as string | null)?.trim() || null
 
   const admin = createAdminClient()
+  if (!active && await isTerminatedOrgUser(admin, orgUserId)) redirect(withLockError(redirectTo))
   await admin
     .from('organization_users')
     .update({ active: !active, updated_at: new Date().toISOString() })

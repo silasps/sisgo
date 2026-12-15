@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 import { PROFILE_ROLES } from '@/lib/auth/permissions'
 import { revalidatePath } from 'next/cache'
+import { isCurrentlyTerminated } from '@/lib/staff/termination'
 
 async function verifyAccess(orgId: string) {
   const supabase = await createClient()
@@ -20,6 +21,7 @@ async function verifyAccess(orgId: string) {
 export async function generateCardToken(orgId: string, personId: string, slug: string) {
   const admin = await verifyAccess(orgId)
   if (!admin) return
+  if (await isCurrentlyTerminated(orgId, personId)) return
 
   await admin.from('person_public_tokens').update({ revoked_at: new Date().toISOString() })
     .eq('person_id', personId).is('revoked_at', null)

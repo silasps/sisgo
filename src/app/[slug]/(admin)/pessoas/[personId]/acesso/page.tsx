@@ -15,6 +15,10 @@ import { concluirDesligamento } from '@/lib/staff/terminationActions'
 import { getOpenTerminationForPerson, getTerminationChecklist, getLeaderOptions, getTerminationStatus } from '@/lib/staff/termination'
 import Link from 'next/link'
 import { FileText } from 'lucide-react'
+import { revalidatePath } from 'next/cache'
+import { lookupPersonPhone } from '@/lib/staff/accountCredentials'
+import { sendDirectStaffInvite } from '@/lib/staff/staffApplicationInvite'
+import { EnviarFormularioObreiroDiretoButton } from '@/components/inscricoes/EnviarFormularioObreiroDiretoButton'
 import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 import { addSchoolCoLeaderByPerson, removeSchoolLeader } from '../../../escolas/[id]/actions'
 import { addMinistryCoLeaderByPerson, removeMinistryLeader } from '../../../ministerios/[id]/actions'
@@ -38,8 +42,14 @@ export default async function PessoaAcessoPage({ params }: Props) {
   const { data: person } = await db.from('people').select('id, full_name').eq('id', personId).eq('organization_id', org.id).single()
   if (!person) notFound()
 
-  const canAssignLeader = canAssignLeadership(role)
   const base = `/${slug}/pessoas/${personId}/acesso`
+  // Desligada = cadastro só de consulta: some tudo que mexe na situação dela
+  // (função, liderança, login, e-mail, remover acesso). Fica o registro, os
+  // termos e um único caminho de volta — a readmissão. As actions também
+  // barram no servidor (TERMINATED_LOCK_ERROR).
+  const terminationStatus = await getTerminationStatus(org.id, personId)
+  const terminated = terminationStatus.currentlyTerminated
+  const canAssignLeader = canAssignLeadership(role) && !terminated
 
   const handleSetAsLeader = async (formData: FormData) => {
     'use server'
@@ -68,6 +78,101 @@ export default async function PessoaAcessoPage({ params }: Props) {
     if (unitType === 'school') await removeSchoolLeader(unitId, staffProfile.user_id, org.id)
     else await removeMinistryLeader(unitId, staffProfile.user_id, org.id)
     redirect(`${base}?flash_success=${encodeURIComponent('Liderança removida.')}`)
+  }
+
+  // Readmissão: manda de novo o formulário definitivo de obreiro, já ligado a
+  // esta pessoa. Ela passa pelo processo normal (formulário → recomendações →
+  // aprovação do DH) e finalizarObreiro reativa login, perfil e vínculo.
+  const handleReadmitir = async (formData: FormData) => {
+    'use server'
+    const authClient = await createClient()
+    const { data: { user: actor } } = await authClient.auth.getUser()
+    const destination = (formData.get('destination') as string) || ''
+    const [destType, destId] = destination.includes(':') ? destination.split(':') : [null, null]
+    const result = await sendDirectStaffInvite({
+      slug,
+      organizationId: org.id,
+      ministryId: destType === 'ministry' ? destId : null,
+      schoolId: destType === 'school' ? destId : null,
+      fullName: ((formData.get('full_name') as string) ?? '').trim() || person.full_name,
+      email: (formData.get('email') as string) || null,
+      phone: (formData.get('phone') as string) || null,
+      message: null,
+      createdBy: actor?.id ?? null,
+      personId,
+    })
+    revalidatePath(`/${slug}/inscricoes`)
+    return result
+  }
+
+  if (terminated) {
+    const [{ schools, ministries }, phone, { data: emailContact }, authEmail] = await Promise.all([
+      loadStaffRoleOptions(supabase, org.id),
+      lookupPersonPhone(db, personId),
+      db.from('person_contacts').select('value').eq('person_id', personId).eq('type', 'email')
+        .order('is_primary', { ascending: false }).limit(1).maybeSingle(),
+      staffProfile?.user_id
+        ? db.auth.admin.getUserById(staffProfile.user_id).then(r => r.data.user?.email ?? null)
+        : Promise.resolve(null),
+    ])
+    const last = terminationStatus.terminations[0]
+    return (
+      <main className="p-4 md:p-6 max-w-2xl mx-auto space-y-4">
+        <div className="space-y-3 rounded-xl border border-red-100 bg-white p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-semibold text-gray-900">Desligamento</h2>
+            <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">Concluído</span>
+          </div>
+          <p className="text-xs text-gray-500">
+            Desligado em {last.date} · {last.reasonLabel}. O acesso foi encerrado e a pessoa saiu das escolas,
+            ministérios e da hospedagem. O cadastro fica guardado só para consulta — sem troca de função,
+            liderança ou acesso.
+          </p>
+          <div className="space-y-1.5">
+            {terminationStatus.terminations.map(t => (
+              <Link key={t.id} href={`/${slug}/pessoas/${personId}/desligamento/${t.id}`}
+                className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">
+                <FileText className="size-4 text-gray-400" />
+                Termo de desligamento — {t.date}
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        {authEmail && (
+          <div className="bg-white rounded-xl border border-gray-200 p-5">
+            <h2 className="font-semibold text-gray-900 mb-2">Login</h2>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+              <dt className="text-gray-400">E-mail</dt>
+              <dd className="text-gray-900 break-all">{authEmail}</dd>
+              <dt className="text-gray-400">Situação</dt>
+              <dd className="text-gray-900">Acesso encerrado no desligamento</dd>
+            </dl>
+          </div>
+        )}
+
+        <div className="bg-white rounded-xl border border-gray-200 p-5">
+          <h2 className="font-semibold text-gray-900 mb-1">Readmissão</h2>
+          <p className="text-xs text-gray-500 mb-3">
+            Se {person.full_name.split(' ')[0]} for voltar a servir, envie de novo o formulário de obreiro. Ela passa pelo
+            processo normal (formulário, recomendações e aprovação do DH) e, aprovada, o acesso e o perfil voltam —
+            o histórico e os termos continuam aqui.
+          </p>
+          <EnviarFormularioObreiroDiretoButton
+            slug={slug}
+            action={handleReadmitir}
+            ministries={ministries}
+            schools={schools}
+            defaults={{ fullName: person.full_name, email: emailContact?.value ?? authEmail ?? '', phone: phone ?? '' }}
+            modalTitle={`Readmitir ${person.full_name}`}
+            modalSubtitle="Envia o formulário definitivo de obreiro para essa pessoa — ela passa de novo pela aprovação do DH."
+            buttonLabel="Readmitir"
+            alwaysShowLabel
+            buttonClassName="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+          />
+        </div>
+      </main>
+    )
   }
 
   if (!staffProfile?.user_id) {
@@ -141,11 +246,10 @@ export default async function PessoaAcessoPage({ params }: Props) {
       .map(r => ({ type: 'ministry' as const, id: r.ministry_id, name: r.ministries!.name })),
   ]
 
-  const [terminationRequest, terminationChecklist, leaderOptions, terminationStatus] = await Promise.all([
+  const [terminationRequest, terminationChecklist, leaderOptions] = await Promise.all([
     getOpenTerminationForPerson(org.id, personId),
     getTerminationChecklist(org.id, personId),
     getLeaderOptions(org.id, personId),
-    getTerminationStatus(org.id, personId),
   ])
 
   const handleRemoverAcesso = async () => {
@@ -203,57 +307,31 @@ export default async function PessoaAcessoPage({ params }: Props) {
               : 'Nunca entrou'}
           </dd>
         </dl>
-        {!terminationStatus.currentlyTerminated && (authUser.user?.user_metadata as Record<string, unknown> | undefined)?.must_change_password === true && (
+        {(authUser.user?.user_metadata as Record<string, unknown> | undefined)?.must_change_password === true && (
           <p className="mt-2 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
             Ainda não trocou a senha provisória — se disser que não consegue entrar, reenvie o acesso abaixo.
           </p>
         )}
       </div>
-      {/* Desligado: o acesso foi encerrado — reenviar senha não faz sentido. */}
-      {!terminationStatus.currentlyTerminated && (
-        <ResetPasswordCard
-          fullName={person.full_name}
-          action={redefinirSenha.bind(null, staffProfile.user_id, personId, org.id, slug)}
-          addPhoneAction={adicionarTelefonePessoa.bind(null, personId)}
-        />
-      )}
+      <ResetPasswordCard
+        fullName={person.full_name}
+        action={redefinirSenha.bind(null, staffProfile.user_id, personId, org.id, slug)}
+        addPhoneAction={adicionarTelefonePessoa.bind(null, personId)}
+      />
       <UpdateEmailCard
         currentEmail={authUser.user?.email ?? ''}
-        action={atualizarEmailLogin.bind(null, staffProfile.user_id, personId)}
+        action={atualizarEmailLogin.bind(null, staffProfile.user_id, personId, org.id)}
       />
-      {terminationStatus.currentlyTerminated ? (
-        // Já desligada: nada de "Desligar" de novo — fica o registro e o termo.
-        <div className="space-y-3 rounded-xl border border-red-100 bg-white p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-semibold text-gray-900">Desligamento</h2>
-            <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">Concluído</span>
-          </div>
-          <p className="text-xs text-gray-500">
-            Desligado em {terminationStatus.terminations[0].date} · {terminationStatus.terminations[0].reasonLabel}.
-            O acesso foi encerrado e a pessoa saiu das escolas, ministérios e da hospedagem.
-          </p>
-          <div className="space-y-1.5">
-            {terminationStatus.terminations.map(t => (
-              <Link key={t.id} href={`/${slug}/pessoas/${personId}/desligamento/${t.id}`}
-                className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">
-                <FileText className="size-4 text-gray-400" />
-                Termo de desligamento — {t.date}
-              </Link>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <DesligarObreiroCard
-          fullName={person.full_name}
-          slug={slug}
-          orgId={org.id}
-          personId={personId}
-          request={terminationRequest}
-          checklist={terminationChecklist}
-          leaders={leaderOptions}
-          action={concluirDesligamento.bind(null, org.id, slug, personId)}
-        />
-      )}
+      <DesligarObreiroCard
+        fullName={person.full_name}
+        slug={slug}
+        orgId={org.id}
+        personId={personId}
+        request={terminationRequest}
+        checklist={terminationChecklist}
+        leaders={leaderOptions}
+        action={concluirDesligamento.bind(null, org.id, slug, personId)}
+      />
       <form action={handleRemoverAcesso} className="bg-white rounded-xl border border-red-100 p-5">
         <h2 className="font-semibold text-gray-900 mb-1">Remover acesso</h2>
         <p className="text-xs text-gray-400 mb-3">

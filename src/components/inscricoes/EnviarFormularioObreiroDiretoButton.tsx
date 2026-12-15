@@ -31,12 +31,17 @@ type Props = {
   publicLinkAction?: PublicLinkAction
   // Texto do botão visível também no celular (padrão: só o ícone em tela estreita).
   alwaysShowLabel?: boolean
+  // Pessoa já conhecida (readmissão a partir do perfil): campos vêm preenchidos.
+  defaults?: { fullName?: string; email?: string; phone?: string }
+  modalTitle?: string
+  modalSubtitle?: string
 }
 
 const INPUT = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400'
 
 export function EnviarFormularioObreiroDiretoButton({
   action, ministries = [], schools = [], fixedDestination, buttonClassName, buttonLabel, publicLinkAction, alwaysShowLabel,
+  defaults, modalTitle, modalSubtitle,
 }: Props) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -94,8 +99,8 @@ export function EnviarFormularioObreiroDiretoButton({
         <Send className="size-4 sm:size-3.5" /> <span className={alwaysShowLabel ? undefined : 'hidden sm:inline'}>{buttonLabel ?? 'Enviar formulário direto'}</span>
       </button>
 
-      <Modal open={open} onClose={handleClose} title="Enviar formulário definitivo de obreiro"
-        subtitle="Use quando você já conversou com a pessoa fora do sistema — pula a pré-inscrição pública.">
+      <Modal open={open} onClose={handleClose} title={modalTitle ?? 'Enviar formulário definitivo de obreiro'}
+        subtitle={modalSubtitle ?? 'Use quando você já conversou com a pessoa fora do sistema — pula a pré-inscrição pública.'}>
         {publicLinkAction && !result?.url && (
           <div className="mx-5 mt-4 rounded-lg border border-violet-100 bg-violet-50 px-3 py-2.5">
             <div className="flex items-center justify-between gap-3">
@@ -117,16 +122,16 @@ export function EnviarFormularioObreiroDiretoButton({
           <form onSubmit={handleSubmit} className="space-y-4 p-5">
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Nome completo *</label>
-              <input name="full_name" required placeholder="Nome do candidato" className={INPUT} />
+              <input name="full_name" required defaultValue={defaults?.fullName} placeholder="Nome do candidato" className={INPUT} />
             </div>
 
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">E-mail</label>
-              <input name="email" type="email" placeholder="email@exemplo.com" className={INPUT} />
+              <input name="email" type="email" defaultValue={defaults?.email} placeholder="email@exemplo.com" className={INPUT} />
               <p className="text-xs text-gray-400 mt-1">Sem e-mail, o link é gerado e copiado mesmo assim — envie manualmente (WhatsApp, por exemplo).</p>
             </div>
 
-            <InternationalPhoneField phoneName="phone" accentRing="ring-violet-400" />
+            <InternationalPhoneField phoneName="phone" accentRing="ring-violet-400" defaultPhone={defaults?.phone} />
 
             {!fixedDestination && (ministries.length > 0 || schools.length > 0) && (
               <div>

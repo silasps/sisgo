@@ -208,6 +208,18 @@ export async function getTerminationStatus(orgId: string, personId: string): Pro
   return { terminations, currentlyTerminated: terminations.length > 0 && (activeProfiles ?? 0) === 0 }
 }
 
+// Desligada = registro só de consulta (padrão de RH: o colaborador inativo
+// não recebe função, liderança, acesso nem crachá). O único caminho de volta
+// é a readmissão — formulário de obreiro → aprovação do DH
+// (finalizarObreiro reativa login e perfil). As actions checam isto no
+// servidor também, não só escondem o botão.
+export const TERMINATED_LOCK_ERROR =
+  'Essa pessoa foi desligada — o cadastro fica só para consulta. Para ela voltar a servir, use "Readmitir" na aba Acesso.'
+
+export async function isCurrentlyTerminated(orgId: string, personId: string): Promise<boolean> {
+  return (await getTerminationStatus(orgId, personId)).currentlyTerminated
+}
+
 const LEADER_ROLE_LABELS: Record<string, string> = {
   admin_base: 'Administração da base',
   lider_base: 'Líder da base',

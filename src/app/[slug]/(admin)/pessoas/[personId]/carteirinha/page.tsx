@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { IdCard } from '@/components/carteirinha/IdCard'
 import { CardActions } from './CardActions'
+import { isCurrentlyTerminated } from '@/lib/staff/termination'
 import { formatCardRole, getRequestOrigin, buildCardVerifyPath } from '@/lib/carteirinha'
 
 type Props = { params: Promise<{ slug: string; personId: string }> }
@@ -22,11 +23,12 @@ export default async function CarteirinhaAdminPage({ params }: Props) {
 
   const db = createAdminClient()
 
-  const [{ data: person }, { data: studentProfile }, { data: staffProfile }, { data: token }] = await Promise.all([
+  const [{ data: person }, { data: studentProfile }, { data: staffProfile }, { data: token }, terminated] = await Promise.all([
     db.from('people').select('id, full_name, photo_url').eq('id', personId).eq('organization_id', org.id).single(),
     db.from('student_profiles').select('active').eq('person_id', personId).eq('organization_id', org.id).eq('active', true).maybeSingle(),
     db.from('staff_profiles').select('active, role_title').eq('person_id', personId).eq('organization_id', org.id).eq('active', true).order('joined_at', { ascending: false }).limit(1).maybeSingle(),
     db.from('person_public_tokens').select('token').eq('person_id', personId).is('revoked_at', null).maybeSingle(),
+    isCurrentlyTerminated(org.id, personId),
   ])
   if (!person) notFound()
 
@@ -80,10 +82,19 @@ export default async function CarteirinhaAdminPage({ params }: Props) {
         </div>
       )}
 
-      <div className="bg-white rounded-xl border border-gray-200 p-5">
-        <h2 className="font-semibold text-gray-900 mb-4">Gerenciar carteirinha</h2>
-        <CardActions orgId={org.id} personId={personId} slug={slug} hasToken={!!token?.token} photoUrl={person.photo_url} />
-      </div>
+      {terminated ? (
+        // Desligada: carteirinha não é gerada nem trocada — o QR antigo, se
+        // existir, continua respondendo que a pessoa não está mais ativa.
+        <p className="rounded-xl border border-gray-200 bg-white p-5 text-sm text-gray-500">
+          Pessoa desligada — a carteirinha não vale mais e não pode ser gerada de novo. Se alguém escanear
+          um QR antigo, a verificação mostra “Vínculo encerrado”.
+        </p>
+      ) : (
+        <div className="bg-white rounded-xl border border-gray-200 p-5">
+          <h2 className="font-semibold text-gray-900 mb-4">Gerenciar carteirinha</h2>
+          <CardActions orgId={org.id} personId={personId} slug={slug} hasToken={!!token?.token} photoUrl={person.photo_url} />
+        </div>
+      )}
     </main>
   )
 }
