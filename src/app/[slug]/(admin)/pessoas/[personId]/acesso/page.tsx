@@ -15,6 +15,8 @@ import { concluirDesligamento } from '@/lib/staff/terminationActions'
 import { getOpenTerminationForPerson, getTerminationChecklist, getLeaderOptions, getTerminationStatus } from '@/lib/staff/termination'
 import Link from 'next/link'
 import { FileText } from 'lucide-react'
+import { getOpenLeave } from '@/lib/staff/leave'
+import { LeaveManageCard } from '@/components/staff/termination/LeaveManageCard'
 import { revalidatePath } from 'next/cache'
 import { lookupPersonPhone } from '@/lib/staff/accountCredentials'
 import { sendDirectStaffInvite } from '@/lib/staff/staffApplicationInvite'
@@ -47,9 +49,14 @@ export default async function PessoaAcessoPage({ params }: Props) {
   // (função, liderança, login, e-mail, remover acesso). Fica o registro, os
   // termos e um único caminho de volta — a readmissão. As actions também
   // barram no servidor (TERMINATED_LOCK_ERROR).
-  const terminationStatus = await getTerminationStatus(org.id, personId)
+  const [terminationStatus, leave] = await Promise.all([
+    getTerminationStatus(org.id, personId),
+    getOpenLeave(org.id, personId),
+  ])
   const terminated = terminationStatus.currentlyTerminated
-  const canAssignLeader = canAssignLeadership(role) && !terminated
+  // Desligamento temporário: também só consulta (volta por "Registrar retorno").
+  const onTempLeave = leave?.kind === 'desligamento_temporario'
+  const canAssignLeader = canAssignLeadership(role) && !terminated && !onTempLeave
 
   const handleSetAsLeader = async (formData: FormData) => {
     'use server'
@@ -103,6 +110,28 @@ export default async function PessoaAcessoPage({ params }: Props) {
     })
     revalidatePath(`/${slug}/inscricoes`)
     return result
+  }
+
+  if (leave && onTempLeave) {
+    const authEmail = staffProfile?.user_id
+      ? (await db.auth.admin.getUserById(staffProfile.user_id)).data.user?.email ?? null
+      : null
+    return (
+      <main className="p-4 md:p-6 max-w-2xl mx-auto space-y-4">
+        <LeaveManageCard orgId={org.id} slug={slug} personId={personId} fullName={person.full_name} leave={leave} canDecide />
+        {authEmail && (
+          <div className="bg-white rounded-xl border border-gray-200 p-5">
+            <h2 className="font-semibold text-gray-900 mb-2">Login</h2>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+              <dt className="text-gray-400">E-mail</dt>
+              <dd className="text-gray-900 break-all">{authEmail}</dd>
+              <dt className="text-gray-400">Situação</dt>
+              <dd className="text-gray-900">Só consulta durante o desligamento temporário</dd>
+            </dl>
+          </div>
+        )}
+      </main>
+    )
   }
 
   if (terminated) {
@@ -260,6 +289,7 @@ export default async function PessoaAcessoPage({ params }: Props) {
 
   return (
     <main className="p-4 md:p-6 max-w-2xl mx-auto space-y-4">
+      {leave && <LeaveManageCard orgId={org.id} slug={slug} personId={personId} fullName={person.full_name} leave={leave} canDecide />}
       <ObreiroCard
         orgUserId={orgUser.id}
         userId={staffProfile.user_id}
@@ -322,7 +352,7 @@ export default async function PessoaAcessoPage({ params }: Props) {
         currentEmail={authUser.user?.email ?? ''}
         action={atualizarEmailLogin.bind(null, staffProfile.user_id, personId, org.id)}
       />
-      <DesligarObreiroCard
+      {!leave && <DesligarObreiroCard
         fullName={person.full_name}
         slug={slug}
         orgId={org.id}
@@ -331,7 +361,7 @@ export default async function PessoaAcessoPage({ params }: Props) {
         checklist={terminationChecklist}
         leaders={leaderOptions}
         action={concluirDesligamento.bind(null, org.id, slug, personId)}
-      />
+      />}
       <form action={handleRemoverAcesso} className="bg-white rounded-xl border border-red-100 p-5">
         <h2 className="font-semibold text-gray-900 mb-1">Remover acesso</h2>
         <p className="text-xs text-gray-400 mb-3">

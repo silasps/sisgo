@@ -5,6 +5,8 @@ import { AccountSettingsForm } from './AccountSettingsForm'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getOpenTerminationForPerson } from '@/lib/staff/termination'
 import { MeuDesligamentoSection } from '@/components/staff/termination/MeuDesligamentoSection'
+import { MeuVinculoCard } from '@/components/staff/termination/MeuVinculoCard'
+import { getOpenLeave } from '@/lib/staff/leave'
 
 type Props = { params: Promise<{ slug: string }> }
 
@@ -36,6 +38,12 @@ export default async function ContaPage({ params }: Props) {
     ? await db.from('staff_profiles').select('person_id').eq('organization_id', org.id).eq('user_id', user.id).eq('active', true).limit(1).maybeSingle()
     : { data: null }
   const terminationRequest = org && staff ? await getOpenTerminationForPerson(org.id, staff.person_id) : null
+  // Afastamento ou desligamento temporário em curso (no temporário o perfil
+  // fica inativo — por isso busca o perfil sem filtrar por ativo).
+  const { data: anyStaff } = org && !staff
+    ? await db.from('staff_profiles').select('person_id').eq('organization_id', org.id).eq('user_id', user.id).limit(1).maybeSingle()
+    : { data: staff }
+  const leave = org && anyStaff ? await getOpenLeave(org.id, anyStaff.person_id) : null
 
   return (
     <>
@@ -49,7 +57,9 @@ export default async function ContaPage({ params }: Props) {
           avatarUrl={avatarUrl}
           identities={identities}
         />
-        {org && staff && <MeuDesligamentoSection orgId={org.id} slug={slug} request={terminationRequest} />}
+        {leave
+          ? <MeuVinculoCard leave={leave} />
+          : org && staff && <MeuDesligamentoSection orgId={org.id} slug={slug} request={terminationRequest} />}
       </main>
     </>
   )

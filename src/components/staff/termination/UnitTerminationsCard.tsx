@@ -8,6 +8,7 @@ import { Modal } from '@/components/ui/Modal'
 import type { TerminationRequest } from '@/lib/staff/termination'
 import { aprovarDesligamentoLider, cancelarDesligamento, iniciarDesligamentoLider } from '@/lib/staff/terminationActions'
 import { TerminationSummary } from './TerminationSummary'
+import { LeaveKindFields, defaultKindValue, appendKind } from './LeaveKindFields'
 
 type Dialog =
   | { kind: 'ok'; req: TerminationRequest }
@@ -28,10 +29,11 @@ export function UnitTerminationsCard({ orgId, slug, requests, people }: {
   const [dialog, setDialog] = useState<Dialog>(null)
   const [text, setText] = useState('')
   const [personId, setPersonId] = useState('')
+  const [kindValue, setKindValue] = useState(() => defaultKindValue())
   const [pending, start] = useTransition()
   const busyIds = new Set(requests.map(r => r.personId))
 
-  function close() { setDialog(null); setText(''); setPersonId('') }
+  function close() { setDialog(null); setText(''); setPersonId(''); setKindValue(defaultKindValue()) }
 
   function confirm() {
     if (!dialog) return
@@ -40,9 +42,9 @@ export function UnitTerminationsCard({ orgId, slug, requests, people }: {
         ? await aprovarDesligamentoLider(orgId, slug, dialog.req.id, text)
         : dialog.kind === 'cancel'
         ? await cancelarDesligamento(orgId, slug, dialog.req.id, text)
-        : await iniciarDesligamentoLider(orgId, slug, personId, text)
+        : await iniciarDesligamentoLider(orgId, slug, personId, text, (() => { const fd = new FormData(); appendKind(fd, kindValue); return fd })())
       if ('error' in res) { toast.error(res.error); return }
-      toast.success(dialog.kind === 'ok' ? 'OK dado — o pedido foi para o DH.' : dialog.kind === 'cancel' ? 'Desligamento cancelado.' : 'Desligamento iniciado — o obreiro vai receber o formulário.')
+      toast.success(dialog.kind === 'ok' ? 'OK dado — o pedido foi para o DH.' : dialog.kind === 'cancel' ? 'Processo cancelado.' : 'Processo iniciado — o obreiro vai receber o formulário.')
       close()
       router.refresh()
     })
@@ -52,18 +54,18 @@ export function UnitTerminationsCard({ orgId, slug, requests, people }: {
     <div className="rounded-xl border border-red-100 bg-white p-5">
       <div className="mb-1 flex items-start justify-between gap-3">
         <h2 className="text-sm font-semibold text-red-800">
-          Desligamentos em andamento
+          Desligamentos e afastamentos em andamento
           <span className="ml-2 rounded-full bg-red-50 px-1.5 py-0.5 text-xs text-red-700">{requests.length}</span>
         </h2>
         <button type="button" onClick={() => setDialog({ kind: 'start' })} className="shrink-0 whitespace-nowrap text-xs font-semibold text-red-700 hover:underline">
-          Iniciar desligamento
+          Iniciar
         </button>
       </div>
       <p className="mb-3 text-xs text-gray-400">
-        Quando um obreiro pede para sair, converse com ele e dê o OK aqui. Depois o DH conclui e o acesso é encerrado.
+        Quando um obreiro pede para sair ou se afastar, converse com ele e dê o OK aqui. Depois o DH conclui.
       </p>
       {requests.length === 0 ? (
-        <p className="text-xs text-gray-400">Nenhum desligamento em andamento.</p>
+        <p className="text-xs text-gray-400">Nenhum processo em andamento.</p>
       ) : (
         <ul className="divide-y divide-gray-100">
           {requests.map(r => (
@@ -88,16 +90,17 @@ export function UnitTerminationsCard({ orgId, slug, requests, people }: {
       )}
 
       <Modal open={!!dialog} onClose={close}
-        title={dialog?.kind === 'ok' ? 'Dar OK no desligamento' : dialog?.kind === 'cancel' ? 'Cancelar desligamento' : 'Iniciar desligamento'}
+        title={dialog?.kind === 'ok' ? `Dar OK — ${dialog.req.kindLabel.toLowerCase()}` : dialog?.kind === 'cancel' ? 'Cancelar processo' : 'Iniciar desligamento ou afastamento'}
         subtitle={dialog && dialog.kind !== 'start' ? dialog.req.personName : undefined}>
         <div className="space-y-3 p-5">
           {dialog?.kind === 'start' && (
             <>
-              <p className="text-sm text-gray-600">O obreiro recebe um aviso para preencher o formulário de desligamento. Depois o pedido vai direto para o DH.</p>
+              <p className="text-sm text-gray-600">O obreiro recebe um aviso para preencher o formulário. Depois o pedido vai direto para o DH.</p>
               <select value={personId} onChange={e => setPersonId(e.target.value)} className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm">
-                <option value="">Quem vai sair?</option>
+                <option value="">Quem?</option>
                 {people.filter(p => !busyIds.has(p.personId)).map(p => <option key={p.personId} value={p.personId}>{p.name}</option>)}
               </select>
+              <LeaveKindFields value={kindValue} onChange={setKindValue} />
             </>
           )}
           <textarea value={text} onChange={e => setText(e.target.value)} rows={3}
@@ -107,7 +110,7 @@ export function UnitTerminationsCard({ orgId, slug, requests, people }: {
             disabled={pending || (dialog?.kind !== 'cancel' && !text.trim()) || (dialog?.kind === 'start' && !personId)}
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">
             {pending && <Loader2 className="size-4 animate-spin" />}
-            {pending ? 'Salvando…' : dialog?.kind === 'ok' ? 'Dar OK e enviar ao DH' : dialog?.kind === 'cancel' ? 'Cancelar desligamento' : 'Iniciar desligamento'}
+            {pending ? 'Salvando…' : dialog?.kind === 'ok' ? 'Dar OK e enviar ao DH' : dialog?.kind === 'cancel' ? 'Cancelar processo' : 'Iniciar'}
           </button>
         </div>
       </Modal>

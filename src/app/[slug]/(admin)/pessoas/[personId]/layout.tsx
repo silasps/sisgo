@@ -11,6 +11,8 @@ import { EmergencyRequestForm } from './emergencia/EmergencyRequestForm'
 import { AlertTriangle, FileText } from 'lucide-react'
 import Link from 'next/link'
 import { getTerminationStatus } from '@/lib/staff/termination'
+import { getOpenLeave } from '@/lib/staff/leave'
+import { fmtIsoDate } from '@/lib/staff/leavePolicy'
 
 type Props = {
   children: React.ReactNode
@@ -118,10 +120,11 @@ export default async function PessoaWorkspaceLayout({ children, params }: Props)
 
   type SchoolLinkRaw = { role: string; schools: { name: string } | null }
   type MinistryLinkRaw = { ministry_roles: { name: string } | null; ministries: { name: string } | null }
-  const [{ data: schoolLinksRaw }, { data: ministryLinksRaw }, termination] = await Promise.all([
+  const [{ data: schoolLinksRaw }, { data: ministryLinksRaw }, termination, leave] = await Promise.all([
     db.from('school_staff').select('role, schools(name)').eq('person_id', personId).eq('active', true),
     db.from('ministry_members').select('ministry_roles(name), ministries(name)').eq('person_id', personId).eq('active', true),
     getTerminationStatus(org.id, personId),
+    getOpenLeave(org.id, personId),
   ])
   // Termo e entrevista de saída são só da gestão (ver desligamento/[terminationId]).
   const canOpenTermo = MANAGEMENT_ROLES.includes(role as never)
@@ -163,6 +166,21 @@ export default async function PessoaWorkspaceLayout({ children, params }: Props)
               className="inline-flex items-center gap-1 font-semibold underline hover:text-red-900">
               <FileText className="size-3.5" /> Ver termo de desligamento
             </Link>
+          )}
+        </div>
+      )}
+      {leave && (
+        <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2 text-xs md:px-6 ${
+          leave.status === 'vencido' ? 'border-red-100 bg-red-50 text-red-800'
+            : leave.kind === 'afastamento' ? 'border-amber-100 bg-amber-50 text-amber-900' : 'border-orange-100 bg-orange-50 text-orange-900'}`}>
+          <span>
+            <span className="font-semibold">
+              {leave.kind === 'afastamento' ? 'Afastado' : 'Desligado temporariamente'} até {fmtIsoDate(leave.endsOn)}
+            </span>
+            {leave.status === 'vencido' ? ' · prazo vencido, aguardando o DH' : leave.kind === 'afastamento' ? ' · continua ligado à base' : ' · sem taxa, login só consulta'}
+          </span>
+          {canOpenTermo && (
+            <Link href={`/${slug}/pessoas/${personId}/acesso`} className="font-semibold underline">Ver na aba Acesso</Link>
           )}
         </div>
       )}

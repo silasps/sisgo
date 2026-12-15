@@ -5,7 +5,7 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { IdCard } from '@/components/carteirinha/IdCard'
 import { CardActions } from './CardActions'
-import { isCurrentlyTerminated } from '@/lib/staff/termination'
+import { getStaffLockError } from '@/lib/staff/leave'
 import { formatCardRole, getRequestOrigin, buildCardVerifyPath } from '@/lib/carteirinha'
 
 type Props = { params: Promise<{ slug: string; personId: string }> }
@@ -28,7 +28,7 @@ export default async function CarteirinhaAdminPage({ params }: Props) {
     db.from('student_profiles').select('active').eq('person_id', personId).eq('organization_id', org.id).eq('active', true).maybeSingle(),
     db.from('staff_profiles').select('active, role_title').eq('person_id', personId).eq('organization_id', org.id).eq('active', true).order('joined_at', { ascending: false }).limit(1).maybeSingle(),
     db.from('person_public_tokens').select('token').eq('person_id', personId).is('revoked_at', null).maybeSingle(),
-    isCurrentlyTerminated(org.id, personId),
+    getStaffLockError(org.id, personId).then(Boolean),
   ])
   if (!person) notFound()
 
@@ -86,8 +86,8 @@ export default async function CarteirinhaAdminPage({ params }: Props) {
         // Desligada: carteirinha não é gerada nem trocada — o QR antigo, se
         // existir, continua respondendo que a pessoa não está mais ativa.
         <p className="rounded-xl border border-gray-200 bg-white p-5 text-sm text-gray-500">
-          Pessoa desligada — a carteirinha não vale mais e não pode ser gerada de novo. Se alguém escanear
-          um QR antigo, a verificação mostra “Vínculo encerrado”.
+          Pessoa desligada (ou em desligamento temporário) — a carteirinha não vale e não pode ser gerada agora.
+          Se alguém escanear um QR antigo, a verificação mostra “Vínculo encerrado”.
         </p>
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 p-5">

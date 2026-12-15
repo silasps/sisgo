@@ -4,7 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { triggerSiteRevalidation } from '@/lib/revalidate-webhook'
-import { isCurrentlyTerminated, TERMINATED_LOCK_ERROR } from '@/lib/staff/termination'
+import { getStaffLockError } from '@/lib/staff/leave'
 import { assignLeader, addMember } from '../ministerios/[id]/actions'
 import { addSchoolStaff } from '../escolas/[id]/actions'
 
@@ -69,22 +69,23 @@ async function resolveRole(admin: ReturnType<typeof createAdminClient>, rawRoleI
   return data
 }
 
-// Pessoa desligada: nem troca de função nem "Reativar" solto — o caminho de
-// volta é a readmissão (formulário de obreiro → aprovação), que reativa tudo
-// junto. Ver TERMINATED_LOCK_ERROR em lib/staff/termination.
-async function isTerminatedOrgUser(admin: ReturnType<typeof createAdminClient>, orgUserId: string): Promise<boolean> {
+// Pessoa desligada (ou em desligamento temporário): nem troca de função nem
+// "Reativar" solto — volta pela readmissão ou pelo "Registrar retorno", que
+// devolvem tudo junto. Ver getStaffLockError em lib/staff/leave.
+async function orgUserLockError(admin: ReturnType<typeof createAdminClient>, orgUserId: string): Promise<string | null> {
   const { data: orgUser } = await admin.from('organization_users').select('organization_id, user_id').eq('id', orgUserId).maybeSingle()
-  if (!orgUser?.user_id) return false
+  if (!orgUser?.user_id) return null
   const { data: profiles } = await admin.from('staff_profiles').select('person_id')
     .eq('organization_id', orgUser.organization_id).eq('user_id', orgUser.user_id)
   for (const p of profiles ?? []) {
-    if (p.person_id && await isCurrentlyTerminated(orgUser.organization_id, p.person_id)) return true
+    const lock = p.person_id ? await getStaffLockError(orgUser.organization_id, p.person_id) : null
+    if (lock) return lock
   }
-  return false
+  return null
 }
 
-function withLockError(path: string) {
-  return `${path}${path.includes('?') ? '&' : '?'}flash_error=${encodeURIComponent(TERMINATED_LOCK_ERROR)}`
+function withLockError(path: string, message: string) {
+  return `${path}${path.includes('?') ? '&' : '?'}flash_error=${encodeURIComponent(message)}`
 }
 
 export async function changeRole(formData: FormData) {
@@ -104,7 +105,8 @@ export async function changeRole(formData: FormData) {
   if (!roleId) return
 
   const admin = createAdminClient()
-  if (await isTerminatedOrgUser(admin, orgUserId)) redirect(withLockError(redirectTo))
+  const roleLock = await orgUserLockError(admin, orgUserId)
+  if (roleLock) redirect(withLockError(redirectTo, roleLock))
   const role = await resolveRole(admin, roleId)
   if (!role || BLOCKED_ROLE_NAMES.includes(role.name)) return
 
@@ -300,7 +302,8 @@ export async function toggleActive(formData: FormData) {
   const sentTo = (formData.get('sent_to') as string | null)?.trim() || null
 
   const admin = createAdminClient()
-  if (!active && await isTerminatedOrgUser(admin, orgUserId)) redirect(withLockError(redirectTo))
+  const reactivateLock = !active ? await orgUserLockError(admin, orgUserId) : null
+  if (reactivateLock) redirect(withLockError(redirectTo, reactivateLock))
   await admin
     .from('organization_users')
     .update({ active: !active, updated_at: new Date().toISOString() })

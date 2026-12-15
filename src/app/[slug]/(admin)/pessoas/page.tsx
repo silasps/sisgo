@@ -16,6 +16,29 @@ import { loadStaffRoles } from '@/lib/staff/roleOptions'
 import { Upload, BarChart3, ChevronRight } from 'lucide-react'
 import { ClickableRow } from '@/components/ui/ClickableRow'
 
+// Situação de vínculo de obreiro que não é só "ativo/inativo": afastamento,
+// desligamento temporário (staff_leaves) e desligado (staff_terminations).
+// Gestão continua vendo todo mundo na lista — o selo diz o porquê.
+const LINK_BADGES = {
+  afastamento: { label: 'Afastado', color: 'bg-amber-100 text-amber-800' },
+  desligamento_temporario: { label: 'Desl. temporário', color: 'bg-orange-100 text-orange-800' },
+  desligado: { label: 'Desligado', color: 'bg-red-50 text-red-700' },
+} as const
+
+async function loadLinkSituations(orgId: string, personIds: string[]) {
+  const leaveKind = new Map<string, 'afastamento' | 'desligamento_temporario'>()
+  const terminated = new Set<string>()
+  if (personIds.length === 0) return { leaveKind, terminated }
+  const db = createAdminClient()
+  const [{ data: leaves }, { data: terms }] = await Promise.all([
+    db.from('staff_leaves').select('person_id, kind').eq('organization_id', orgId).in('status', ['ativo', 'vencido']).in('person_id', personIds),
+    db.from('staff_terminations').select('person_id').eq('organization_id', orgId).in('person_id', personIds),
+  ])
+  for (const l of leaves ?? []) leaveKind.set(l.person_id, l.kind as 'afastamento' | 'desligamento_temporario')
+  for (const t of terms ?? []) terminated.add(t.person_id)
+  return { leaveKind, terminated }
+}
+
 type Props = {
   params: Promise<{ slug: string }>
   searchParams: Promise<{ tab?: string; status?: string; ministerio?: string; genero?: string; semEmail?: string }>
@@ -572,10 +595,11 @@ async function PessoasTabContent({
 
     const personIds = rows.map(r => r.id)
     if (personIds.length > 0) {
-      const [{ data: staffRows }, { data: studentRows }, { data: statusRows }] = await Promise.all([
+      const [{ data: staffRows }, { data: studentRows }, { data: statusRows }, link] = await Promise.all([
         supabase.from('staff_profiles').select('person_id, active').eq('organization_id', orgId).in('person_id', personIds),
         supabase.from('student_profiles').select('person_id, active').eq('organization_id', orgId).in('person_id', personIds),
         supabase.from('person_status_history').select('person_id, status').in('person_id', personIds).is('ended_at', null),
+        loadLinkSituations(orgId, personIds),
       ])
 
       const staffActiveByPerson = new Map<string, boolean>()
@@ -601,9 +625,12 @@ async function PessoasTabContent({
         const staffActive = staffActiveByPerson.get(r.id)
         const studentActive = studentActiveByPerson.get(r.id)
         let badge: PessoaRow['badge'] = null
-        if (staffActive === true) badge = { label: 'Obreiro', color: 'bg-green-50 text-green-700' }
+        const leaveKind = link.leaveKind.get(r.id)
+        if (leaveKind) badge = LINK_BADGES[leaveKind]
+        else if (staffActive === true) badge = { label: 'Obreiro', color: 'bg-green-50 text-green-700' }
         else if (studentActive === true) badge = { label: 'Aluno', color: 'bg-blue-50 text-blue-700' }
         else if (currentStatusByPerson.has(r.id)) badge = OTHER_STATUS_BADGE[currentStatusByPerson.get(r.id)!] ?? null
+        else if (staffActive === false && link.terminated.has(r.id)) badge = LINK_BADGES.desligado
         else if (staffActive === false || studentActive === false) badge = { label: 'Inativo', color: 'bg-gray-100 text-gray-500' }
         return { ...r, badge }
       })
@@ -662,6 +689,14 @@ async function PessoasTabContent({
       }
     }
 
+    const link = await loadLinkSituations(orgId, obreiroPersonIds)
+    const obreiroBadge = (s: ObreiroRaw): PessoaRow['badge'] => {
+      const personId = s.people?.id
+      const leaveKind = personId ? link.leaveKind.get(personId) : undefined
+      if (leaveKind) return LINK_BADGES[leaveKind]
+      if (!s.active && personId && link.terminated.has(personId)) return LINK_BADGES.desligado
+      return { label: s.active ? 'Ativo' : 'Inativo', color: OBREIRO_STATUS_COLORS[String(s.active)] }
+    }
     rows = staffProfiles.map(s => ({
       id: s.id,
       personId: s.people?.id,
@@ -670,7 +705,7 @@ async function PessoasTabContent({
       meta: s.user_id ? null : 'Obreiro sem cadastro',
       col2: (s.user_id ? roleLabelByUserId.get(s.user_id) : null) ?? s.role_title ?? '—',
       col2Label: 'Função',
-      badge: { label: s.active ? 'Ativo' : 'Inativo', color: OBREIRO_STATUS_COLORS[String(s.active)] },
+      badge: obreiroBadge(s),
       criadoEm: s.created_at,
       ativo: s.active,
     }))

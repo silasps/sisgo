@@ -21,6 +21,8 @@ import { StaffSignupLinkCard } from '@/components/staff/StaffSignupLinkCard'
 import { getOpenStaffCandidatesForUnit } from '@/lib/staff/unitCandidates'
 import { UnitCandidatesCard } from '@/components/staff/UnitCandidatesCard'
 import { getOpenTerminationsForUnit, getUnitPeople } from '@/lib/staff/termination'
+import { getOpenLeavesByPerson } from '@/lib/staff/leave'
+import { fmtIsoDate } from '@/lib/staff/leavePolicy'
 import { UnitTerminationsCard } from '@/components/staff/termination/UnitTerminationsCard'
 import { getOpenProcessesForUnit, getServingUnitNames, isSameUnit } from '@/lib/processes'
 import type { UnitRef } from '@/lib/staff-loans'
@@ -162,13 +164,15 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
   // link de inscrição daqui e ainda está no processo seletivo — mesma
   // visibilidade de /inscricoes (gestão, incl. lider_base, e líder da escola).
   const canSeeCandidates = isManagement || isLiderEted
-  const [unitProcesses, servingUnitNames, signupLink, candidates, terminations, unitPeople] = await Promise.all([
+  const [unitProcesses, servingUnitNames, signupLink, candidates, terminations, unitPeople, leaveByPerson] = await Promise.all([
     canWrite || isLiderEted ? getOpenProcessesForUnit(orgId, slug, unitRef) : Promise.resolve([]),
     canWrite || isLiderEted ? getServingUnitNames(orgId, unitRef) : Promise.resolve(new Map<string, string>()),
     canWrite || isLiderEted ? getStaffSignupLink({ orgId, slug, unit: unitRef, createdBy: user.id }) : Promise.resolve(null),
     canSeeCandidates ? getOpenStaffCandidatesForUnit(orgId, slug, unitRef) : Promise.resolve([]),
     canSeeCandidates ? getOpenTerminationsForUnit(orgId, unitRef) : Promise.resolve([]),
     canSeeCandidates ? getUnitPeople(unitRef) : Promise.resolve([]),
+    // Afastados continuam na equipe — selo "Afastado até…".
+    getOpenLeavesByPerson(orgId, staffMembers.map(x => x.person_id)),
   ])
   const outgoingLoans = isLiderEted
     ? unitProcesses.filter(p => p.kind === 'emprestimo' && isSameUnit(p.fromUnit, unitRef))
@@ -447,6 +451,11 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
                       <span className="text-sm font-medium text-gray-900">{s.people?.full_name ?? '—'}</span>
                       <span className="ml-2 text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">{s.role}</span>
                       {birthday && <span className="ml-2 text-xs text-gray-400">🎂 {birthday}</span>}
+                      {leaveByPerson.has(s.person_id) && (
+                        <span className="ml-2 text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                          {leaveByPerson.get(s.person_id)!.status === 'vencido' ? 'Afastamento vencido' : `Afastado até ${fmtIsoDate(leaveByPerson.get(s.person_id)!.endsOn)}`}
+                        </span>
+                      )}
                       {otherUnitByPerson.has(s.person_id) && (
                         <span className="ml-2 text-xs bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full">
                           também em: {otherUnitByPerson.get(s.person_id)}

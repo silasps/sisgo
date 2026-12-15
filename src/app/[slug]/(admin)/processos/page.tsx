@@ -10,6 +10,8 @@ import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 import { isManagementRole, isOperationalManager } from '@/lib/auth/permissions'
 import { getOpenProcesses, getRecentlyClosedProcesses, type MoveType, type ProcessItem } from '@/lib/processes'
 import { getOpenTerminations } from '@/lib/staff/termination'
+import { getOpenLeaves } from '@/lib/staff/leave'
+import { fmtIsoDate } from '@/lib/staff/leavePolicy'
 import type { UnitRef } from '@/lib/staff-loans'
 import { getPeopleFinanceSummaries, type PersonFinanceSummary } from '@/lib/finance/personFinanceStatus'
 import { notifyFinancePendency } from '@/lib/finance/notifyFinancePendency'
@@ -208,10 +210,11 @@ export default async function ProcessosPage({ params, searchParams }: Props) {
   // lider_base acompanha, mas quem dá o OK final é DH/admin (OPERATIONAL_ROLES).
   const canDecide = isOperationalManager(role)
 
-  const [open, closed, terminations] = await Promise.all([
+  const [open, closed, terminations, leaves] = await Promise.all([
     getOpenProcesses(orgId, slug),
     getRecentlyClosedProcesses(orgId, slug),
     getOpenTerminations(orgId),
+    getOpenLeaves(orgId),
   ])
 
   // Funções dos ministérios de destino, pro "Função em ..." do card de configuração.
@@ -327,7 +330,7 @@ export default async function ProcessosPage({ params, searchParams }: Props) {
         {terminations.length > 0 && (
           <section className="space-y-3">
             <h3 className="text-sm font-semibold text-red-900">
-              Desligamentos
+              Desligamentos e afastamentos (pedidos)
               <span className="ml-2 text-xs bg-red-600 text-white px-1.5 py-0.5 rounded-full">{terminations.length}</span>
             </h3>
             <ul className="divide-y divide-gray-100 rounded-xl border border-red-100 bg-white">
@@ -337,7 +340,7 @@ export default async function ProcessosPage({ params, searchParams }: Props) {
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-gray-900">{t.personName}</p>
                       <p className="text-xs text-gray-500">
-                        {[t.unitName, t.reasonLabel, t.origin === 'lider' ? 'iniciado pelo líder' : 'pedido do obreiro'].filter(Boolean).join(' · ')}
+                        {[t.kind !== 'definitivo' && t.kindLabel, t.unitName, t.reasonLabel, t.origin === 'lider' ? 'iniciado pelo líder' : 'pedido do obreiro'].filter(Boolean).join(' · ')}
                         {' · '}{t.daysOpen === 0 ? 'hoje' : `há ${t.daysOpen} dia${t.daysOpen > 1 ? 's' : ''}`}
                       </p>
                     </div>
@@ -351,7 +354,36 @@ export default async function ProcessosPage({ params, searchParams }: Props) {
           </section>
         )}
 
-        {open.length === 0 && terminations.length === 0 && (
+        {/* Afastamentos e desligamentos temporários em curso (lib/staff/leave):
+            vencido = pendência do DH (retorno, prorrogação ou desligamento). */}
+        {leaves.length > 0 && (
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-amber-900">
+              Afastamentos e desligamentos temporários
+              <span className="ml-2 text-xs bg-amber-500 text-white px-1.5 py-0.5 rounded-full">{leaves.length}</span>
+            </h3>
+            <ul className="divide-y divide-gray-100 rounded-xl border border-amber-100 bg-white">
+              {leaves.map(l => (
+                <li key={l.id}>
+                  <Link href={`/${slug}/pessoas/${l.personId}/acesso`} className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-amber-50/40">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-gray-900">{l.personName}</p>
+                      <p className="text-xs text-gray-500">
+                        {[l.kindLabel, l.reasonLabel].filter(Boolean).join(' · ')} · {fmtIsoDate(l.startsOn)} a {fmtIsoDate(l.endsOn)}
+                        {l.status !== 'vencido' && ` · ${l.daysLeft <= 0 ? 'termina hoje' : `faltam ${l.daysLeft} dia${l.daysLeft > 1 ? 's' : ''}`}`}
+                      </p>
+                    </div>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${l.status === 'vencido' ? 'bg-red-600 text-white' : 'bg-amber-100 text-amber-800'}`}>
+                      {l.status === 'vencido' ? 'Prazo vencido — decidir' : l.statusLabel}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {open.length === 0 && terminations.length === 0 && leaves.length === 0 && (
           <div className="bg-white rounded-xl border border-dashed border-purple-200 p-10 text-center">
             <p className="text-3xl mb-3">✓</p>
             <p className="text-gray-400 text-sm">Nenhum processo em andamento no momento.</p>

@@ -7,6 +7,7 @@ import {
 } from './terminationPolicy'
 export { OPEN_TERMINATION_STATUSES, TERMINATION_STATUS_LABEL, AGREES_LABEL, DECLARATION_TEXT, type TerminationStatus } from './terminationPolicy'
 import { getPersonFinanceSummary } from '@/lib/finance/personFinanceStatus'
+import { REQUEST_KIND_LABEL, type RequestKind } from './leavePolicy'
 
 // Processo de desligamento de obreiro (migration 175):
 //   obreiro envia o formulário (Configurações da conta) → líder dá o OK →
@@ -26,6 +27,11 @@ export type TerminationRequest = {
   origin: 'obreiro' | 'lider'
   status: TerminationStatus
   statusLabel: string
+  /** definitivo, desligamento_temporario ou afastamento (migration 176). */
+  kind: RequestKind
+  kindLabel: string
+  leaveEndsOn: string | null
+  keepRoom: boolean | null
   unitName: string | null
   schoolId: string | null
   ministryId: string | null
@@ -46,10 +52,11 @@ export type TerminationRequest = {
   daysOpen: number
 }
 
-const REQUEST_COLUMNS = 'id, person_id, origin, status, school_id, ministry_id, reason_category, reason_text, talked_to_leader, agrees_with_leadership, desired_last_day, declaration_accepted, form_submitted_at, form_submitted_by, leader_reviewed_at, leader_reviewed_by, leader_notes, requested_by, created_at, people(full_name), schools(name), ministries(name)'
+const REQUEST_COLUMNS = 'id, person_id, origin, status, kind, leave_ends_on, keep_room, school_id, ministry_id, reason_category, reason_text, talked_to_leader, agrees_with_leadership, desired_last_day, declaration_accepted, form_submitted_at, form_submitted_by, leader_reviewed_at, leader_reviewed_by, leader_notes, requested_by, created_at, people(full_name), schools(name), ministries(name)'
 
 type RequestRow = {
   id: string; person_id: string; origin: 'obreiro' | 'lider'; status: TerminationStatus
+  kind: RequestKind; leave_ends_on: string | null; keep_room: boolean | null
   school_id: string | null; ministry_id: string | null
   reason_category: string | null; reason_text: string | null; talked_to_leader: boolean | null
   agrees_with_leadership: string | null; desired_last_day: string | null; declaration_accepted: boolean
@@ -79,6 +86,10 @@ async function mapRequests(db: Admin, rows: RequestRow[]): Promise<TerminationRe
     origin: r.origin,
     status: r.status,
     statusLabel: TERMINATION_STATUS_LABEL[r.status],
+    kind: r.kind ?? 'definitivo',
+    kindLabel: REQUEST_KIND_LABEL[r.kind ?? 'definitivo'],
+    leaveEndsOn: r.leave_ends_on,
+    keepRoom: r.keep_room,
     unitName: r.schools?.name ?? r.ministries?.name ?? null,
     schoolId: r.school_id,
     ministryId: r.ministry_id,
@@ -194,18 +205,22 @@ export type PastTermination = { id: string; date: string; reasonLabel: string }
  */
 export async function getTerminationStatus(orgId: string, personId: string): Promise<{ terminations: PastTermination[]; currentlyTerminated: boolean }> {
   const db = createAdminClient()
-  const [{ data: rows }, { count: activeProfiles }] = await Promise.all([
+  const [{ data: rows }, { count: activeProfiles }, { count: openLeaves }] = await Promise.all([
     db.from('staff_terminations').select('id, created_at, reason_category')
       .eq('organization_id', orgId).eq('person_id', personId).order('created_at', { ascending: false }),
     db.from('staff_profiles').select('id', { count: 'exact', head: true })
       .eq('organization_id', orgId).eq('person_id', personId).eq('active', true),
+    // Em desligamento temporário o perfil fica inativo, mas não é desligado
+    // (ainda pode voltar) — mesmo se tiver um termo antigo de outra época.
+    db.from('staff_leaves').select('id', { count: 'exact', head: true })
+      .eq('organization_id', orgId).eq('person_id', personId).in('status', ['ativo', 'vencido']),
   ])
   const terminations = (rows ?? []).map(r => ({
     id: r.id as string,
     date: new Date(r.created_at as string).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Sao_Paulo' }),
     reasonLabel: TERMINATION_REASON_LABELS[r.reason_category as string] ?? (r.reason_category as string),
   }))
-  return { terminations, currentlyTerminated: terminations.length > 0 && (activeProfiles ?? 0) === 0 }
+  return { terminations, currentlyTerminated: terminations.length > 0 && (activeProfiles ?? 0) === 0 && (openLeaves ?? 0) === 0 }
 }
 
 // Desligada = registro só de consulta (padrão de RH: o colaborador inativo
@@ -348,7 +363,7 @@ export async function getTerminationChecklist(orgId: string, personId: string): 
  * ainda não começou é cancelada. A cama volta a ficar livre se ninguém mais
  * estiver alocado nela; quarto inteiro, se não sobrar outra alocação ativa.
  */
-async function releaseRoomAllocations(db: Admin, orgId: string, personId: string, now: string, today: string) {
+export async function releaseRoomAllocations(db: Admin, orgId: string, personId: string, now: string, today: string, reasonLabel = 'Desligamento') {
   const { data } = await db.from('room_allocations').select('id, room_id, bed_id, status, check_in, notes')
     .eq('organization_id', orgId).eq('person_id', personId).in('status', ['confirmada', 'checkin'])
   const rows = (data ?? []) as { id: string; room_id: string; bed_id: string | null; status: string; check_in: string; notes: string | null }[]
@@ -362,7 +377,7 @@ async function releaseRoomAllocations(db: Admin, orgId: string, personId: string
   }
   await Promise.all(future.map(r => db.from('room_allocations').update({
     status: 'cancelada',
-    notes: r.notes ? `${r.notes}\n[Cancelado] Desligamento` : '[Cancelado] Desligamento',
+    notes: r.notes ? `${r.notes}\n[Cancelado] ${reasonLabel}` : `[Cancelado] ${reasonLabel}`,
     updated_at: now,
   }).eq('id', r.id)))
 
@@ -397,7 +412,8 @@ async function releaseRoomAllocations(db: Admin, orgId: string, personId: string
 export async function concludeTermination(params: {
   orgId: string
   personId: string
-  actorId: string
+  /** null = automático (cron: desligamento temporário vencido sem DH à mão). */
+  actorId: string | null
   requestId: string | null
   reasonCategory: string
   reasonText: string | null

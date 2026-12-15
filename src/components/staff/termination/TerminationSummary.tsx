@@ -10,6 +10,18 @@ const fmtDate = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('pt-
 export function TerminationSummary({ req, showLeader = true }: { req: TerminationRequest; showLeader?: boolean }) {
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+      {req.kind !== 'definitivo' && (
+        <>
+          <dt className="text-gray-400">Tipo</dt>
+          <dd className="font-medium text-gray-900">
+            {req.kindLabel}
+            {req.leaveEndsOn && <span className="font-normal text-gray-600"> · até {fmtDate(req.leaveEndsOn)}</span>}
+            {req.kind === 'afastamento' && req.keepRoom !== null && (
+              <span className="font-normal text-gray-600"> · {req.keepRoom ? 'mantém o quarto' : 'libera o quarto'}</span>
+            )}
+          </dd>
+        </>
+      )}
       {req.formSubmittedAt ? (
         <>
           <dt className="text-gray-400">Motivo</dt>

@@ -9,6 +9,8 @@ import {
   getServingUnits, getOpenTerminationForPerson, getTerminationRequestById, concludeTermination,
 } from './termination'
 import { TERMINATION_REASON_LABELS } from './terminationPolicy'
+import { isLeaveKind, type RequestKind } from './leavePolicy'
+import { getOpenLeave, startLeave, validateLeaveEnd } from './leave'
 import { parseExitAnswers, computeExitFlags } from './exitInterview'
 
 // Ações do processo de desligamento (ver lib/staff/termination.ts).
@@ -43,6 +45,18 @@ async function myPersonId(orgId: string, userId: string): Promise<{ personId: st
   return data ? { personId: data.person_id, profileId: data.id } : null
 }
 
+/** Tipo + data de fim + quarto, validados (afastamento/desligamento temporário vão até 3 meses). */
+function parseKind(fd: FormData, fallback: RequestKind = 'definitivo'):
+  { kind: RequestKind; leaveEndsOn: string | null; keepRoom: boolean | null } | { error: string } {
+  const raw = (fd.get('kind') as string | null) || fallback
+  const kind: RequestKind = raw === 'desligamento_temporario' || raw === 'afastamento' ? raw : 'definitivo'
+  if (!isLeaveKind(kind)) return { kind, leaveEndsOn: null, keepRoom: null }
+  const leaveEndsOn = (fd.get('leave_ends_on') as string | null) || null
+  const endError = validateLeaveEnd(leaveEndsOn)
+  if (endError) return { error: endError }
+  return { kind, leaveEndsOn, keepRoom: kind === 'afastamento' ? fd.get('keep_room') !== 'nao' : false }
+}
+
 function revalidateAll(slug: string, personId?: string) {
   revalidatePath(`/${slug}/conta`)
   revalidatePath(`/${slug}/processos`)
@@ -54,6 +68,7 @@ export async function enviarFormularioDesligamento(orgId: string, slug: string, 
   const a = await actor(orgId)
   const me = await myPersonId(orgId, a.userId)
   if (!me) return { error: 'Só quem serve como obreiro na base pode solicitar desligamento.' }
+  if (await getOpenLeave(orgId, me.personId)) return { error: 'Você já está em um período de afastamento — fale com o DH.' }
 
   const reasonCategory = fd.get('reason_category') as string | null
   const talked = fd.get('talked_to_leader') as string | null
@@ -62,8 +77,18 @@ export async function enviarFormularioDesligamento(orgId: string, slug: string, 
   if (talked !== 'sim' && talked !== 'nao') return { error: 'Responda se já conversou com sua liderança.' }
   if (!agrees || !['sim', 'em_parte', 'nao'].includes(agrees)) return { error: 'Responda se está de acordo com a liderança.' }
   if (fd.get('declaration') !== 'on') return { error: 'Marque a declaração para enviar.' }
+  const db = createAdminClient()
+  const open = await getOpenTerminationForPerson(orgId, me.personId)
+  if (open && open.status !== 'aguardando_formulario') return { error: 'Você já tem um pedido de desligamento em andamento.' }
+  // Iniciado pelo líder: o tipo é o que ele escolheu; a data de fim a pessoa confirma.
+  const parsedKind = parseKind(fd, open?.kind)
+  if ('error' in parsedKind) return parsedKind
+  const kindFields = open
+    ? { leave_ends_on: parsedKind.kind === open.kind ? parsedKind.leaveEndsOn : open.leaveEndsOn, keep_room: parsedKind.keepRoom }
+    : { kind: parsedKind.kind, leave_ends_on: parsedKind.leaveEndsOn, keep_room: parsedKind.keepRoom }
   const now = new Date().toISOString()
   const form = {
+    ...kindFields,
     reason_category: reasonCategory,
     reason_text: ((fd.get('reason_text') as string | null) ?? '').trim() || null,
     talked_to_leader: talked === 'sim',
@@ -75,9 +100,6 @@ export async function enviarFormularioDesligamento(orgId: string, slug: string, 
     updated_at: now,
   }
 
-  const db = createAdminClient()
-  const open = await getOpenTerminationForPerson(orgId, me.personId)
-  if (open && open.status !== 'aguardando_formulario') return { error: 'Você já tem um pedido de desligamento em andamento.' }
   if (open) {
     // Iniciado pelo líder: o OK dele já está dado — vai direto pro DH.
     await db.from('staff_termination_requests').update({ ...form, status: 'aguardando_dh' }).eq('id', open.id)
@@ -103,11 +125,14 @@ export async function enviarFormularioDesligamento(orgId: string, slug: string, 
 }
 
 /** Líder inicia o desligamento de alguém da unidade — o obreiro recebe o aviso para enviar o formulário. */
-export async function iniciarDesligamentoLider(orgId: string, slug: string, personId: string, notes: string): Promise<Result> {
+export async function iniciarDesligamentoLider(orgId: string, slug: string, personId: string, notes: string, kindFd?: FormData): Promise<Result> {
   const p = await canLeadPerson(orgId, personId)
   if (!p.ok) return { error: 'Você não lidera uma unidade onde essa pessoa serve.' }
   if (!notes.trim()) return { error: 'Explique o motivo — o DH e o obreiro vão ver.' }
   if (await getOpenTerminationForPerson(orgId, personId)) return { error: 'Essa pessoa já tem um desligamento em andamento.' }
+  if (await getOpenLeave(orgId, personId)) return { error: 'Essa pessoa já está em afastamento ou desligamento temporário.' }
+  const parsedKind = parseKind(kindFd ?? new FormData())
+  if ('error' in parsedKind) return parsedKind
   const db = createAdminClient()
   const units = await getServingUnits(orgId, personId)
   const main = units[0]
@@ -122,6 +147,9 @@ export async function iniciarDesligamentoLider(orgId: string, slug: string, pers
     school_id: main?.type === 'school' ? main.id : null,
     ministry_id: main?.type === 'ministry' ? main.id : null,
     status: 'aguardando_formulario',
+    kind: parsedKind.kind,
+    leave_ends_on: parsedKind.leaveEndsOn,
+    keep_room: parsedKind.keepRoom,
     leader_reviewed_by: p.userId,
     leader_reviewed_at: now,
     leader_notes: notes.trim(),
@@ -166,7 +194,7 @@ export async function cancelarDesligamento(orgId: string, slug: string, requestI
  * DH conclui. Com pedido em andamento usa as respostas do formulário; sem
  * pedido (desligamento direto, casos excepcionais) usa o que o DH preencher.
  */
-export async function concluirDesligamento(orgId: string, slug: string, personId: string, fd: FormData): Promise<{ ok: true; terminationId: string } | { error: string }> {
+export async function concluirDesligamento(orgId: string, slug: string, personId: string, fd: FormData): Promise<{ ok: true; terminationId?: string } | { error: string }> {
   const a = await actor(orgId)
   if (!MANAGEMENT.includes(a.role)) return { error: 'Só a gestão (DH) conclui o desligamento.' }
   const req = await getOpenTerminationForPerson(orgId, personId)
@@ -174,6 +202,31 @@ export async function concluirDesligamento(orgId: string, slug: string, personId
   const reasonCategory = useForm ? req!.reasonCategory : (fd.get('reason_category') as string | null)
   if (!reasonCategory) return { error: 'Selecione um motivo.' }
   const extra = ((fd.get('reason_text') as string | null) ?? '').trim() || null
+
+  // Afastamento / desligamento temporário: o DH confirma a data de fim e
+  // (no afastamento) se o quarto fica — sem termo, sem encerrar o acesso.
+  const parsedKind = parseKind(fd, req?.kind ?? 'definitivo')
+  if ('error' in parsedKind) return parsedKind
+  if (isLeaveKind(parsedKind.kind)) {
+    try {
+      await startLeave({
+        orgId,
+        personId,
+        actorId: a.userId,
+        requestId: req?.id ?? null,
+        kind: parsedKind.kind,
+        endsOn: parsedKind.leaveEndsOn!,
+        keepRoom: !!parsedKind.keepRoom,
+        reasonCategory,
+        reasonText: useForm ? [req!.reasonText, extra && `Obs. do DH: ${extra}`].filter(Boolean).join('\n') || null : extra,
+      })
+      revalidateAll(slug, personId)
+      return { ok: true }
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : 'Não foi possível concluir.' }
+    }
+  }
+
   try {
     const { terminationId } = await concludeTermination({
       orgId,

@@ -15,21 +15,41 @@ type NotificationEvent = {
     person_name?: string
     /** Login do obreiro (desligamento: aviso de "preencha o formulário"). */
     person_user_id?: string | null
+    /** Pedido de saída: definitivo, desligamento_temporario ou afastamento (migration 176). */
+    kind?: string
+    /** Afastamento/desligamento temporário (staff_leaves): fim do período. */
+    ends_on?: string
     old_status?: string
     new_status?: string
   }
 }
 
+function kindWord(kind?: string): string {
+  return kind === 'afastamento' ? 'afastamento' : kind === 'desligamento_temporario' ? 'desligamento temporário' : 'desligamento'
+}
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
 const EVENT_LABELS: Record<string, { title: string; titleFn?: (p: NotificationEvent['payload']) => string; bodyFn: (p: NotificationEvent['payload']) => string }> = {
   staff_termination_request: {
     title: 'Desligamento',
-    titleFn: (p) => p.new_status === 'aguardando_formulario' ? 'Formulário de desligamento'
-      : p.new_status === 'aguardando_dh' ? 'Desligamento aguardando o DH' : 'Pedido de desligamento',
-    bodyFn: (p) => p.new_status === 'aguardando_formulario'
-      ? 'Sua liderança iniciou o seu desligamento — preencha o formulário em Minha conta'
-      : p.new_status === 'aguardando_dh'
-      ? `${p.person_name ?? 'Obreiro'}: formulário e OK do líder prontos — conclua em Processos`
-      : `${p.person_name ?? 'Um obreiro'} pediu desligamento — converse e dê o OK no Quadro de Obreiros`,
+    titleFn: (p) => {
+      const w = kindWord(p.kind)
+      return p.new_status === 'aguardando_formulario' ? `Formulário de ${w}`
+        : p.new_status === 'aguardando_dh' ? `${cap(w)} aguardando o DH` : `Pedido de ${w}`
+    },
+    bodyFn: (p) => {
+      const w = kindWord(p.kind)
+      return p.new_status === 'aguardando_formulario'
+        ? `Sua liderança iniciou o seu ${w} — preencha o formulário em Minha conta`
+        : p.new_status === 'aguardando_dh'
+        ? `${p.person_name ?? 'Obreiro'}: formulário e OK do líder prontos — conclua em Processos`
+        : `${p.person_name ?? 'Um obreiro'} pediu ${w} — converse e dê o OK no Quadro de Obreiros`
+    },
+  },
+  // Afastamento com prazo vencido (cron, lib/staff/leaveCron): pendência do DH.
+  staff_leave_expired: {
+    title: 'Afastamento com prazo vencido',
+    bodyFn: (p) => `${p.person_name ?? 'Um obreiro'}: o afastamento terminou — registre o retorno, prorrogue ou desligue em Processos`,
   },
   staff_exit_interview_flagged: {
     title: 'Entrevista de saída pede atenção',

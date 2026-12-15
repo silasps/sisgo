@@ -10,6 +10,8 @@ import type { TerminationRequest, TerminationChecklist, LeaderOption } from '@/l
 import { cancelarDesligamento } from '@/lib/staff/terminationActions'
 import { TerminationSummary } from '@/components/staff/termination/TerminationSummary'
 import { SearchableSelectModal } from '@/components/ui/SearchableSelectModal'
+import { LeaveKindFields, defaultKindValue, appendKind } from '@/components/staff/termination/LeaveKindFields'
+import { REQUEST_KIND_LABEL } from '@/lib/staff/leavePolicy'
 
 const OTHER_LEADER = '__outro__'
 
@@ -22,7 +24,7 @@ type Props = {
   checklist: TerminationChecklist
   /** Líderes da base (papel de liderança ou líder de escola/ministério). */
   leaders: LeaderOption[]
-  action: (formData: FormData) => Promise<{ error: string } | { ok: true; terminationId: string }>
+  action: (formData: FormData) => Promise<{ error: string } | { ok: true; terminationId?: string }>
 }
 
 // Desligamento na ficha da pessoa (DH). Com processo em andamento (pedido do
@@ -46,9 +48,14 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
   const [customLeader, setCustomLeader] = useState('')
   const [isPending, startTransition] = useTransition()
   const useRequestForm = !!request?.formSubmittedAt
+  // Tipo: o do pedido (o DH confirma a data e o quarto) ou, no direto, escolhido aqui.
+  const [kindValue, setKindValue] = useState(() => defaultKindValue(request?.kind ?? 'definitivo', request?.leaveEndsOn, request?.keepRoom))
+  const kind = kindValue.kind
+  const kindLabel = REQUEST_KIND_LABEL[kind]
 
   function conclude() {
     const fd = new FormData()
+    appendKind(fd, kindValue)
     fd.set('reason_text', reasonText)
     if (!useRequestForm) {
       fd.set('reason_category', reasonCategory)
@@ -58,23 +65,41 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
     startTransition(async () => {
       const res = await action(fd)
       if ('error' in res) { toast.error(res.error); return }
-      router.push(`/${slug}/pessoas/${personId}/desligamento/${res.terminationId}`)
+      if (res.terminationId) { router.push(`/${slug}/pessoas/${personId}/desligamento/${res.terminationId}`); return }
+      toast.success(`${kindLabel} registrado.`)
+      router.refresh()
     })
   }
 
   const pendingItems = [
     checklist.financePending && `Financeiro: ${checklist.financeLabel}`,
   ].filter((x): x is string => !!x)
-  // Desligamento é em cascata: isso tudo é desfeito sozinho ao concluir.
-  const cascadeItems = [
+  // Cascata de cada tipo: isso tudo é feito sozinho ao concluir.
+  const cascadeItems = (kind === 'definitivo' ? [
     checklist.activeRoom && `Sai da Hospedagem: ${checklist.activeRoom} fica livre`,
     checklist.units.length > 0 && `Sai de: ${checklist.units.join(', ')}`,
     checklist.leaderships.length > 0 && `Deixa de liderar: ${checklist.leaderships.join(', ')}`,
-  ].filter((x): x is string => !!x)
+  ] : kind === 'desligamento_temporario' ? [
+    'Sem taxa de ligação e sem os termos de obreiro ligado; o login vira só consulta',
+    checklist.activeRoom && `Sai da Hospedagem: ${checklist.activeRoom} fica livre`,
+    checklist.units.length > 0 && `Sai de: ${checklist.units.join(', ')} (volta se retornar no prazo)`,
+    checklist.leaderships.length > 0 && `Deixa de liderar: ${checklist.leaderships.join(', ')} (volta se retornar no prazo)`,
+    'Se não voltar até o fim do prazo, vira desligamento definitivo automaticamente',
+  ] : [
+    'Continua ligado: taxa de ligação, acesso, termos, equipe e liderança seguem como estão',
+    checklist.activeRoom && (kindValue.keepRoom ? `Mantém o quarto: ${checklist.activeRoom}` : `Libera o quarto: ${checklist.activeRoom} fica livre`),
+    'No fim do prazo, vira pendência do DH: registrar o retorno, prorrogar ou desligar',
+  ]).filter((x): x is string => !!x)
+
+  const confirmMessage = kind === 'definitivo'
+    ? `Concluir o desligamento de ${fullName}? O acesso é encerrado na hora, a pessoa sai das escolas/ministérios e da hospedagem, e um termo é gerado.`
+    : kind === 'desligamento_temporario'
+    ? `Registrar o desligamento temporário de ${fullName} até ${kindValue.endsOn.split('-').reverse().join('/')}? A pessoa sai da hospedagem e da equipe e o login vira só consulta.`
+    : `Registrar o afastamento de ${fullName} até ${kindValue.endsOn.split('-').reverse().join('/')}?`
 
   const confirmButton = (label: string, disabled: boolean) => (
-    <ConfirmDialog variant="danger" confirmLabel="Concluir desligamento" onConfirm={conclude}
-      message={`Concluir o desligamento de ${fullName}? O acesso é encerrado na hora, a pessoa sai das escolas/ministérios e da hospedagem, e um termo é gerado.`}>
+    <ConfirmDialog variant={kind === 'afastamento' ? 'warning' : 'danger'} confirmLabel={label} onConfirm={conclude}
+      message={confirmMessage}>
       <button type="button" disabled={disabled || isPending}
         className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50">
         {isPending && <Loader2 className="size-4 animate-spin" />}
@@ -86,7 +111,7 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
   return (
     <div className="space-y-3 rounded-xl border border-red-100 bg-white p-5">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-semibold text-gray-900">Desligamento</h2>
+        <h2 className="font-semibold text-gray-900">Desligamento e afastamento</h2>
         {request && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{request.statusLabel}</span>}
       </div>
 
@@ -95,7 +120,7 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
       ) : (
         <p className="text-xs text-gray-400">
           O caminho normal é o obreiro pedir em Minha conta (ou o líder iniciar no Quadro de Obreiros) e o líder dar o OK.
-          Desligar direto daqui é para casos excepcionais.
+          Registrar direto daqui é para casos excepcionais.
         </p>
       )}
 
@@ -115,9 +140,10 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
 
       {request?.status === 'aguardando_dh' && (
         <div className="space-y-2">
+          {kind !== 'definitivo' && <LeaveKindFields value={kindValue} onChange={setKindValue} fixedKind />}
           <textarea value={reasonText} onChange={e => setReasonText(e.target.value)} rows={2} placeholder="Observação do DH (opcional, vai no termo)"
             className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-200" />
-          {confirmButton('Concluir desligamento', false)}
+          {confirmButton(kind === 'definitivo' ? 'Concluir desligamento' : `Registrar ${kindLabel.toLowerCase()}`, false)}
         </div>
       )}
 
@@ -130,12 +156,13 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
       {!request && !direct && (
         <button type="button" onClick={() => setDirect(true)}
           className="flex items-center gap-2 rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50">
-          <UserX size={15} /> Desligar obreiro
+          <UserX size={15} /> Desligar ou afastar obreiro
         </button>
       )}
 
       {direct && (
         <div className="space-y-3">
+          <LeaveKindFields value={kindValue} onChange={setKindValue} fixedKind={!!request} />
           {!useRequestForm && (
             <>
               <div>
@@ -181,13 +208,13 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
             className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400" />
           <div className="flex gap-2">
             <button type="button" onClick={() => setDirect(false)} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50">Voltar</button>
-            {confirmButton('Concluir desligamento', !useRequestForm && !reasonCategory)}
+            {confirmButton(kind === 'definitivo' ? 'Concluir desligamento' : `Registrar ${kindLabel.toLowerCase()}`, !useRequestForm && !reasonCategory)}
           </div>
         </div>
       )}
 
       {request && (
-        <ConfirmDialog variant="warning" message={`Cancelar o processo de desligamento de ${fullName}? A pessoa continua servindo normalmente.`}
+        <ConfirmDialog variant="warning" message={`Cancelar o processo (${request.kindLabel.toLowerCase()}) de ${fullName}? A pessoa continua servindo normalmente.`}
           confirmLabel="Cancelar processo"
           onConfirm={async () => {
             const res = await cancelarDesligamento(orgId, slug, request.id, 'Cancelado pelo DH')

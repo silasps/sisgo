@@ -7,7 +7,7 @@ import {
   type AccountCredentials, lookupPersonPhone, buildWelcomeWhatsappMessage, buildResetWhatsappMessage,
 } from '@/lib/staff/accountCredentials'
 import { validatePhoneValue } from '@/lib/phone'
-import { isCurrentlyTerminated, TERMINATED_LOCK_ERROR } from '@/lib/staff/termination'
+import { getStaffLockError } from '@/lib/staff/leave'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -117,7 +117,8 @@ export async function marcarCredencialEnviada(orgUserId: string): Promise<void> 
 // referenciam auth.users(id) on delete cascade; staff_profiles.user_id é
 // on delete set null, por isso zeramos accepted_at manualmente aqui também.
 export async function removerAcesso(personId: string, orgId: string): Promise<{ error?: string }> {
-  if (await isCurrentlyTerminated(orgId, personId)) return { error: TERMINATED_LOCK_ERROR }
+  const lockError = await getStaffLockError(orgId, personId)
+  if (lockError) return { error: lockError }
   const db = createAdminClient()
   const { data: staffProfile } = await db.from('staff_profiles')
     .select('id, user_id').eq('organization_id', orgId).eq('person_id', personId).maybeSingle()
@@ -143,7 +144,8 @@ export async function redefinirSenha(
   orgId: string,
   slug: string,
 ): Promise<{ error: string } | AccountCredentials> {
-  if (await isCurrentlyTerminated(orgId, personId)) return { error: TERMINATED_LOCK_ERROR }
+  const lockError = await getStaffLockError(orgId, personId)
+  if (lockError) return { error: lockError }
   const db = createAdminClient()
   const { data: authUser } = await db.auth.admin.getUserById(userId)
   const email = authUser.user?.email
@@ -177,7 +179,8 @@ export async function atualizarEmailLogin(
   orgId: string,
   formData: FormData,
 ): Promise<{ error: string } | { ok: true; email: string }> {
-  if (await isCurrentlyTerminated(orgId, personId)) return { error: TERMINATED_LOCK_ERROR }
+  const lockError = await getStaffLockError(orgId, personId)
+  if (lockError) return { error: lockError }
   const email = ((formData.get('email') as string) ?? '').trim().toLowerCase()
   if (!EMAIL_RE.test(email)) return { error: `Email "${email}" não parece válido.` }
 

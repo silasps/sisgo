@@ -10,7 +10,8 @@ import { EXIT_RATINGS, CONCORDA_LABEL, VOLTARIA_LABEL, type ExitAnswers } from '
 import { TerminationSummary } from '@/components/staff/termination/TerminationSummary'
 import { ExitInterviewLinkBox } from '@/components/staff/termination/ExitInterviewLinkBox'
 import { PrintControls } from '../../../../escolas/[id]/turmas/[classId]/certificado/[personId]/PrintControls'
-import { TERMINATION_REASON_LABELS, AGREES_LABEL, DECLARATION_TEXT } from '@/lib/staff/terminationPolicy'
+import { TERMINATION_REASON_LABELS, AGREES_LABEL } from '@/lib/staff/terminationPolicy'
+import { declarationText } from '@/lib/staff/leavePolicy'
 
 type Props = { params: Promise<{ slug: string; personId: string; terminationId: string }> }
 
@@ -101,7 +102,7 @@ export default async function TermoDesligamentoPage({ params }: Props) {
           {request?.formSubmittedAt ? (
             <>
               <TerminationSummary req={request} />
-              <p className="text-xs text-gray-500 italic">Declaração aceita no envio: &ldquo;{DECLARATION_TEXT}&rdquo;</p>
+              <p className="text-xs text-gray-500 italic">Declaração aceita no envio: &ldquo;{declarationText(request.kind)}&rdquo;</p>
             </>
           ) : (
             <p className="text-gray-600">Desligamento registrado diretamente pela gestão da base, sem formulário do obreiro.</p>

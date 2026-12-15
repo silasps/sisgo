@@ -1,7 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { generateDefaultPassword } from '@/lib/import-pessoas/password'
 import { resolveOrCreateRoleId } from '@/lib/import-pessoas/roles'
-import { isCurrentlyTerminated, TERMINATED_LOCK_ERROR } from '@/lib/staff/termination'
+import { getStaffLockError } from '@/lib/staff/leave'
 
 type AdminClient = ReturnType<typeof createAdminClient>
 
@@ -23,8 +23,9 @@ export async function resolvePersonToUserId(
   personId: string,
   defaultRoleName: string,
 ): Promise<{ userId: string } | { error: string }> {
-  // Desligada não vira líder (nem ganha login de volta por aqui) — só readmitindo.
-  if (await isCurrentlyTerminated(orgId, personId)) return { error: TERMINATED_LOCK_ERROR }
+  // Desligada (ou em desligamento temporário) não vira líder nem ganha login de volta por aqui.
+  const lockError = await getStaffLockError(orgId, personId)
+  if (lockError) return { error: lockError }
 
   // Lista, não maybeSingle(): há pessoas com staff_profiles duplicados na
   // mesma base (cadastros importados/refeitos, registros nunca são
