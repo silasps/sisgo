@@ -403,4 +403,16 @@ export const esDict: StaffFormDict = {
     privacy_notice: 'Tus datos se tratan según nuestra Política de Privacidad.',
     footer_contact: '¿Dudas? Ponte en contacto con el equipo responsable.',
   },
+
+  readmission: {
+    welcome_title: '¡Qué bueno tenerte de vuelta!',
+    welcome_body: 'Recuperamos los datos de tu último registro: datos personales, familia, iglesia y documentos. Revisa cada sección y actualiza lo que haya cambiado. La dirección y los documentos deben revisarse antes del envío. Después, el liderazgo valida tu regreso.',
+    address_title: 'Revisa tu dirección',
+    address_body: 'Esta dirección viene de tu último registro. Si te mudaste, actualízala arriba.',
+    address_confirm: 'Revisé mi dirección y está actualizada',
+    docs_title: 'Revisa tus documentos',
+    docs_body: 'Los documentos de abajo vienen de tu último registro. Cambia los que estén vencidos, ilegibles o desactualizados (por ejemplo, una foto antigua o un documento renovado).',
+    docs_confirm: 'Revisé los documentos y cambié lo que estaba desactualizado',
+    review_required_error: 'Antes de enviar, confirma que revisaste la dirección (sección 2) y los documentos (última sección).',
+  },
 }

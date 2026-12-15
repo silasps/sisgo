@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { isReadmission } from '@/lib/staff/obreiroPendencias'
 import { createClient } from '@/lib/supabase/server'
 import { Header } from '@/components/layout/Header'
 import { notFound, redirect } from 'next/navigation'
@@ -1444,8 +1445,10 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
         })
       } else if (!appJaEnviada) {
         const item: InscricaoItem = {
-          id: r.id, tipo: 'pre_inscricao_obreiro', tipoLabel: 'Pré-inscrição Obreiro',
-          tipoColor: 'bg-orange-50 text-orange-700',
+          id: r.id, tipo: 'pre_inscricao_obreiro',
+          ...(isReadmission(appRow?.form_data)
+            ? { tipoLabel: 'Readmissão de obreiro', tipoColor: 'bg-sky-50 text-sky-700' }
+            : { tipoLabel: 'Pré-inscrição Obreiro', tipoColor: 'bg-orange-50 text-orange-700' }),
           nome: r.full_name, email: r.email, phone: r.phone ?? null,
           escola: ministry?.name ?? school?.name ?? null, schoolId: r.school_id, turma: null, classId: null,
           mensagem: r.message, status: r.status, notes: null,
@@ -1465,14 +1468,14 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
     // Candidatos a Obreiro (staff_applications sem interest_form ou com formulário preenchido)
     type StaffRaw = {
       id: string; ministry_id: string | null; school_id: string | null; interest_form_id: string | null; status: string; applied_at: string; reviewed_at: string | null; reviewed_by: string | null; refusal_reason: string | null; notes: string | null; form_data: Record<string, unknown> | null
-      pastor_reference_skip_reason: string | null; hospedagem_skip_reason: string | null
+      pastor_reference_skip_reason: string | null; hospedagem_skip_reason: string | null; leader_accepted_at: string | null
       people: { id: string; full_name: string } | null
       ministries: { name: string } | null
       schools: { name: string } | null
     }
     const result = await sb
       .from('staff_applications')
-      .select('id, ministry_id, school_id, interest_form_id, status, applied_at, reviewed_at, reviewed_by, refusal_reason, notes, form_data, pastor_reference_skip_reason, hospedagem_skip_reason, people(id, full_name), ministries(name), schools(name)')
+      .select('id, ministry_id, school_id, interest_form_id, status, applied_at, reviewed_at, reviewed_by, refusal_reason, notes, form_data, pastor_reference_skip_reason, hospedagem_skip_reason, leader_accepted_at, people(id, full_name), ministries(name), schools(name)')
       .eq('organization_id', orgId)
       .order('applied_at', { ascending: false })
 
@@ -1543,8 +1546,11 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
         })
       } else {
         items.push({
-          id: r.id, tipo: 'obreiro', tipoLabel: 'Candidato a Obreiro',
-          tipoColor: 'bg-amber-50 text-amber-700',
+          id: r.id, tipo: 'obreiro',
+          // Readmissão: já foi obreiro aqui; o líder precisa validar o retorno.
+          ...(isReadmission(r.form_data)
+            ? { tipoLabel: r.leader_accepted_at ? 'Readmissão de obreiro' : 'Readmissão · falta validação da liderança', tipoColor: 'bg-sky-50 text-sky-700' }
+            : { tipoLabel: 'Candidato a Obreiro', tipoColor: 'bg-amber-50 text-amber-700' }),
           nome: pessoa?.full_name ?? '—', email: pessoa?.id ? staffEmailsByPerson.get(pessoa.id) ?? null : null, phone: null,
           escola: ministry?.name ?? school?.name ?? null, schoolId: r.school_id ?? null, turma: null, classId: null, mensagem: null,
           status: r.status, notes: r.notes ?? null,

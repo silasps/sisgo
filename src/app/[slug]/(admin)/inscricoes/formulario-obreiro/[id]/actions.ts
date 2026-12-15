@@ -389,3 +389,52 @@ export async function addBackgroundCheck(params: {
   })
   revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${params.staffApplicationId}`)
 }
+
+// Readmissão: a liderança valida o retorno de quem já foi obreiro (o envio
+// do formulário só conta como validação quando quem enviou já era líder do
+// destino, ver staffApplicationInvite). Pode validar o líder do
+// ministério/escola de destino ou a liderança da base.
+export async function validarReadmissaoLider(formData: FormData) {
+  const id = formData.get('id') as string
+  const organizationId = formData.get('organization_id') as string
+  const slug = formData.get('slug') as string
+  const leaderWord = ((formData.get('leader_word') as string | null) ?? '').trim() || null
+  const leaderWordShared = formData.get('leader_word_shared') === 'on'
+  if (!id || !organizationId || !slug) return
+
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw new Error('unauthorized')
+  const sb = createAdminClient()
+  const { data: app } = await sb.from('staff_applications')
+    .select('ministry_id, school_id, leader_accepted_at')
+    .eq('id', id).eq('organization_id', organizationId).maybeSingle()
+  if (!app || app.leader_accepted_at) return
+
+  const { data: orgUsers } = await supabase
+    .from('organization_users')
+    .select('organization_id, roles(name)')
+    .eq('user_id', user.id)
+    .eq('active', true)
+  const memberships = (orgUsers ?? []) as unknown as Array<{ organization_id: string | null; roles: { name: string } | null }>
+  const role = memberships.find(m => m.roles?.name === 'superadmin')?.roles?.name
+    ?? memberships.find(m => m.organization_id === organizationId)?.roles?.name
+    ?? ''
+  let allowed = ['superadmin', 'admin_base', 'lider_base'].includes(role)
+  if (!allowed && app.ministry_id) {
+    const { count } = await sb.from('ministry_leaders').select('id', { count: 'exact', head: true }).eq('ministry_id', app.ministry_id).eq('user_id', user.id)
+    allowed = (count ?? 0) > 0
+  }
+  if (!allowed && app.school_id) {
+    const { count } = await sb.from('school_leaders').select('id', { count: 'exact', head: true }).eq('school_id', app.school_id).eq('user_id', user.id)
+    allowed = (count ?? 0) > 0
+  }
+  if (!allowed) throw new Error('forbidden')
+
+  await sb.from('staff_applications').update({
+    leader_accepted_at: new Date().toISOString(),
+    leader_accepted_by: user.id,
+    ...(leaderWord ? { leader_word: leaderWord, leader_word_shared: leaderWordShared } : {}),
+  }).eq('id', id)
+  revalidatePath(`/${slug}/inscricoes/formulario-obreiro/${id}`)
+}

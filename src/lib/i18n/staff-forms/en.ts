@@ -403,4 +403,16 @@ export const enDict: StaffFormDict = {
     privacy_notice: 'Your data is handled according to our Privacy Policy.',
     footer_contact: 'Questions? Contact the responsible team.',
   },
+
+  readmission: {
+    welcome_title: 'Welcome back!',
+    welcome_body: "We recovered the information from your last registration: personal details, family, church and documents. Check each section and update anything that changed. Your address and documents must be reviewed before you submit. After that, the leadership will confirm your return.",
+    address_title: 'Review your address',
+    address_body: 'This address came from your last registration. If you moved, update it above.',
+    address_confirm: 'I checked my address and it is up to date',
+    docs_title: 'Review your documents',
+    docs_body: 'The documents below came from your last registration. Replace any that are expired, unreadable or out of date (for example, an old photo or a renewed ID).',
+    docs_confirm: 'I checked the documents and replaced what was out of date',
+    review_required_error: 'Before submitting, confirm that you reviewed your address (section 2) and your documents (last section).',
+  },
 }

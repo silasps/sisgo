@@ -22,6 +22,28 @@ import { orgShortName } from '@/lib/orgShortName'
 // ── Dictionary context — avoids prop drilling through all 10 sections ──────
 const DictCtx = createContext<StaffFormDict>(ptDict)
 
+// Readmissão (já foi obreiro, volta pela ligação de novo): os dados do
+// último cadastro vêm preenchidos e a pessoa confirma que revisou o
+// endereço (seção 2) e os documentos recuperados (seção 10).
+export type ReadmissionInfo = { documentos?: string[] }
+const ReadmCtx = createContext<ReadmissionInfo | null>(null)
+
+function ReviewConfirm({ name, title, body, label, checked }: {
+  name: string; title: string; body: string; label: string; checked: boolean
+}) {
+  return (
+    <div className="sm:col-span-2 rounded-xl border border-sky-200 bg-sky-50 p-4 space-y-2" data-field={name}>
+      <p className="text-sm font-bold text-sky-900">{title}</p>
+      <p className="text-xs text-sky-800 leading-relaxed">{body}</p>
+      <label className="flex items-start gap-2 text-sm font-semibold text-sky-900 cursor-pointer">
+        <input type="checkbox" name={name} value="sim" required defaultChecked={checked}
+          className="mt-0.5 accent-sky-600 flex-shrink-0" />
+        {label}
+      </label>
+    </div>
+  )
+}
+
 type Prefill = {
   nome?: string
   email?: string
@@ -55,6 +77,7 @@ type Props = {
    * (ex.: importado em massa), já mora na base. Muda perguntas que
    * pressupõem alguém ainda chegando (ex.: "os filhos virão junto?"). */
   isUpdatingExisting?: boolean
+  readmission?: ReadmissionInfo | null
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -406,6 +429,7 @@ function S2Dados({ prefill, data, onNationalityChange, orgName }: {
   orgName: string
 }) {
   const d = useContext(DictCtx)
+  const readm = useContext(ReadmCtx)
   const [estrangeiro, setEstrangeiro] = useState(data?.is_brasileiro === 'nao')
 
   function handleNationality(e: React.ChangeEvent<HTMLSelectElement>) {
@@ -506,6 +530,11 @@ function S2Dados({ prefill, data, onNationalityChange, orgName }: {
           : <ZipAddressFields data={data} />
         }
         <Field label={d.s2.pais} name="pais" defaultValue={data?.pais ?? (estrangeiro ? '' : 'Brasil')} required />
+        {readm && (
+          <ReviewConfirm name="readm_endereco_revisado" title={d.readmission.address_title}
+            body={d.readmission.address_body} label={d.readmission.address_confirm}
+            checked={data?.readm_endereco_revisado === 'sim'} />
+        )}
 
         <SubSection title={d.s2.redes_section} />
         <Field label={d.s2.instagram} name="instagram" defaultValue={data?.instagram} placeholder="@usuario" />
@@ -1167,6 +1196,7 @@ function S10DocumentosAceite({ data, isBrazilian, estadoCivil, temPassaporte, se
   isMinor: boolean; documentUrls?: DocumentUrls
 }) {
   const d = useContext(DictCtx)
+  const readm = useContext(ReadmCtx)
   // RG e CNH ficam os dois visíveis (não é mais uma escolha por botão) — o
   // que importa é ter pelo menos um completo. Assim que um dos dois estiver
   // anexado, o outro vira opcional (o badge e a validação do "Próximo"
@@ -1322,6 +1352,12 @@ function S10DocumentosAceite({ data, isBrazilian, estadoCivil, temPassaporte, se
 
         <p className="text-xs text-gray-400 -mt-1">{d.s10.doc_hint_generic}</p>
       </div>
+
+      {!!readm?.documentos?.length && (
+        <ReviewConfirm name="readm_documentos_revisados" title={d.readmission.docs_title}
+          body={d.readmission.docs_body} label={d.readmission.docs_confirm}
+          checked={data?.readm_documentos_revisados === 'sim'} />
+      )}
 
       <div className="mt-6 space-y-3">
         <div className="bg-gray-50 border border-gray-200 rounded-xl p-4">
@@ -1522,7 +1558,7 @@ type SectionDef = { id: number; component: React.ReactNode }
 export function FormularioObreiro({
   slug, token, applicationId, orgName, ministryId, ministries,
   prefill, initialSection = 1, initialData, initialLang, printMode, institutionRulesText, documentUrls,
-  canExit = true, isUpdatingExisting = false,
+  canExit = true, isUpdatingExisting = false, readmission = null,
 }: Props) {
   const router = useRouter()
   const pathname = usePathname()
@@ -1738,6 +1774,7 @@ export function FormularioObreiro({
 
   return (
     <DictCtx.Provider value={d}>
+    <ReadmCtx.Provider value={readmission}>
     <div>
       <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 md:-mx-8 -mt-4 sm:-mt-6 md:-mt-8 px-4 sm:px-6 md:px-8 pt-4 sm:pt-6 md:pt-8 pb-3 bg-white/95 backdrop-blur-sm rounded-t-2xl border-b border-gray-100 mb-6">
         <div className="flex items-center justify-between gap-2 mb-2.5">
@@ -1821,6 +1858,7 @@ export function FormularioObreiro({
         </div>
       </div>
     </div>
+    </ReadmCtx.Provider>
     </DictCtx.Provider>
   )
 }

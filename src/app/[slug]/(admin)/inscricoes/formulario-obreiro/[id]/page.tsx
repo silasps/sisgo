@@ -18,7 +18,7 @@ import { ResponsavelReferenceGate } from './ResponsavelReferenceGate'
 import { HospedagemHandoffCard } from './HospedagemHandoffCard'
 import { HospedagemSolicitacaoCard } from './HospedagemSolicitacaoCard'
 import { HospedagemGate } from './HospedagemGate'
-import { avancarEtapaObreiro, reenviarLinkFormularioObreiro, reenviarEmailFormularioObreiro, editarEmailInteresseObreiro } from './actions'
+import { avancarEtapaObreiro, reenviarLinkFormularioObreiro, reenviarEmailFormularioObreiro, editarEmailInteresseObreiro, validarReadmissaoLider } from './actions'
 import { RefreshOnFocus } from '@/components/ui/RefreshOnFocus'
 import { StickyPageHeader } from '@/components/inscricoes/StickyPageHeader'
 import { SectionCard } from '@/components/inscricoes/SectionCard'
@@ -28,9 +28,14 @@ import { SectionNav, type SectionNavItem } from '@/components/inscricoes/Section
 import { finalizarObreiroCore } from '@/lib/staff/finalizarObreiro'
 import { adicionarTelefonePessoa, marcarCredencialEnviada } from '../../../pessoas/[personId]/acesso/actions'
 import { AprovarObreiroButton } from './AprovarObreiroButton'
-import { computeObreiroPendencias } from '@/lib/staff/obreiroPendencias'
+import { computeObreiroPendencias, getReadmission } from '@/lib/staff/obreiroPendencias'
+import { SubmitButton } from '@/components/ui/SubmitButton'
 
 type Props = { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ aprovar?: string }> }
+
+function fmtDateBR(value: string) {
+  return new Date(value.length === 10 ? `${value}T12:00:00` : value).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+}
 
 type FormSection = { title: string; fields: { label: string; key: string; type?: 'textarea' | 'institution_schools' | 'languages' | 'warning' | 'date_anos' | 'children' }[] }
 
@@ -459,7 +464,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
       organization_id, school_id, ministry_id, person_id, interest_form_id,
       pastor_reference_skip_reason, pastor_reference_skipped_by, pastor_reference_skipped_at,
       hospedagem_skip_reason, hospedagem_skipped_by, hospedagem_skipped_at,
-      edited_by, edited_at,
+      edited_by, edited_at, leader_accepted_at, leader_accepted_by,
       people(full_name),
       ministries(name),
       staff_interest_forms(id, full_name, email, phone, language)
@@ -509,6 +514,36 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const preform = app.staff_interest_forms as unknown as { id?: string; full_name?: string; email?: string; phone?: string; language?: string | null } | null
   const pessoa = app.people as unknown as { full_name: string } | null
   const nomeCandidato = (formData.s2 as Record<string, string> | undefined)?.nome ?? preform?.full_name ?? pessoa?.full_name ?? '—'
+
+  // Readmissão: já foi obreiro aqui; dados recuperados do último cadastro e
+  // a liderança precisa validar o retorno de novo (ver staffApplicationInvite).
+  const readmissao = getReadmission(app.form_data)
+  type LastTermination = { created_at: string; last_unit_label: string | null }
+  let readmLastTermination = null as LastTermination | null
+  let readmLeaderName: string | null = null
+  let canValidateReadmission = false
+  if (readmissao) {
+    const [{ data: lastTerm }, leaderUser] = await Promise.all([
+      app.person_id
+        ? sb.from('staff_terminations').select('created_at, last_unit_label').eq('organization_id', app.organization_id)
+          .eq('person_id', app.person_id).order('created_at', { ascending: false }).limit(1).maybeSingle()
+        : Promise.resolve({ data: null }),
+      app.leader_accepted_by ? sb.auth.admin.getUserById(app.leader_accepted_by) : Promise.resolve(null),
+    ])
+    readmLastTermination = lastTerm as LastTermination | null
+    readmLeaderName = (leaderUser?.data.user?.user_metadata?.full_name as string | undefined) ?? leaderUser?.data.user?.email ?? null
+    if (!app.leader_accepted_at) {
+      canValidateReadmission = ['superadmin', 'admin_base', 'lider_base'].includes(userRole)
+      if (!canValidateReadmission && app.ministry_id) {
+        const { count } = await sb.from('ministry_leaders').select('id', { count: 'exact', head: true }).eq('ministry_id', app.ministry_id).eq('user_id', user.id)
+        canValidateReadmission = (count ?? 0) > 0
+      }
+      if (!canValidateReadmission && app.school_id) {
+        const { count } = await sb.from('school_leaders').select('id', { count: 'exact', head: true }).eq('school_id', app.school_id).eq('user_id', user.id)
+        canValidateReadmission = (count ?? 0) > 0
+      }
+    }
+  }
 
   const DOCUMENT_LABELS: Record<string, string> = {
     doc_foto: 'Foto pessoal',
@@ -672,9 +707,11 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
     checks: backgroundChecks ?? [],
     hospStatus: hospRequest?.status,
     hospSkipped: !!app.hospedagem_skip_reason,
+    leaderValidationMissing: !!readmissao && !app.leader_accepted_at,
   }).map(p => ({ ...p, prefill: stageAdvances.find(a => a.to_stage === p.stage)?.reason }))
   const alertSections = new Set(pendencias.map(p => p.sectionId))
   const sectionNavBase: SectionNavItem[] = [
+    ...(readmissao ? [{ id: 'readmissao', label: 'Readmissão' }] : []),
     ...(showExAlunoFinance ? [{ id: 'financeiro-ex-aluno', label: 'Financeiro (ex-aluno)' }] : []),
     ...visibleSections.map(({ section, sKey }) => ({ id: `sec-${sKey}`, label: section.title })),
     ...(documentEntries.length > 0 ? [{ id: 'documentos', label: 'Documentos' }] : []),
@@ -779,6 +816,60 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
       }>
 
       <main className="max-w-3xl mx-auto px-4 sm:px-6 py-6 space-y-4">
+        {readmissao && (
+          <SectionCard id="readmissao" title="Readmissão">
+            <div className="space-y-3 text-sm text-gray-700">
+              <p>
+                Esta pessoa já foi obreira aqui
+                {readmissao.approved_at ? <> (aprovada em {fmtDateBR(readmissao.approved_at)})</> : null}
+                {readmLastTermination ? <> e foi desligada em {fmtDateBR(readmLastTermination.created_at)}{readmLastTermination.last_unit_label ? <> ({readmLastTermination.last_unit_label})</> : null}</> : null}.
+                {' '}Os dados pessoais, família, igreja e documentos vieram do último cadastro
+                {readmissao.from_application_id && (
+                  <> (<Link href={`/${slug}/inscricoes/formulario-obreiro/${readmissao.from_application_id}`} className="font-medium text-indigo-600 hover:underline">ver cadastro anterior</Link>)</>
+                )}.
+              </p>
+              <ul className="space-y-1 text-xs">
+                <li className={(formData.s2 as Record<string, string> | undefined)?.readm_endereco_revisado === 'sim' ? 'text-emerald-700' : 'text-gray-500'}>
+                  {(formData.s2 as Record<string, string> | undefined)?.readm_endereco_revisado === 'sim' ? '✓ A pessoa revisou o endereço' : '○ Endereço ainda não revisado pela pessoa'}
+                </li>
+                {!!readmissao.documentos?.length && (
+                  <li className={(formData.s10 as Record<string, string> | undefined)?.readm_documentos_revisados === 'sim' ? 'text-emerald-700' : 'text-gray-500'}>
+                    {(formData.s10 as Record<string, string> | undefined)?.readm_documentos_revisados === 'sim'
+                      ? `✓ A pessoa revisou os documentos recuperados (${readmissao.documentos.length})`
+                      : `○ Documentos recuperados ainda não revisados pela pessoa (${readmissao.documentos.length})`}
+                  </li>
+                )}
+              </ul>
+              {app.leader_accepted_at ? (
+                <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                  Retorno validado pela liderança{readmLeaderName ? ` (${readmLeaderName})` : ''} em {fmtDateBR(app.leader_accepted_at)}.
+                </p>
+              ) : (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 space-y-2">
+                  <p className="text-xs text-amber-900">
+                    <strong>Falta a validação da liderança.</strong> O líder do {app.school_id ? 'escola' : 'ministério'} de destino (ou a liderança da base) precisa confirmar que recebe essa pessoa de volta.
+                  </p>
+                  {canValidateReadmission && (
+                    <form action={validarReadmissaoLider} className="space-y-2">
+                      <input type="hidden" name="id" value={id} />
+                      <input type="hidden" name="organization_id" value={app.organization_id} />
+                      <input type="hidden" name="slug" value={slug} />
+                      <textarea name="leader_word" rows={2} placeholder="Palavra sobre receber essa pessoa de volta (opcional)"
+                        className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-amber-300" />
+                      <label className="flex items-start gap-2 text-xs text-gray-600">
+                        <input type="checkbox" name="leader_word_shared" className="mt-0.5" />
+                        Enviar esta palavra ao obreiro, se for aceito
+                      </label>
+                      <SubmitButton pendingText="Validando…" className="rounded-lg bg-amber-600 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-700">
+                        Validar o retorno
+                      </SubmitButton>
+                    </form>
+                  )}
+                </div>
+              )}
+            </div>
+          </SectionCard>
+        )}
         {showExAlunoFinance && exAlunoFinanceSummary && (
           <SectionCard id="financeiro-ex-aluno" title="Situação financeira (ex-aluno)">
             <p className="text-xs text-gray-500 mb-2">

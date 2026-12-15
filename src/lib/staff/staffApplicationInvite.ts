@@ -93,6 +93,89 @@ export async function resendStaffApplicationEmail(params: SendFormLinkParams): P
   return sendFormLink(params)
 }
 
+const DOCS_BUCKET = 'staff-application-documents'
+// Seções copiadas do último cadastro aprovado numa readmissão: dados
+// pessoais (com endereço), família e igreja inteiras; da seção de
+// documentos só os arquivos (o aceite LGPD/declarações é refeito). Saúde,
+// declarações e "servir na base" ficam de fora: precisam ser respondidas de
+// novo para este retorno.
+const READMISSION_SECTIONS = ['s2', 's3', 's4'] as const
+
+type StoredDoc = { path: string; name?: string; type?: string; size?: number; uploaded_at?: string }
+function isStoredDoc(v: unknown): v is StoredDoc {
+  return !!v && typeof v === 'object' && typeof (v as { path?: unknown }).path === 'string'
+}
+
+// Já foi obreiro aprovado aqui e hoje não tem vínculo ativo (desligado,
+// inclusive pelo desligamento temporário que venceu): devolve o último
+// formulário aprovado para recuperar os dados.
+async function findReadmissionSource(db: ReturnType<typeof createAdminClient>, organizationId: string, personId: string) {
+  const { count: activeProfiles } = await db.from('staff_profiles').select('id', { count: 'exact', head: true })
+    .eq('organization_id', organizationId).eq('person_id', personId).eq('active', true)
+  if (activeProfiles) return null
+  const { data } = await db.from('staff_applications')
+    .select('id, form_data, dh_finalized_at, reviewed_at')
+    .eq('organization_id', organizationId).eq('person_id', personId).eq('status', 'aprovado')
+    .order('dh_finalized_at', { ascending: false, nullsFirst: false })
+    .order('applied_at', { ascending: false })
+    .limit(1).maybeSingle()
+  if (!data) return null
+  return {
+    id: data.id as string,
+    formData: (data.form_data as Record<string, unknown> | null) ?? {},
+    approvedAt: (data.dh_finalized_at ?? data.reviewed_at ?? null) as string | null,
+  }
+}
+
+// Copia os arquivos (o formulário apaga o arquivo antigo do storage quando
+// a pessoa troca um documento — se o novo formulário apontasse para o mesmo
+// arquivo, a troca apagaria o documento do cadastro anterior).
+async function copyDoc(db: ReturnType<typeof createAdminClient>, organizationId: string, applicationId: string, key: string, doc: StoredDoc): Promise<StoredDoc | null> {
+  const ext = doc.path.split('.').pop() || 'bin'
+  const path = `${organizationId}/${applicationId}/${key}-${Date.now()}.${ext}`
+  const { error } = await db.storage.from(DOCS_BUCKET).copy(doc.path, path)
+  if (error) return null
+  return { ...doc, path }
+}
+
+async function buildReadmissionData(
+  db: ReturnType<typeof createAdminClient>, organizationId: string, applicationId: string, previous: Record<string, unknown>,
+) {
+  const sections: Record<string, Record<string, unknown>> = {}
+  const documentos: string[] = []
+  const copySection = async (key: string, onlyDocs: boolean) => {
+    const src = previous[key]
+    if (!src || typeof src !== 'object') return
+    const out: Record<string, unknown> = {}
+    for (const [field, value] of Object.entries(src as Record<string, unknown>)) {
+      if (field.startsWith('readm_')) continue
+      if (isStoredDoc(value)) {
+        const copied = await copyDoc(db, organizationId, applicationId, field, value)
+        if (copied) { out[field] = copied; documentos.push(field) }
+      } else if (!onlyDocs) {
+        out[field] = value
+      }
+    }
+    if (Object.keys(out).length) sections[key] = out
+  }
+  for (const key of READMISSION_SECTIONS) await copySection(key, false)
+  await copySection('s10', true)
+  return { sections, documentos }
+}
+
+async function isUnitLeader(db: ReturnType<typeof createAdminClient>, userId: string | null, ministryId: string | null, schoolId: string | null) {
+  if (!userId) return false
+  if (ministryId) {
+    const { count } = await db.from('ministry_leaders').select('id', { count: 'exact', head: true }).eq('ministry_id', ministryId).eq('user_id', userId)
+    return (count ?? 0) > 0
+  }
+  if (schoolId) {
+    const { count } = await db.from('school_leaders').select('id', { count: 'exact', head: true }).eq('school_id', schoolId).eq('user_id', userId)
+    return (count ?? 0) > 0
+  }
+  return false
+}
+
 type CreateAndSendParams = {
   slug: string
   organizationId: string
@@ -152,6 +235,18 @@ export async function createAndSendStaffApplication(params: CreateAndSendParams)
   // vez de pedir pra ela redigitar o que o sistema já sabe.
   const escolasInstituicao = await getCompletedInstitutionSchools(personId, organizationId)
 
+  // Readmissão: quem já foi obreiro aqui volta pela ligação de novo, mas
+  // com os dados do último cadastro aprovado já preenchidos — revisa o
+  // endereço e os documentos em vez de redigitar tudo. A liderança precisa
+  // validar o retorno de novo: o aceite só é registrado agora se quem enviou
+  // é líder do ministério/escola de destino (senão fica pendente até o líder
+  // validar na candidatura).
+  const readmissionSource = await findReadmissionSource(db, organizationId, personId)
+  const leaderAccepted = readmissionSource
+    ? await isUnitLeader(db, leaderAcceptedBy, ministryId, schoolId)
+    : true
+  const now = new Date().toISOString()
+
   const { data: newApp } = await db
     .from('staff_applications')
     .insert({
@@ -167,12 +262,35 @@ export async function createAndSendStaffApplication(params: CreateAndSendParams)
           ? { s2: { ...s2Prefill, ...(escolasInstituicao.length ? { escolas_instituicao: JSON.stringify(escolasInstituicao) } : {}) } }
           : {}),
       },
-      leader_accepted_by: leaderAcceptedBy,
-      leader_accepted_at: new Date().toISOString(),
+      leader_accepted_by: leaderAccepted ? leaderAcceptedBy : null,
+      leader_accepted_at: leaderAccepted ? now : null,
     })
-    .select('token, token_expires_at')
+    .select('id, token, token_expires_at, form_data')
     .single()
   if (!newApp) return { error: 'Não foi possível criar o formulário.' }
+
+  if (readmissionSource) {
+    const { sections, documentos } = await buildReadmissionData(db, organizationId, newApp.id, readmissionSource.formData)
+    const base = (newApp.form_data as Record<string, Record<string, unknown>>) ?? {}
+    const s2 = { ...(base.s2 ?? {}), ...(sections.s2 ?? {}) }
+    if (escolasInstituicao.length) s2.escolas_instituicao = JSON.stringify(escolasInstituicao)
+    await db.from('staff_applications').update({
+      form_data: {
+        ...base,
+        ...sections,
+        s2,
+        prefill: {
+          ...(base.prefill ?? {}),
+          readmissao: {
+            from_application_id: readmissionSource.id,
+            approved_at: readmissionSource.approvedAt,
+            documentos,
+            revisar: ['endereco', ...(documentos.length ? ['documentos'] : [])],
+          },
+        },
+      },
+    }).eq('id', newApp.id)
+  }
 
   return sendFormLink({
     slug: params.slug,

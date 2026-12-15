@@ -231,6 +231,17 @@ export async function enviarFormularioObreiro(slug: string, token: string): Prom
     return { success: true }
   }
 
+  // Readmissão: endereço e documentos recuperados do último cadastro
+  // precisam ter sido revisados (confirmação nas seções 2 e 10).
+  const submitted = (appFull?.form_data as Record<string, Record<string, unknown>> | null) ?? {}
+  const readm = submitted.prefill?.readmissao as { documentos?: string[] } | undefined
+  if (readm && (submitted.s2?.readm_endereco_revisado !== 'sim'
+    || (readm.documentos?.length && submitted.s10?.readm_documentos_revisados !== 'sim'))) {
+    const { getStaffFormDict, normalizeStaffLang } = await import('@/lib/i18n/staff-forms')
+    const lang = normalizeStaffLang((submitted.prefill?.idioma as string | undefined) ?? 'pt')
+    return { error: getStaffFormDict(lang).readmission.review_required_error }
+  }
+
   // Vai direto para 'em_analise' — a partir do envio do formulário definitivo,
   // o acompanhamento é do DH (o líder passa a só visualizar), conforme
   // FLUXO_INSCRICAO_OBREIROS.md fase 3. Não precisa de um "enviar ao DH" manual.

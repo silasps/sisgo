@@ -12,7 +12,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 // manual vem pré-preenchida no modal.
 
 export type ObreiroPendencia = {
-  key: 'pastor' | 'responsavel' | 'antecedentes' | 'hospedagem'
+  key: 'lideranca' | 'pastor' | 'responsavel' | 'antecedentes' | 'hospedagem'
   /** Rótulo da etapa — vai como to_stage no registro. */
   stage: string
   /** id da seção na tela da candidatura (menu de seções / rolagem). */
@@ -41,8 +41,16 @@ export function computeObreiroPendencias(input: {
   checks: { status: string; flagged_concern: boolean | null }[]
   hospStatus: string | null | undefined
   hospSkipped: boolean
+  /** Readmissão sem a validação do líder do ministério/escola de destino. */
+  leaderValidationMissing?: boolean
 }): ObreiroPendencia[] {
   const out: ObreiroPendencia[] = []
+  if (input.leaderValidationMissing) {
+    out.push({
+      key: 'lideranca', stage: 'Validação da liderança', sectionId: 'readmissao',
+      title: 'Validação da liderança', detail: 'readmissão ainda não validada pela liderança',
+    })
+  }
   if (input.pastorStatus !== 'enviado' && !input.pastorSkipped) {
     out.push({
       key: 'pastor', stage: 'Recomendação do pastor', sectionId: 'referencias',
@@ -80,7 +88,7 @@ export function computeObreiroPendencias(input: {
 /** Versão que busca tudo no banco — usada pelo servidor na aprovação. */
 export async function loadObreiroPendencias(db: SupabaseClient, applicationId: string): Promise<ObreiroPendencia[]> {
   const [{ data: app }, { data: refs }, { data: checks }, { data: hosp }] = await Promise.all([
-    db.from('staff_applications').select('pastor_reference_skip_reason, hospedagem_skip_reason, form_data').eq('id', applicationId).maybeSingle(),
+    db.from('staff_applications').select('pastor_reference_skip_reason, hospedagem_skip_reason, form_data, leader_accepted_at').eq('id', applicationId).maybeSingle(),
     db.from('reference_forms').select('type, status').eq('staff_application_id', applicationId).in('type', ['pastor', 'responsavel']),
     db.from('background_checks').select('status, flagged_concern').eq('staff_application_id', applicationId),
     db.from('service_requests').select('status').eq('staff_application_id', applicationId).eq('request_type', 'hospedagem_obreiro')
@@ -96,5 +104,17 @@ export async function loadObreiroPendencias(db: SupabaseClient, applicationId: s
     checks: (checks ?? []) as { status: string; flagged_concern: boolean | null }[],
     hospStatus: hosp?.status,
     hospSkipped: !!app?.hospedagem_skip_reason,
+    leaderValidationMissing: isReadmission(app?.form_data) && !app?.leader_accepted_at,
   })
+}
+
+export type ReadmissionPrefill = { from_application_id?: string; approved_at?: string | null; documentos?: string[] }
+
+/** Formulário de readmissão (dados recuperados do último cadastro, ver staffApplicationInvite). */
+export function getReadmission(formData: unknown): ReadmissionPrefill | null {
+  const prefill = (formData as { prefill?: { readmissao?: ReadmissionPrefill } } | null)?.prefill
+  return prefill?.readmissao ?? null
+}
+export function isReadmission(formData: unknown) {
+  return !!getReadmission(formData)
 }

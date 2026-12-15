@@ -47,7 +47,8 @@ export async function finalizarObreiroCore(slug: string, formData: FormData): Pr
   }
 
   const { data: skipRow } = await db.from('staff_applications')
-    .select('pastor_reference_skip_reason, hospedagem_skip_reason, leader_word, leader_word_shared, interest_form_id, form_data').eq('id', id).maybeSingle()
+    .select('pastor_reference_skip_reason, hospedagem_skip_reason, leader_word, leader_word_shared, interest_form_id, form_data, school_id').eq('id', id).maybeSingle()
+  const schoolId = ministryId ? null : ((skipRow as { school_id?: string | null } | null)?.school_id ?? null)
 
   const { data: { users } } = await db.auth.admin.listUsers({ perPage: 1000 })
   const existingAuthUser = users.find(authUser => authUser.email?.toLowerCase() === email)
@@ -107,8 +108,11 @@ export async function finalizarObreiroCore(slug: string, formData: FormData): Pr
     organization_id: orgIdForm,
     person_id: personId,
     role_title: 'Obreiro',
-    area: ministryId ? null : 'Base',
+    area: ministryId || schoolId ? null : 'Base',
     active: true,
+    // Readmissão: o perfil antigo volta a valer; a data de saída do período
+    // anterior fica registrada em staff_terminations/person_status_history.
+    left_at: null,
     user_id: userId,
     accepted_by: actingUser?.id ?? null,
     accepted_at: now,
@@ -130,6 +134,16 @@ export async function finalizarObreiroCore(slug: string, formData: FormData): Pr
       started_at: now,
       created_by: actingUser?.id ?? null,
     })
+  }
+
+  if (schoolId) {
+    await db.from('school_staff').upsert({
+      school_id: schoolId,
+      person_id: personId,
+      role: 'Obreiro',
+      active: true,
+      joined_at: now,
+    }, { onConflict: 'school_id,person_id' })
   }
 
   if (ministryId) {
@@ -162,13 +176,6 @@ export async function finalizarObreiroCore(slug: string, formData: FormData): Pr
       userId: actingUser?.id ?? null,
     })
   }
-
-  await db.from('person_status_history').insert({
-    person_id: personId,
-    status: 'obreiro',
-    started_at: now,
-    created_by: actingUser?.id ?? null,
-  })
 
   const notifyCandidate = formData.get('notify_candidate') === 'on'
   const notifyLeader = formData.get('notify_leader') === 'on'

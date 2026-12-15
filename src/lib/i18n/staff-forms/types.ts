@@ -419,4 +419,17 @@ export interface StaffFormDict {
     privacy_notice: string
     footer_contact: string
   }
+
+  // ── Readmissão: já foi obreiro aqui e volta pela ligação de novo ───────
+  readmission: {
+    welcome_title: string
+    welcome_body: string
+    address_title: string
+    address_body: string
+    address_confirm: string
+    docs_title: string
+    docs_body: string
+    docs_confirm: string
+    review_required_error: string
+  }
 }

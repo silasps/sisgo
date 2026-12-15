@@ -110,7 +110,10 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
   }
 
   const pageLang = normalizeStaffLang(lang ?? prefill.idioma ?? orgDefaultLang)
-  const d = getStaffFormDict(pageLang).bigFormChrome
+  const dict = getStaffFormDict(pageLang)
+  const d = dict.bigFormChrome
+  // Readmissão: dados do último cadastro recuperados (ver staffApplicationInvite).
+  const readmission = (formData.prefill as { readmissao?: { documentos?: string[] } } | undefined)?.readmissao ?? null
 
   if (new Date(app.token_expires_at!) < new Date()) {
     return (
@@ -165,10 +168,10 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
       <div className="print:hidden max-w-2xl mx-auto px-4 sm:px-6 pt-5 sm:pt-6">
         <div className="bg-amber-600 text-white rounded-2xl p-5 mb-6">
           <h2 className="font-bold text-base mb-1">
-            {isUpdatingExisting ? d.welcome_title_update : d.welcome_title}
+            {isUpdatingExisting ? d.welcome_title_update : readmission ? dict.readmission.welcome_title : d.welcome_title}
           </h2>
           <p className="text-sm text-amber-100 leading-relaxed">
-            {printMode ? d.welcome_body_print : isUpdatingExisting ? d.welcome_body_update : d.welcome_body_online}
+            {printMode ? d.welcome_body_print : isUpdatingExisting ? d.welcome_body_update : readmission ? dict.readmission.welcome_body : d.welcome_body_online}
           </p>
         </div>
       </div>
@@ -192,6 +195,7 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
             documentUrls={documentUrls}
             canExit={(app.reminder_skips ?? 0) < PROFILE_COMPLETION_BLOCK_AFTER}
             isUpdatingExisting={isUpdatingExisting}
+            readmission={readmission}
           />
         </div>
 
