@@ -2,23 +2,24 @@ import { Fragment } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { Header } from '@/components/layout/Header'
-import { AnimatedDonutChart } from '@/components/ui/AnimatedDonutChart'
 import { FinancialMiniChart } from '@/components/ui/FinancialMiniChart'
 import Link from 'next/link'
 import { getRolePreview } from '@/lib/role-preview'
 import { isManagementRole } from '@/lib/auth/permissions'
 import { getStudentSchoolIds } from '@/lib/school-scope'
 import { getVerseOfDay } from '@/lib/votd'
-import { StatCard, SectionCard, EmptyState } from './ui'
+import { StatCard, StatSummary, SectionCard, EmptyState } from './ui'
 import { AreaTabs } from './AreaTabs'
 import { getMyAreas, buildAreaTabs } from './areas'
 import { PersonalAccountCard } from './PersonalAccountCard'
+import { HomeTopRow } from './HomeTopRow'
 import { VerseOfDayCard } from './VerseOfDayCard'
+import { AnnouncementCarousel } from '@/components/ui/AnnouncementCarousel'
+import { CalloutDonutChart } from '@/components/ui/CalloutDonutChart'
 import { StudentStaffRequestSlot } from '@/components/students/StudentStaffRequestSlot'
 import { getOpenProcesses } from '@/lib/processes'
 import { ProcessosCard } from '@/components/processos/ProcessosCard'
 import type { AnnouncementListItem } from '@/components/ui/AnnouncementList'
-import { AnnouncementCarousel } from '@/components/ui/AnnouncementCarousel'
 import { matchesAudience } from '@/lib/audience-roles'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -155,9 +156,32 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
       <>
         <Header title="Início" />
         <main className="p-4 md:p-6 space-y-5 overflow-y-auto flex-1">
-          {announcements.length > 0 && (
-            <AnnouncementCarousel announcements={announcements} />
-          )}
+          <HomeTopRow
+            carousel={announcements.length > 0 ? <AnnouncementCarousel announcements={announcements} fillHeight /> : null}
+            summary={(
+              <SectionCard title="Próximos eventos" href={`/${slug}/calendario`} linkLabel="Ver calendário">
+                {upcomingEvents.length === 0 ? (
+                  <EmptyState icon={CalendarDays} label="Nenhum evento agendado" />
+                ) : (
+                  <div className="space-y-3">
+                    {upcomingEvents.map(e => (
+                      <div key={e.id} className="flex items-center gap-3">
+                        <div className="shrink-0 w-11 text-center bg-brand-50 rounded-lg py-1">
+                          <p className="text-[10px] uppercase text-brand-500 font-semibold leading-none">
+                            {e.date.toLocaleDateString('pt-BR', { month: 'short', timeZone: 'America/Sao_Paulo' }).replace('.', '')}
+                          </p>
+                          <p className="text-base font-bold text-brand-700 leading-tight">
+                            {e.date.toLocaleDateString('pt-BR', { day: '2-digit', timeZone: 'America/Sao_Paulo' })}
+                          </p>
+                        </div>
+                        <p className="text-sm text-gray-700">{e.title}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </SectionCard>
+            )}
+          />
 
           <VerseOfDayCard verse={verse} />
 
@@ -166,28 +190,6 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
           )}
 
           <PersonalAccountCard slug={slug} orgId={orgId} userId={user?.id ?? ''} laundryEnabled={laundryEnabled} />
-
-          <SectionCard title="Próximos eventos" href={`/${slug}/calendario`} linkLabel="Ver calendário">
-            {upcomingEvents.length === 0 ? (
-              <EmptyState icon={CalendarDays} label="Nenhum evento agendado" />
-            ) : (
-              <div className="space-y-3">
-                {upcomingEvents.map(e => (
-                  <div key={e.id} className="flex items-center gap-3">
-                    <div className="shrink-0 w-11 text-center bg-brand-50 rounded-lg py-1">
-                      <p className="text-[10px] uppercase text-brand-500 font-semibold leading-none">
-                        {e.date.toLocaleDateString('pt-BR', { month: 'short', timeZone: 'America/Sao_Paulo' }).replace('.', '')}
-                      </p>
-                      <p className="text-base font-bold text-brand-700 leading-tight">
-                        {e.date.toLocaleDateString('pt-BR', { day: '2-digit', timeZone: 'America/Sao_Paulo' })}
-                      </p>
-                    </div>
-                    <p className="text-sm text-gray-700">{e.title}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </SectionCard>
         </main>
       </>
     )
@@ -220,15 +222,16 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
       <>
         <Header title="Início" />
         <main className="p-4 md:p-6 space-y-5 overflow-y-auto flex-1">
-          {announcements.length > 0 && (
-            <AnnouncementCarousel announcements={announcements} />
-          )}
+          <HomeTopRow
+            carousel={announcements.length > 0 ? <AnnouncementCarousel announcements={announcements} fillHeight /> : null}
+            summary={(
+              <StatSummary>
+                <StatCard label="Reservas" value={myReservations ?? 0} icon={Home} href={`/${slug}/reservas`} color="orange" />
+              </StatSummary>
+            )}
+          />
 
           <VerseOfDayCard verse={verse} />
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 animate-stagger">
-            <StatCard label="Reservas" value={myReservations ?? 0} icon={Home} href={`/${slug}/reservas`} color="orange" />
-          </div>
 
           <PersonalAccountCard slug={slug} orgId={orgId} userId={user?.id ?? ''} laundryEnabled={laundryEnabled} />
         </main>
@@ -280,9 +283,14 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
       && isHomeAnnouncementPublished(a.publish_at))
     .slice(0, 3)
 
-  const renderHome = (principal: { label: string; content: React.ReactNode } | null) => {
+  const renderHome = (principal: { label: string; summary?: React.ReactNode; content: React.ReactNode } | null) => {
     const items = [
-      ...(principal ? [{ tab: { key: 'geral', label: principal.label, kind: 'principal' as const }, hero: null as React.ReactNode, panel: <Fragment key="geral">{principal.content}</Fragment> }] : []),
+      ...(principal ? [{
+        tab: { key: 'geral', label: principal.label, kind: 'principal' as const },
+        hero: null as React.ReactNode,
+        summary: principal.summary ?? null,
+        panel: <Fragment key="geral">{principal.content}</Fragment>,
+      }] : []),
       ...areaItems,
     ]
     return (
@@ -295,12 +303,15 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
           <AreaTabs
             tabs={items.map(i => i.tab)}
             heroes={items.map(i => i.hero)}
+            // Sem aba nenhuma (papel sem painel próprio e sem área): o resumo
+            // vira o "Minha conta", senão a pessoa não teria nada ao lado do banner.
+            summaries={items.length > 0
+              ? items.map(i => (i.summary ? <Fragment key={i.tab.key}>{i.summary}</Fragment> : null))
+              : [<PersonalAccountCard key="conta" slug={slug} orgId={orgId} userId={user?.id ?? ''} laundryEnabled={laundryEnabled} />]}
             panels={items.map(i => i.panel)}
             initialKey={initialArea}
+            announcements={homeAnnouncements.length > 0 ? <AnnouncementCarousel announcements={homeAnnouncements} fillHeight /> : null}
           >
-            {homeAnnouncements.length > 0 && (
-              <AnnouncementCarousel announcements={homeAnnouncements} />
-            )}
             <VerseOfDayCard verse={verse} />
           </AreaTabs>
           {/* Sem "principal" é só área (ministério/escola) — cada painel já
@@ -354,14 +365,15 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
 
     return renderHome({
       label: 'Hospitalidade',
+      summary: (
+        <StatSummary subtitle="Hospitalidade">
+          <StatCard label="Reservas pendentes" value={pendingReservations ?? 0} icon={Home} href={`/${slug}/reservas`} color="orange" />
+          <StatCard label="Hospedagens do mês" value={approvedRooms ?? 0} icon={CalendarDays} href={`/${slug}/reservas?tab=quartos`} color="green" />
+          <StatCard label="Solicitações" value={serviceRequests ?? 0} icon={AlertTriangle} href={`/${slug}/pendentes`} color="pink" />
+        </StatSummary>
+      ),
       content: (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 animate-stagger">
-            <StatCard label="Reservas pendentes" value={pendingReservations ?? 0} icon={Home} href={`/${slug}/reservas`} color="orange" />
-            <StatCard label="Hospedagens do mês" value={approvedRooms ?? 0} icon={CalendarDays} href={`/${slug}/reservas?tab=quartos`} color="green" />
-            <StatCard label="Solicitações" value={serviceRequests ?? 0} icon={AlertTriangle} href={`/${slug}/pendentes`} color="pink" />
-          </div>
-
           <SectionCard title="Hospedados agora" badge={activeAllocs.length} href={`/${slug}/hospedagem`} linkLabel="Ver hospedagem">
             {activeAllocs.length === 0 ? (
               <EmptyState icon={Home} label="Ninguém hospedado no momento" />
@@ -399,16 +411,16 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
 
     return renderHome({
       label: 'Ministério',
+      summary: (
+        <StatSummary>
+          <StatCard label="Solicitações" value={myRequests ?? 0} icon={AlertTriangle} href={`/${slug}/pendentes`} color="pink" />
+          <StatCard label="Reservas" value={myReservations ?? 0} icon={Home} href={`/${slug}/reservas`} color="orange" />
+        </StatSummary>
+      ),
       content: (
-        <>
-          <div className="grid grid-cols-2 gap-3 animate-stagger">
-            <StatCard label="Solicitações" value={myRequests ?? 0} icon={AlertTriangle} href={`/${slug}/pendentes`} color="pink" />
-            <StatCard label="Reservas" value={myReservations ?? 0} icon={Home} href={`/${slug}/reservas`} color="orange" />
-          </div>
-          <SectionCard title="Ministério" href={`/${slug}/ministerios`} linkLabel="Ver ministérios">
-            <EmptyState icon={Music} label="Você ainda não está vinculado a nenhum ministério" />
-          </SectionCard>
-        </>
+        <SectionCard title="Ministério" href={`/${slug}/ministerios`} linkLabel="Ver ministérios">
+          <EmptyState icon={Music} label="Você ainda não está vinculado a nenhum ministério" />
+        </SectionCard>
       ),
     })
   }
@@ -428,12 +440,13 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
 
     return renderHome({
       label: isSecretaria ? 'Secretaria' : 'Cozinha',
+      summary: (
+        <StatSummary subtitle={isSecretaria ? 'Secretaria' : 'Cozinha'}>
+          <StatCard label="Solicitações da área" value={serviceRequests ?? 0} icon={AlertTriangle} href={`/${slug}/pendentes`} color="pink" />
+        </StatSummary>
+      ),
       content: (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 animate-stagger">
-            <StatCard label="Solicitações da área" value={serviceRequests ?? 0} icon={AlertTriangle} href={`/${slug}/pendentes`} color="pink" />
-          </div>
-
           <SectionCard
             title={isSecretaria ? 'Secretaria' : 'Cozinha'}
             href={isCozinha ? `/${slug}/cozinha` : undefined}
@@ -508,17 +521,16 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
 
     return renderHome({
       label: 'Gestão de Pessoas',
+      summary: (
+        <StatSummary subtitle="Departamento Humano — Gestão de Pessoas">
+          <StatCard label="Inscrições ativas" value={totalPipeline} icon={Users} href={`/${slug}/inscricoes`} color="blue" />
+          <StatCard label="Aguardando formulário" value={totalForms} icon={ClipboardList} href={`/${slug}/inscricoes`} color="orange" />
+          <StatCard label="Obreiros p/ finalizar" value={staffToFinalize ?? 0} icon={Briefcase} href={`/${slug}/inscricoes?tab=obreiro`} color="purple" />
+          <StatCard label="Referências pendentes" value={refsAwaiting ?? 0} icon={MessageSquare} href={`/${slug}/inscricoes`} color="pink" />
+        </StatSummary>
+      ),
       content: (
         <>
-          <p className="text-sm text-gray-500">Departamento Humano — <span className="font-semibold text-gray-900">Gestão de Pessoas</span></p>
-
-          {/* Pipeline principal */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 animate-stagger">
-            <StatCard label="Inscrições ativas" value={totalPipeline} icon={Users} href={`/${slug}/inscricoes`} color="blue" />
-            <StatCard label="Aguardando formulário" value={totalForms} icon={ClipboardList} href={`/${slug}/inscricoes`} color="orange" />
-            <StatCard label="Obreiros p/ finalizar" value={staffToFinalize ?? 0} icon={Briefcase} href={`/${slug}/inscricoes?tab=obreiro`} color="purple" />
-            <StatCard label="Referências pendentes" value={refsAwaiting ?? 0} icon={MessageSquare} href={`/${slug}/inscricoes`} color="pink" />
-          </div>
 
           {/* Processos em andamento (pedidos/transferências de obreiro) — sempre visível pro DH */}
           <ProcessosCard slug={slug} items={openProcesses} />
@@ -678,9 +690,11 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
   ] as const
 
   const interestSegments = PRE_REGISTRATION_STATUSES.map(s => ({
+    key: `pre_${s.key}`,
     label: s.label,
     value: interestCounts[s.key] ?? 0,
     color: s.color,
+    group: 'Pré-inscrições',
   }))
 
   // ── Donut chart: person statuses (role-scoped) ──────────────
@@ -781,13 +795,24 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
   }
 
   const personSegments = PERSON_STATUSES.map(s => ({
+    key: s.key as string,
     label: s.label,
     value: personStatusCounts[s.key] ?? 0,
     color: s.color,
+    group: 'Cadastrados',
   }))
 
-  // Combined: pré-inscrição (not yet converted) + registered people
-  const combinedSegments = [...interestSegments, ...personSegments]
+  // Pré-inscrição (ainda não convertida) + pessoas cadastradas, na ordem de
+  // importância pra liderança: quem está na base (obreiro, aluno…) primeiro,
+  // depois o funil de inscrição, e "sem status"/"inativo" por último. O
+  // gráfico começa às 12h nessa ordem, então obreiros abrem a rosca.
+  const PEOPLE_CHART_ORDER = [
+    'obreiro', 'aluno', 'voluntario', 'associado', 'candidato', 'visitante',
+    'pre_formulario_enviado', 'pre_em_contato', 'pre_pendente',
+    'sem_status', 'inativo',
+  ]
+  const combinedSegments = [...personSegments, ...interestSegments]
+    .sort((a, b) => PEOPLE_CHART_ORDER.indexOf(a.key) - PEOPLE_CHART_ORDER.indexOf(b.key))
 
   // ── Financial summary ───────────────────────────────────────
   type Lancamento = { amount: number; type: string; date: string }
@@ -825,16 +850,19 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
 
   return renderHome({
     label: 'Visão geral',
+    // Obreiros primeiro: é o número que a liderança mais acompanha (e o 1º
+    // quadrado ganha destaque — ocupa 2 colunas quando a contagem é ímpar).
+    summary: (
+      <StatSummary subtitle={org?.name ?? undefined}>
+        <StatCard label="Obreiros" value={staffCount ?? 0} icon={Briefcase} href={`/${slug}/pessoas?tab=obreiros`} color="green" />
+        <StatCard label="Alunos" value={studentCount ?? 0} icon={GraduationCap} href={`/${slug}/pessoas`} color="purple" />
+        <StatCard label="Pessoas" value={peopleCount ?? 0} icon={Users} href={`/${slug}/pessoas`} color="blue" />
+        <StatCard label="Escolas" value={schoolCount ?? 0} icon={BookOpen} href={`/${slug}/escolas`} color="orange" />
+        <StatCard label="Ministérios" value={ministryCount ?? 0} icon={Music} href={`/${slug}/ministerios`} color="pink" />
+      </StatSummary>
+    ),
     content: (
       <>
-        {/* ── Stat Cards ─────────────────────────────── */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 animate-stagger">
-          <StatCard label="Pessoas" value={peopleCount ?? 0} icon={Users} href={`/${slug}/pessoas`} color="blue" />
-          <StatCard label="Obreiros" value={staffCount ?? 0} icon={Briefcase} href={`/${slug}/pessoas?tab=obreiros`} color="green" />
-          <StatCard label="Alunos" value={studentCount ?? 0} icon={GraduationCap} href={`/${slug}/pessoas`} color="purple" />
-          <StatCard label="Escolas" value={schoolCount ?? 0} icon={BookOpen} href={`/${slug}/escolas`} color="orange" />
-          <StatCard label="Ministérios" value={ministryCount ?? 0} icon={Music} href={`/${slug}/ministerios`} color="pink" />
-        </div>
 
         {/* ── Alerta de pendências ────────────────────── */}
         {totalPending > 0 && (
@@ -1007,7 +1035,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
             {combinedSegments.every(s => s.value === 0) ? (
               <EmptyState icon={Users} label="Nenhuma pessoa registrada" />
             ) : (
-              <AnimatedDonutChart segments={combinedSegments} title="pessoas" />
+              <CalloutDonutChart segments={combinedSegments} />
             )}
           </SectionCard>
 

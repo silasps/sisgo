@@ -9,7 +9,7 @@ import {
 import {
   Users, AlertTriangle, Home, BookOpen, ClipboardList, GraduationCap,
 } from 'lucide-react'
-import { StatCard, SectionCard, EmptyState } from './ui'
+import { StatCard, StatSummary, SectionCard, EmptyState } from './ui'
 import type { AreaTab } from './AreaTabs'
 import { MiniCalendar } from './MiniCalendar'
 import { PersonalAccountCard } from './PersonalAccountCard'
@@ -39,7 +39,7 @@ export async function getMyAreas(ctx: UnitAccessContext): Promise<MyAreas> {
 export async function buildAreaTabs({ supabase, sbAdmin, slug, orgId, userId, areas, laundryEnabled }: {
   supabase: ServerClient; sbAdmin: AdminClient; slug: string; orgId: string; userId: string; areas: MyAreas
   laundryEnabled: boolean
-}): Promise<Array<{ tab: AreaTab; hero: ReactNode; panel: ReactNode }>> {
+}): Promise<Array<{ tab: AreaTab; hero: ReactNode; summary: ReactNode; panel: ReactNode }>> {
   if (areas.ministries.length === 0 && areas.schools.length === 0) return []
 
   const now = new Date().toISOString()
@@ -163,6 +163,15 @@ export async function buildAreaTabs({ supabase, sbAdmin, slug, orgId, userId, ar
             heroImageUrl={heroByMinistry.get(m.id) ?? null}
           />
         ),
+        summary: (
+          <MinistrySummary
+            slug={slug}
+            ministry={m}
+            pending={d.pending}
+            members={d.members}
+            reservations={myReservations ?? 0}
+          />
+        ),
         panel: (
           <MinistryPanel
             key={`ministerio-${m.id}`}
@@ -171,10 +180,7 @@ export async function buildAreaTabs({ supabase, sbAdmin, slug, orgId, userId, ar
             userId={userId}
             laundryEnabled={laundryEnabled}
             ministry={m}
-            pending={d.pending}
-            members={d.members}
             events={d.events}
-            reservations={myReservations ?? 0}
             linkedSchool={linkedSchool}
             linkedSchoolData={linkedSchoolData}
           />
@@ -196,6 +202,7 @@ export async function buildAreaTabs({ supabase, sbAdmin, slug, orgId, userId, ar
               heroImageUrl={heroBySchool.get(s.id) ?? null}
             />
           ),
+          summary: <SchoolSummary slug={slug} school={s} {...d} />,
           panel: <SchoolPanel key={`escola-${s.id}`} slug={slug} orgId={orgId} userId={userId} laundryEnabled={laundryEnabled} school={s} {...d} />,
         }
       }),
@@ -241,10 +248,23 @@ function QuickLink({ href, title, description }: { href: string; title: string; 
 type ClassRow = { id: string; name: string; starts_at: string | null; ends_at: string | null }
 type SchoolStatsData = { classes: number; interests: number; applications: number; activeClasses: ClassRow[] }
 
-function MinistryPanel({ slug, orgId, userId, laundryEnabled, ministry, pending, members, events, reservations, linkedSchool, linkedSchoolData }: {
+function MinistrySummary({ slug, ministry, pending, members, reservations }: {
+  slug: string; ministry: LinkedMinistry; pending: number; members: number; reservations: number
+}) {
+  const base = `/${slug}/ministerios/${ministry.id}`
+  return (
+    <StatSummary subtitle={ministry.name}>
+      <StatCard label="Membros" value={members} icon={Users} href={`${base}/equipe`} color="teal" />
+      {ministry.link === 'lider' && <StatCard label="Pendências" value={pending} icon={AlertTriangle} href={`${base}/equipe`} color="pink" />}
+      <StatCard label="Reservas" value={reservations} icon={Home} href={`/${slug}/reservas`} color="orange" />
+    </StatSummary>
+  )
+}
+
+function MinistryPanel({ slug, orgId, userId, laundryEnabled, ministry, events, linkedSchool, linkedSchoolData }: {
   slug: string; orgId: string; userId: string; laundryEnabled: boolean
   ministry: LinkedMinistry
-  pending: number; members: number; events: CalendarEventRow[]; reservations: number
+  events: CalendarEventRow[]
   // Ministério que também é o lado obreiro de uma escola (linked_ministry_id)
   // — a gestão de alunos entra como seção aqui, não como aba própria (ver
   // comentário em buildAreaTabs sobre o merge).
@@ -252,14 +272,8 @@ function MinistryPanel({ slug, orgId, userId, laundryEnabled, ministry, pending,
   linkedSchoolData: SchoolStatsData | null
 }) {
   const base = `/${slug}/ministerios/${ministry.id}`
-  const isLeader = ministry.link === 'lider'
   return (
     <>
-      <div className={`grid grid-cols-2 gap-3 animate-stagger ${isLeader ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
-        <StatCard label="Membros" value={members} icon={Users} href={`${base}/equipe`} color="teal" />
-        {isLeader && <StatCard label="Pendências" value={pending} icon={AlertTriangle} href={`${base}/equipe`} color="pink" />}
-        <StatCard label="Reservas" value={reservations} icon={Home} href={`/${slug}/reservas`} color="orange" />
-      </div>
       <div className="grid grid-cols-2 gap-3">
         <QuickLink href={base} title="Geral" description="Visão geral do ministério" />
         <QuickLink href={`${base}/equipe`} title="Equipe" description="Membros e solicitações" />
@@ -279,16 +293,32 @@ function MinistryPanel({ slug, orgId, userId, laundryEnabled, ministry, pending,
   )
 }
 
-function SchoolStatsGrid({ slug, school, classes, interests, applications }: {
+function SchoolStatCards({ slug, school, classes, interests, applications }: {
   slug: string; school: LinkedSchool
 } & Omit<SchoolStatsData, 'activeClasses'>) {
   const base = `/${slug}/escolas/${school.id}`
+  return [
+    <StatCard key="turmas" label="Turmas ativas" value={classes} icon={BookOpen} href={`${base}/configuracoes?tab=turmas`} color="orange" />,
+    <StatCard key="pre" label="Pré-inscrições" value={interests} icon={ClipboardList} href={`/${slug}/inscricoes`} color="blue" />,
+    <StatCard key="analise" label="Inscrições em análise" value={applications} icon={GraduationCap} href={`/${slug}/inscricoes`} color="purple" />,
+  ]
+}
+
+function SchoolStatsGrid(props: { slug: string; school: LinkedSchool } & Omit<SchoolStatsData, 'activeClasses'>) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 animate-stagger">
-      <StatCard label="Turmas ativas" value={classes} icon={BookOpen} href={`${base}/configuracoes?tab=turmas`} color="orange" />
-      <StatCard label="Pré-inscrições" value={interests} icon={ClipboardList} href={`/${slug}/inscricoes`} color="blue" />
-      <StatCard label="Inscrições em análise" value={applications} icon={GraduationCap} href={`/${slug}/inscricoes`} color="purple" />
+      {SchoolStatCards(props)}
     </div>
+  )
+}
+
+function SchoolSummary({ slug, school, classes, interests, applications }: {
+  slug: string; school: LinkedSchool
+} & SchoolStatsData) {
+  return (
+    <StatSummary subtitle={school.name}>
+      {SchoolStatCards({ slug, school, classes, interests, applications })}
+    </StatSummary>
   )
 }
 
@@ -329,7 +359,6 @@ function SchoolPanel({ slug, orgId, userId, laundryEnabled, school, ...stats }: 
 } & SchoolStatsData) {
   return (
     <>
-      <SchoolStatsGrid slug={slug} school={school} {...stats} />
       <PersonalAccountCard slug={slug} orgId={orgId} userId={userId} laundryEnabled={laundryEnabled} />
       <SchoolActiveClassesCard slug={slug} school={school} activeClasses={stats.activeClasses} />
     </>

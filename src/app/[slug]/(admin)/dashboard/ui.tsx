@@ -1,3 +1,4 @@
+import { Children } from 'react'
 import Link from 'next/link'
 import type { LucideIcon } from 'lucide-react'
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber'
@@ -23,14 +24,50 @@ export function StatCard({ label, value, icon: Icon, href, color }: {
     <Link
       href={href}
       title={label}
-      className={`${c.bg} rounded-xl p-2.5 flex items-center gap-2.5 min-w-0 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm`}
+      className={`stat-card ${c.bg} rounded-xl p-2.5 flex items-center gap-2.5 min-w-0 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm`}
     >
       <Icon className={`size-5 shrink-0 ${c.icon}`} />
       <div className="min-w-0">
-        <p className={`text-xl font-bold leading-none ${c.num}`}><AnimatedNumber value={value} /></p>
-        <p className={`text-[11px] font-semibold uppercase tracking-wide truncate ${c.label}`}>{label}</p>
+        <p className={`stat-card-value text-xl font-bold leading-none ${c.num}`}><AnimatedNumber value={value} /></p>
+        <p className={`stat-card-label text-[11px] font-semibold uppercase tracking-wide truncate ${c.label}`}>{label}</p>
       </div>
     </Link>
+  )
+}
+
+// Colunas da faixa de números quando ocupa a largura toda (sem banner ao
+// lado). Ao lado do banner, no computador, quem manda é o CSS de
+// `.home-summary[data-beside]` em globals.css (quadrados em 2–3 colunas).
+const STAT_COLS: Record<number, string> = {
+  1: 'grid-cols-1',
+  2: 'grid-cols-2',
+  3: 'grid-cols-2 sm:grid-cols-3',
+  4: 'grid-cols-2 sm:grid-cols-4',
+  5: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5',
+  6: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6',
+}
+
+/**
+ * Quadro "Resumo" da Início: os números principais da área/papel da pessoa.
+ * No computador, com anúncios, fica ao lado do banner (ver HomeTopRow);
+ * sem anúncios, ocupa a linha toda.
+ */
+export function StatSummary({ title = 'Resumo', subtitle, children }: {
+  title?: string; subtitle?: string; children: React.ReactNode
+}) {
+  const count = Children.toArray(children).length
+  return (
+    <div className="bg-white rounded-xl border border-gray-200 flex flex-col">
+      <div className="flex items-baseline justify-between gap-2 px-4 py-3 border-b border-gray-100">
+        <h3 className="text-sm font-semibold text-gray-700">{title}</h3>
+        {subtitle && <p className="text-xs text-gray-400 truncate">{subtitle}</p>}
+      </div>
+      <div className="p-3 flex-1 flex flex-col">
+        <div data-count={count} className={`stat-grid grid gap-3 animate-stagger ${STAT_COLS[count] ?? STAT_COLS[6]}`}>
+          {children}
+        </div>
+      </div>
+    </div>
   )
 }
 

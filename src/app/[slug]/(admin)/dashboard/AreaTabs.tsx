@@ -1,7 +1,8 @@
 'use client'
 
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { LayoutDashboard, Music, GraduationCap } from 'lucide-react'
+import { HomeTopRow } from './HomeTopRow'
 
 export type AreaTab = {
   key: string
@@ -20,15 +21,19 @@ const ICONS = { principal: LayoutDashboard, ministerio: Music, escola: Graduatio
  * vai pra `?area=` pra sobreviver a reload e poder ser compartilhada.
  * Com uma área só, não mostra barra nenhuma — fica igual ao dashboard simples.
  *
- * A faixa (hero) da área ativa sempre vem primeiro — antes de `children`
- * (anúncios/versículo) — pra dar a ideia de topo da página em qualquer
- * perfil, não só sumir dentro do painel da aba.
+ * Ordem: faixa (hero) da área ativa → abas → linha de cima (banner de
+ * anúncios + resumo da aba ativa, em colunas no computador) → `children`
+ * (versículo) → painel da aba.
  */
-export function AreaTabs({ tabs, heroes, panels, initialKey, children }: {
+export function AreaTabs({ tabs, heroes, summaries, panels, initialKey, announcements, children }: {
   tabs: AreaTab[]
   heroes: ReactNode[]
+  /** Quadro de números de cada aba — vai ao lado do banner (HomeTopRow). */
+  summaries: ReactNode[]
   panels: ReactNode[]
   initialKey?: string
+  /** Banner de anúncios (o mesmo em todas as abas), ou null. */
+  announcements: ReactNode
   children?: ReactNode
 }) {
   const [active, setActive] = useState(() => Math.max(0, tabs.findIndex(t => t.key === initialKey)))
@@ -38,6 +43,7 @@ export function AreaTabs({ tabs, heroes, panels, initialKey, children }: {
     return (
       <div className="space-y-5">
         {heroes[0]}
+        <HomeTopRow carousel={announcements} summary={summaries[0]} />
         {children}
         {panels[0]}
       </div>
@@ -65,7 +71,6 @@ export function AreaTabs({ tabs, heroes, panels, initialKey, children }: {
   return (
     <div className="space-y-4">
       {heroes[active]}
-      {children}
       <div
         role="tablist"
         aria-label="Minhas áreas"
@@ -104,7 +109,13 @@ export function AreaTabs({ tabs, heroes, panels, initialKey, children }: {
         })}
       </div>
 
-      {/* key força remontar: números animados e o stagger rodam de novo ao trocar */}
+      {/* Banner e versículo ficam fora do `key` (não reiniciam ao trocar de
+          aba); o resumo e o painel remontam, pra números e stagger animarem de novo. */}
+      <HomeTopRow
+        carousel={announcements}
+        summary={summaries[active] ? <Fragment key={current.key}>{summaries[active]}</Fragment> : null}
+      />
+      {children}
       <div
         key={current.key}
         role="tabpanel"

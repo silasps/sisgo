@@ -18,7 +18,7 @@ const CLICK_SUPPRESS_PX = 6
 // de texto — kicker/título viram uma legenda fixa por cima da imagem (não
 // deslizam com o slide), pra sempre indicar em qual ministério/escola a
 // pessoa está, não importa qual anúncio está em exibição.
-export function AnnouncementCarousel({ announcements, kicker, title, dismissible = false }: {
+export function AnnouncementCarousel({ announcements, kicker, title, dismissible = false, fillHeight = false }: {
   announcements: AnnouncementListItem[]
   /** Legenda fixa (ex.: nome do ministério/escola) — omitida quando o carrossel
    * não está preso a uma área específica (ex.: "Anúncios" geral da Início). */
@@ -27,6 +27,9 @@ export function AnnouncementCarousel({ announcements, kicker, title, dismissible
   /** Mostra um X pra fechar o card na sessão atual — sem persistir (localStorage
    * etc.): é só estado local, então reabrir o app mostra de novo. */
   dismissible?: boolean
+  /** No computador (lg+), estica até a altura da linha em que está (ex.: ao
+   * lado do resumo na Início) — nunca menor que 16:9. */
+  fillHeight?: boolean
 }) {
   const total = announcements.length
   const [current, setCurrent] = useState(0)
@@ -100,8 +103,7 @@ export function AnnouncementCarousel({ announcements, kicker, title, dismissible
 
   return (
     <div
-      className="relative w-full rounded-xl overflow-hidden bg-gray-900 select-none"
-      style={{ aspectRatio: '16 / 9', maxHeight: 420 }}
+      className={`relative w-full rounded-xl overflow-hidden bg-gray-900 select-none aspect-video max-h-[420px] ${fillHeight ? 'lg:self-stretch lg:max-h-[28rem]' : ''}`}
       onMouseEnter={() => { pausedRef.current = true }}
       onMouseLeave={() => { pausedRef.current = false }}
     >

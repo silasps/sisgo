@@ -105,6 +105,51 @@
   }
 }
 
+/* ── Início: quadro "Resumo" (StatSummary) ────────────────────────────
+   Contagem ímpar: o 1º número (o mais importante) ocupa a linha inteira
+   no celular, pra não sobrar um quadrado sozinho no fim. */
+@media (max-width: 639px) {
+  .stat-grid[data-count="3"] > :first-child,
+  .stat-grid[data-count="5"] > :first-child { grid-column: span 2 / span 2; }
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .stat-grid[data-count="5"] > :first-child { grid-column: span 2 / span 2; }
+}
+/* Ao lado do banner (HomeTopRow, computador): quadrados em 2–3 colunas que
+   esticam até a altura do banner. */
+@media (min-width: 1024px) {
+  .home-summary[data-beside] > * { flex: 1 1 auto; }
+  .home-summary[data-beside] .stat-grid { flex: 1 1 auto; grid-auto-rows: 1fr; }
+  .home-summary[data-beside] .stat-grid[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+  .home-summary[data-beside] .stat-grid[data-count="2"],
+  .home-summary[data-beside] .stat-grid[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-summary[data-beside] .stat-grid[data-count="3"],
+  .home-summary[data-beside] .stat-grid[data-count="5"],
+  .home-summary[data-beside] .stat-grid[data-count="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .home-summary[data-beside] .stat-grid[data-count="5"] > :first-child { grid-column: span 2 / span 2; }
+  .home-summary[data-beside] .stat-card {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.875rem 1rem;
+  }
+  .home-summary[data-beside] .stat-card > svg { width: 1.5rem; height: 1.5rem; }
+  .home-summary[data-beside] .stat-card-value { font-size: 2.25rem; line-height: 1; }
+  /* Até 3 números ficam numa linha só, quadrados altos: número maior. */
+  .home-summary[data-beside] .stat-grid[data-count="1"] .stat-card-value,
+  .home-summary[data-beside] .stat-grid[data-count="2"] .stat-card-value,
+  .home-summary[data-beside] .stat-grid[data-count="3"] .stat-card-value { font-size: 3.25rem; }
+  .home-summary[data-beside] .stat-card-label {
+    margin-top: 0.5rem;
+    font-size: 0.75rem;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}
+
 @keyframes pulse-slow {
   0%, 100% { opacity: 0.6; transform: scale(1); }
   50%       { opacity: 1;   transform: scale(1.06); }
