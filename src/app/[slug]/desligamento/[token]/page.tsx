@@ -4,9 +4,9 @@ import { shareMetadata, getShareOrg } from '@/lib/shareMetadata'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { REQUEST_KIND_LABEL, type RequestKind } from '@/lib/staff/leavePolicy'
 import { MAX_VERIFY_ATTEMPTS } from '@/lib/staff/terminationPolicy'
-import { getIdentityOptions, isFormVerified } from '@/lib/staff/terminationLink'
+import { getIdentityOptions, isLinkVerified } from '@/lib/staff/terminationLink'
 import { ExitInterviewForm } from '../../entrevista-saida/[token]/ExitInterviewForm'
-import { IdentityGate } from './IdentityGate'
+import { IdentityGate } from '@/components/staff/termination/IdentityGate'
 import { LinkTerminationForm } from './LinkTerminationForm'
 
 // Formulário de desligamento por link (sem login), gerado pelo DH ou pelo
@@ -72,7 +72,7 @@ export default async function DesligamentoPorLinkPage({ params }: Props) {
     )
   }
 
-  if (!(await isFormVerified(org.id, token, req.person_id))) {
+  if (!(await isLinkVerified('form', org.id, token, req.person_id))) {
     const identity = await getIdentityOptions(req.person_id)
     return (
       <Shell orgName={org.name} title={`Olá${firstName ? `, ${firstName}` : ''}`}>
@@ -80,7 +80,7 @@ export default async function DesligamentoPorLinkPage({ params }: Props) {
           ? notice('amber', 'Esse link foi travado depois de várias tentativas erradas. Peça um novo link ao DH.')
           : !identity.cpf && !identity.birth
           ? notice('amber', 'Não conseguimos confirmar quem você é por este link. Fale com o DH.')
-          : <IdentityGate slug={slug} token={token} cpf={identity.cpf} birth={identity.birth} />}
+          : <IdentityGate scope="form" slug={slug} token={token} cpf={identity.cpf} birth={identity.birth} />}
       </Shell>
     )
   }

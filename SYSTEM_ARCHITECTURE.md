@@ -842,6 +842,16 @@ data, e cada processo deixa registro próprio.
   ligada ao pedido (`request_id`, `termination_id` nulo). Quando o DH
   conclui, `concludeTermination` liga essa mesma entrevista ao termo em vez
   de criar outra.
+- **A entrevista de saída avulsa também é pessoal (migration 182).** Vale
+  para o link `/[slug]/entrevista-saida/[token]` que o DH manda depois de
+  concluir. Antes das perguntas, a mesma confirmação
+  (`verificarIdentidadeEntrevista`, `staff_exit_interviews.verify_attempts`,
+  cookie próprio com path `/entrevista-saida`). `responderEntrevistaSaida`
+  recusa quem não confirmou: aceita a confirmação do link da entrevista ou a
+  do link do formulário, quando a entrevista veio em seguida. Na página do
+  termo, `ExitInterviewLinkBox` mostra ao DH três coisas: completar
+  CPF/data de nascimento quando falta, o aviso de link travado e "Gerar
+  outro link" (`gerarNovoLinkEntrevista`).
 
 ### Afastamento e desligamento temporário (migration 176)
 

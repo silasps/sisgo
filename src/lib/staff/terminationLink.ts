@@ -4,9 +4,11 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 
-// Link do formulário de desligamento (/[slug]/desligamento/[token]) é
-// pessoal: o token identifica o pedido, mas só abre o formulário depois que
-// a pessoa confirma quem é com um dado da ficha (CPF ou data de nascimento).
+// Links pessoais sem login: formulário de desligamento
+// (/[slug]/desligamento/[token]) e entrevista de saída avulsa
+// (/[slug]/entrevista-saida/[token]). O token identifica o pedido/entrevista,
+// mas só abre depois que a pessoa confirma quem é com um dado da ficha (CPF
+// ou data de nascimento).
 // Quem está logado como a própria pessoa, ou como gestão (DH preenchendo
 // junto), passa direto. A confirmação fica num cookie httpOnly assinado,
 // preso ao token, por 2 horas.
@@ -46,24 +48,29 @@ export async function getIdentityOptions(personId: string): Promise<{ cpf: boole
   return { cpf: !!d.cpf, birth: !!d.birthDate }
 }
 
-const cookieName = (token: string) => `sisgo_term_${token.slice(0, 12)}`
-const sign = (token: string) =>
-  createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY ?? 'sisgo').update(`termination-form:${token}`).digest('hex')
+/** form = formulário de desligamento; interview = entrevista de saída avulsa. */
+export type LinkScope = 'form' | 'interview'
+const SCOPE_PATH: Record<LinkScope, string> = { form: 'desligamento', interview: 'entrevista-saida' }
 
-export async function markFormVerified(slug: string, token: string) {
+const cookieName = (scope: LinkScope, token: string) => `sisgo_${scope === 'form' ? 'term' : 'exit'}_${token.slice(0, 12)}`
+const sign = (scope: LinkScope, token: string) =>
+  createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY ?? 'sisgo')
+    .update(`${scope === 'form' ? 'termination-form' : 'exit-interview'}:${token}`).digest('hex')
+
+export async function markLinkVerified(scope: LinkScope, slug: string, token: string) {
   const jar = await cookies()
-  jar.set(cookieName(token), sign(token), {
+  jar.set(cookieName(scope, token), sign(scope, token), {
     httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production',
-    path: `/${slug}/desligamento`, maxAge: COOKIE_MAX_AGE,
+    path: `/${slug}/${SCOPE_PATH[scope]}`, maxAge: COOKIE_MAX_AGE,
   })
 }
 
 /** A pessoa já confirmou quem é (cookie), ou está logada como ela mesma ou como gestão. */
-export async function isFormVerified(orgId: string, token: string, personId: string): Promise<boolean> {
+export async function isLinkVerified(scope: LinkScope, orgId: string, token: string, personId: string): Promise<boolean> {
   const jar = await cookies()
-  const got = jar.get(cookieName(token))?.value
+  const got = jar.get(cookieName(scope, token))?.value
   if (got) {
-    const want = sign(token)
+    const want = sign(scope, token)
     if (got.length === want.length && timingSafeEqual(Buffer.from(got), Buffer.from(want))) return true
   }
   const supabase = await createClient()
@@ -75,6 +82,22 @@ export async function isFormVerified(orgId: string, token: string, personId: str
   ])
   if (own?.length) return true
   return !!role && MANAGEMENT.includes(role)
+}
+
+/** Confere o CPF / a data de nascimento digitados com a ficha. */
+export async function checkIdentity(personId: string, fd: FormData): Promise<'ok' | 'vazio' | 'errado'> {
+  const identity = await getIdentityData(personId)
+  const cpf = onlyDigits((fd.get('cpf') as string | null) ?? '')
+  const birth = ((fd.get('birth_date') as string | null) ?? '').trim()
+  if (!cpf && !birth) return 'vazio'
+  return (!!cpf && cpf === identity.cpf) || (!!birth && birth === identity.birthDate) ? 'ok' : 'errado'
+}
+
+export function wrongAttemptMessage(attempts: number, max: number): string {
+  const left = max - attempts
+  return left > 0
+    ? `Não confere com o cadastro. ${left === 1 ? 'Resta 1 tentativa' : `Restam ${left} tentativas`}.`
+    : 'Não confere com o cadastro. O link foi travado — peça um novo ao DH.'
 }
 
 /**

@@ -9,6 +9,8 @@ import { lookupPersonPhone } from '@/lib/staff/accountCredentials'
 import { EXIT_RATINGS, CONCORDA_LABEL, VOLTARIA_LABEL, type ExitAnswers } from '@/lib/staff/exitInterview'
 import { TerminationSummary } from '@/components/staff/termination/TerminationSummary'
 import { ExitInterviewLinkBox } from '@/components/staff/termination/ExitInterviewLinkBox'
+import { getIdentityOptions } from '@/lib/staff/terminationLink'
+import { MAX_VERIFY_ATTEMPTS } from '@/lib/staff/terminationPolicy'
 import { PrintControls } from '../../../../escolas/[id]/turmas/[classId]/certificado/[personId]/PrintControls'
 import { TERMINATION_REASON_LABELS, AGREES_LABEL } from '@/lib/staff/terminationPolicy'
 import { declarationText } from '@/lib/staff/leavePolicy'
@@ -46,12 +48,13 @@ export default async function TermoDesligamentoPage({ params }: Props) {
     terminatedByName = authUser.user?.user_metadata?.full_name ?? authUser.user?.email ?? terminatedByName
   }
 
-  const [request, { data: interview }, phone, hdrs] = await Promise.all([
+  const [request, { data: interview }, phone, hdrs, identity] = await Promise.all([
     termo.request_id ? getTerminationRequestById(org.id, termo.request_id) : Promise.resolve(null),
-    db.from('staff_exit_interviews').select('token, status, answers, flagged, flag_reasons, filled_by, answered_at')
+    db.from('staff_exit_interviews').select('token, status, answers, flagged, flag_reasons, filled_by, answered_at, verify_attempts')
       .eq('termination_id', terminationId).maybeSingle(),
     lookupPersonPhone(db, personId),
     headers(),
+    getIdentityOptions(personId),
   ])
   const host = hdrs.get('x-forwarded-host') ?? hdrs.get('host') ?? 'www.sisgomission.com'
   const proto = hdrs.get('x-forwarded-proto') ?? (host.startsWith('localhost') ? 'http' : 'https')
@@ -120,7 +123,9 @@ export default async function TermoDesligamentoPage({ params }: Props) {
           </div>
           <p className="text-xs text-gray-500">Sigilosa: só o DH e a liderança da base veem as respostas — o líder direto não.</p>
           {interview.status === 'pendente' ? (
-            <ExitInterviewLinkBox url={interviewUrl} phone={phone} firstName={pessoa.full_name.split(' ')[0]} orgName={org.name} />
+            <ExitInterviewLinkBox url={interviewUrl} phone={phone} firstName={pessoa.full_name.split(' ')[0]} orgName={org.name}
+              orgId={org.id} slug={slug} personId={personId} terminationId={terminationId}
+              canVerify={identity.cpf || identity.birth} locked={(interview.verify_attempts ?? 0) >= MAX_VERIFY_ATTEMPTS} />
           ) : answers && (
             <div className="space-y-3 text-sm">
               {(interview.flag_reasons ?? []).length > 0 && (

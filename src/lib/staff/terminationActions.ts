@@ -16,8 +16,8 @@ import { parseExitAnswers, computeExitFlags } from './exitInterview'
 import { getRecipientUserIds } from '@/lib/notifications/recipients'
 import { sendNoticeEmail, emailsOfUsers } from '@/lib/email/sendNoticeEmail'
 import {
-  getIdentityData, getIdentityOptions, saveIdentityData, isFormVerified, markFormVerified,
-  onlyDigits, MAX_VERIFY_ATTEMPTS,
+  getIdentityOptions, saveIdentityData, isLinkVerified, markLinkVerified, checkIdentity, wrongAttemptMessage,
+  MAX_VERIFY_ATTEMPTS,
 } from './terminationLink'
 
 // Ações do processo de desligamento (ver lib/staff/termination.ts).
@@ -304,7 +304,7 @@ export async function enviarFormularioDesligamentoPorLink(slug: string, token: s
     .eq('form_token', token).maybeSingle()
   if (!req) return { error: 'Link inválido.' }
   if (req.status !== 'aguardando_formulario') return { error: 'Esse formulário já foi enviado ou o processo foi encerrado.' }
-  if (!(await isFormVerified(req.organization_id, token, req.person_id))) return { error: 'Confirme quem você é antes de enviar — recarregue a página.' }
+  if (!(await isLinkVerified('form', req.organization_id, token, req.person_id))) return { error: 'Confirme quem você é antes de enviar — recarregue a página.' }
   const answers = parseFormAnswers(fd)
   if ('error' in answers) return answers
   const parsedKind = parseKind(fd, req.kind)
@@ -347,18 +347,45 @@ export async function verificarIdentidadeDesligamento(slug: string, token: strin
     .select('id, person_id, status, form_verify_attempts').eq('form_token', token).maybeSingle()
   if (!req || !['aguardando_formulario', 'aguardando_dh', 'concluido'].includes(req.status)) return { error: 'Esse link não está mais valendo.' }
   if (req.form_verify_attempts >= MAX_VERIFY_ATTEMPTS) return { error: 'Muitas tentativas. Peça um novo link ao DH.' }
-  const identity = await getIdentityData(req.person_id)
-  const cpf = onlyDigits((fd.get('cpf') as string | null) ?? '')
-  const birth = ((fd.get('birth_date') as string | null) ?? '').trim()
-  if (!cpf && !birth) return { error: identity.cpf ? 'Digite o seu CPF.' : 'Informe a sua data de nascimento.' }
-  const match = (!!cpf && cpf === identity.cpf) || (!!birth && birth === identity.birthDate)
-  if (!match) {
+  const check = await checkIdentity(req.person_id, fd)
+  if (check === 'vazio') return { error: 'Informe o CPF ou a data de nascimento.' }
+  if (check === 'errado') {
     const attempts = req.form_verify_attempts + 1
     await db.from('staff_termination_requests').update({ form_verify_attempts: attempts }).eq('id', req.id)
-    const left = MAX_VERIFY_ATTEMPTS - attempts
-    return { error: left > 0 ? `Não confere com o cadastro. ${left === 1 ? 'Resta 1 tentativa' : `Restam ${left} tentativas`}.` : 'Não confere com o cadastro. O link foi travado — peça um novo ao DH.' }
+    return { error: wrongAttemptMessage(attempts, MAX_VERIFY_ATTEMPTS) }
   }
-  await markFormVerified(slug, token)
+  await markLinkVerified('form', slug, token)
+  return { ok: true }
+}
+
+/** Entrevista de saída avulsa: mesma confirmação (5 tentativas). */
+export async function verificarIdentidadeEntrevista(slug: string, token: string, fd: FormData): Promise<Result> {
+  const db = createAdminClient()
+  const { data: interview } = await db.from('staff_exit_interviews')
+    .select('id, person_id, status, verify_attempts').eq('token', token).maybeSingle()
+  if (!interview) return { error: 'Link inválido.' }
+  if (interview.status === 'respondida') return { error: 'Essa entrevista já foi respondida. Obrigado!' }
+  if (interview.verify_attempts >= MAX_VERIFY_ATTEMPTS) return { error: 'Muitas tentativas. Peça um novo link ao DH.' }
+  const check = await checkIdentity(interview.person_id, fd)
+  if (check === 'vazio') return { error: 'Informe o CPF ou a data de nascimento.' }
+  if (check === 'errado') {
+    const attempts = interview.verify_attempts + 1
+    await db.from('staff_exit_interviews').update({ verify_attempts: attempts }).eq('id', interview.id)
+    return { error: wrongAttemptMessage(attempts, MAX_VERIFY_ATTEMPTS) }
+  }
+  await markLinkVerified('interview', slug, token)
+  return { ok: true }
+}
+
+/** DH gera outro link da entrevista (o anterior para de funcionar; zera as tentativas). */
+export async function gerarNovoLinkEntrevista(orgId: string, slug: string, personId: string, terminationId: string): Promise<Result> {
+  const a = await actor(orgId)
+  if (!MANAGEMENT.includes(a.role)) return { error: 'Só a gestão (DH) pode gerar outro link.' }
+  const { data } = await createAdminClient().from('staff_exit_interviews')
+    .update({ token: newFormToken(), verify_attempts: 0 })
+    .eq('organization_id', orgId).eq('termination_id', terminationId).eq('status', 'pendente').select('id')
+  if (!data?.length) return { error: 'Essa entrevista não está mais pendente.' }
+  revalidatePath(`/${slug}/pessoas/${personId}/desligamento/${terminationId}`)
   return { ok: true }
 }
 
@@ -476,9 +503,18 @@ export async function concluirDesligamento(orgId: string, slug: string, personId
 /** Entrevista de saída (link público, sem login) — ou o DH preenchendo junto com a pessoa. */
 export async function responderEntrevistaSaida(token: string, fd: FormData): Promise<Result> {
   const db = createAdminClient()
-  const { data: interview } = await db.from('staff_exit_interviews').select('id, status, organization_id').eq('token', token).maybeSingle()
+  const { data: interview } = await db.from('staff_exit_interviews')
+    .select('id, status, organization_id, person_id, request_id').eq('token', token).maybeSingle()
   if (!interview) return { error: 'Link inválido.' }
   if (interview.status === 'respondida') return { error: 'Essa entrevista já foi respondida. Obrigado!' }
+  // Link pessoal: confirmou no link da entrevista, ou no link do formulário
+  // de desligamento (a entrevista vem em seguida, na mesma tela).
+  let allowed = await isLinkVerified('interview', interview.organization_id, token, interview.person_id)
+  if (!allowed && interview.request_id) {
+    const { data: req } = await db.from('staff_termination_requests').select('form_token').eq('id', interview.request_id).maybeSingle()
+    allowed = !!req?.form_token && await isLinkVerified('form', interview.organization_id, req.form_token, interview.person_id)
+  }
+  if (!allowed) return { error: 'Confirme quem você é antes de enviar — recarregue a página.' }
   const parsed = parseExitAnswers(fd)
   if ('error' in parsed) return parsed
   const flags = computeExitFlags(parsed.answers)
