@@ -2,7 +2,7 @@ import { randomBytes } from 'crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { UnitRef } from '@/lib/staff-loans'
 import {
-  computeRetainedUntil, TERMINATION_REASON_LABELS, OPEN_TERMINATION_STATUSES, TERMINATION_STATUS_LABEL,
+  computeRetainedUntil, TERMINATION_REASON_LABELS, OPEN_TERMINATION_STATUSES, TERMINATION_STATUS_LABEL, MAX_VERIFY_ATTEMPTS,
   type TerminationStatus,
 } from './terminationPolicy'
 export { OPEN_TERMINATION_STATUSES, TERMINATION_STATUS_LABEL, AGREES_LABEL, DECLARATION_TEXT, type TerminationStatus } from './terminationPolicy'
@@ -13,7 +13,10 @@ import { REQUEST_KIND_LABEL, type RequestKind } from './leavePolicy'
 //   obreiro envia o formulário (Configurações da conta) → líder dá o OK →
 //   DH conclui (revoga acesso, tira das unidades/lideranças, libera o quarto
 //   na Hospedagem, gera termo e a entrevista de saída). O líder também pode iniciar: aí o obreiro recebe o
-//   aviso, envia o formulário e o pedido vai direto pro DH.
+//   aviso, envia o formulário e o pedido vai direto pro DH. O DH também pode
+//   iniciar e mandar um link (/desligamento/[token], migration 180): a pessoa
+//   preenche sem login, responde a entrevista de saída em seguida e o pedido
+//   vai direto pro DH concluir.
 // Sem assinatura presencial — o envio do formulário com a declaração aceita
 // é a formalização. O desligamento direto do DH (sem formulário) continua
 // existindo para casos excepcionais e usa o mesmo concludeTermination.
@@ -24,9 +27,18 @@ export type TerminationRequest = {
   id: string
   personId: string
   personName: string
-  origin: 'obreiro' | 'lider'
+  /** dh = o DH iniciou e mandou o link do formulário (migration 180). */
+  origin: 'obreiro' | 'lider' | 'dh'
   status: TerminationStatus
   statusLabel: string
+  /** Link público do formulário (/desligamento/[token]) enquanto aguardando_formulario. */
+  formToken: string | null
+  /** Link travado por tentativas erradas de CPF/data de nascimento (migration 181). */
+  formLocked: boolean
+  /** A ficha tem CPF ou data de nascimento (o link pessoal só funciona com um deles). */
+  canVerifyIdentity: boolean
+  /** Telefone/WhatsApp principal (pra mandar o link). Só em aguardando_formulario. */
+  personPhone: string | null
   /** definitivo, desligamento_temporario ou afastamento (migration 176). */
   kind: RequestKind
   kindLabel: string
@@ -52,10 +64,11 @@ export type TerminationRequest = {
   daysOpen: number
 }
 
-const REQUEST_COLUMNS = 'id, person_id, origin, status, kind, leave_ends_on, keep_room, school_id, ministry_id, reason_category, reason_text, talked_to_leader, agrees_with_leadership, desired_last_day, declaration_accepted, form_submitted_at, form_submitted_by, leader_reviewed_at, leader_reviewed_by, leader_notes, requested_by, created_at, people(full_name), schools(name), ministries(name)'
+const REQUEST_COLUMNS = 'id, person_id, origin, status, kind, leave_ends_on, keep_room, school_id, ministry_id, reason_category, reason_text, talked_to_leader, agrees_with_leadership, desired_last_day, declaration_accepted, form_token, form_verify_attempts, form_submitted_at, form_submitted_by, leader_reviewed_at, leader_reviewed_by, leader_notes, requested_by, created_at, people(full_name), schools(name), ministries(name)'
 
 type RequestRow = {
-  id: string; person_id: string; origin: 'obreiro' | 'lider'; status: TerminationStatus
+  id: string; person_id: string; origin: 'obreiro' | 'lider' | 'dh'; status: TerminationStatus
+  form_token: string | null; form_verify_attempts: number
   kind: RequestKind; leave_ends_on: string | null; keep_room: boolean | null
   school_id: string | null; ministry_id: string | null
   reason_category: string | null; reason_text: string | null; talked_to_leader: boolean | null
@@ -77,8 +90,30 @@ async function userNames(db: Admin, ids: (string | null)[]): Promise<Map<string,
   return out
 }
 
+/** Pra quem ainda vai receber o link: telefone e se dá pra confirmar a identidade. */
+async function linkInfo(db: Admin, personIds: string[]): Promise<Map<string, { phone: string | null; canVerify: boolean }>> {
+  const out = new Map<string, { phone: string | null; canVerify: boolean }>()
+  if (!personIds.length) return out
+  const [{ data: contacts }, { data: docs }, { data: people }] = await Promise.all([
+    db.from('person_contacts').select('person_id, type, value, is_primary').in('person_id', personIds).in('type', ['whatsapp', 'phone']),
+    db.from('person_documents').select('person_id').in('person_id', personIds).eq('type', 'cpf'),
+    db.from('people').select('id, birth_date').in('id', personIds),
+  ])
+  const withCpf = new Set(((docs ?? []) as { person_id: string }[]).map(d => d.person_id))
+  for (const id of personIds) {
+    const list = ((contacts ?? []) as { person_id: string; type: string; value: string; is_primary: boolean }[]).filter(c => c.person_id === id)
+    const phone = (list.find(c => c.type === 'whatsapp') ?? list.find(c => c.is_primary) ?? list[0])?.value ?? null
+    const birth = ((people ?? []) as { id: string; birth_date: string | null }[]).find(p => p.id === id)?.birth_date
+    out.set(id, { phone, canVerify: withCpf.has(id) || !!birth })
+  }
+  return out
+}
+
 async function mapRequests(db: Admin, rows: RequestRow[]): Promise<TerminationRequest[]> {
-  const names = await userNames(db, rows.flatMap(r => [r.form_submitted_by, r.leader_reviewed_by, r.requested_by]))
+  const [names, links] = await Promise.all([
+    userNames(db, rows.flatMap(r => [r.form_submitted_by, r.leader_reviewed_by, r.requested_by])),
+    linkInfo(db, [...new Set(rows.filter(r => r.status === 'aguardando_formulario').map(r => r.person_id))]),
+  ])
   return rows.map(r => ({
     id: r.id,
     personId: r.person_id,
@@ -86,6 +121,10 @@ async function mapRequests(db: Admin, rows: RequestRow[]): Promise<TerminationRe
     origin: r.origin,
     status: r.status,
     statusLabel: TERMINATION_STATUS_LABEL[r.status],
+    formToken: r.form_token,
+    formLocked: (r.form_verify_attempts ?? 0) >= MAX_VERIFY_ATTEMPTS,
+    canVerifyIdentity: links.get(r.person_id)?.canVerify ?? false,
+    personPhone: links.get(r.person_id)?.phone ?? null,
     kind: r.kind ?? 'definitivo',
     kindLabel: REQUEST_KIND_LABEL[r.kind ?? 'definitivo'],
     leaveEndsOn: r.leave_ends_on,
@@ -470,12 +509,22 @@ export async function concludeTermination(params: {
   }).select('id').single()
   if (error || !termination) throw new Error(error?.message ?? 'Não foi possível registrar o desligamento.')
 
-  await db.from('staff_exit_interviews').insert({
-    organization_id: params.orgId,
-    termination_id: termination.id,
-    person_id: params.personId,
-    token: randomBytes(18).toString('hex'),
-  })
+  // Quem preencheu pelo link já tem a entrevista (nasceu junto com o
+  // formulário, migration 180): só liga ao desligamento.
+  const { data: linkedInterview } = params.requestId
+    ? await db.from('staff_exit_interviews').select('id').eq('request_id', params.requestId).maybeSingle()
+    : { data: null }
+  if (linkedInterview) {
+    await db.from('staff_exit_interviews').update({ termination_id: termination.id }).eq('id', linkedInterview.id)
+  } else {
+    await db.from('staff_exit_interviews').insert({
+      organization_id: params.orgId,
+      termination_id: termination.id,
+      person_id: params.personId,
+      request_id: params.requestId,
+      token: randomBytes(18).toString('hex'),
+    })
+  }
 
   if (params.requestId) {
     await db.from('staff_termination_requests')

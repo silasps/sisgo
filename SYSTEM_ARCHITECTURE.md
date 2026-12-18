@@ -11,7 +11,9 @@ mostrando só instituição, vínculo, período e contato de referência).
 Detalhes nas seções 5-bis e 5-ter. Também: **aluno da ETED pede para ser
 obreiro** no fim da fase teórica, com parecer do líder da escola (5-quater), e
 **balanço de fim de ano**: cada líder preenche o da sua unidade e a base vê os
-totais por período e imprime (5-quinquies).
+totais por período e imprime (5-quinquies). Em 18/12: **desligamento por
+link**: o DH manda um link pessoal (confirmado por CPF ou data de nascimento)
+para a pessoa preencher o formulário e a entrevista de saída (5-bis).
 
 **Atualização anterior:** 10 de agosto de 2026 — sessão longa de correções de escopo/
 permissão (empurrar usuário sem base + `pendente_alocacao`; acúmulo de
@@ -807,6 +809,39 @@ data, e cada processo deixa registro próprio.
   liderança, unidade, carteirinha). A única volta é **Readmitir** (abaixo).
   A pessoa continua aparecendo em Pessoas para DH, administração e liderança
   da base, com o selo "Desligado".
+
+### Desligamento por link (migrations 180 e 181)
+
+- **O DH manda um link para a pessoa preencher** em vez de desligar direto:
+  no perfil (`DesligarObreiroCard`), "Enviar link para X preencher" →
+  `iniciarDesligamentoDH` cria o pedido com `origin='dh'`, status
+  `aguardando_formulario` e `form_token`. O líder da unidade só é avisado
+  (evento `staff_termination_info`, só para o líder, mais e-mail).
+- **O link vale para todo pedido esperando formulário**, também os que o
+  líder iniciou (`iniciarDesligamentoLider` também gera `form_token`). A
+  caixa do link (`TerminationFormLinkBox`) aparece para o DH e para o líder,
+  com copiar, WhatsApp, e-mail (`enviarLinkDesligamentoPorEmail`) e "Gerar
+  outro link" (`gerarNovoLinkDesligamento`: token novo, o antigo para de
+  funcionar). Minha conta continua funcionando para quem tem login.
+- **O link é pessoal.** A página pública `/[slug]/desligamento/[token]`
+  (rota em `PUBLIC_SUBPATHS` do middleware) só mostra o formulário depois
+  que a pessoa confirma o CPF ou a data de nascimento da ficha
+  (`verificarIdentidadeDesligamento`). Erros contam em
+  `form_verify_attempts`; com 5 o link trava até gerarem outro. A
+  confirmação fica num cookie httpOnly assinado (HMAC do token), por 2 horas.
+  Quem está logado como a própria pessoa, ou como gestão (DH preenchendo
+  junto), passa direto. Regras em `src/lib/staff/terminationLink.ts`.
+- **Sem CPF nem data de nascimento na ficha** não dá para gerar o link: o DH
+  informa um dos dois na hora (fica salvo na ficha, CPF validado pelos
+  dígitos). Para pedidos que já estavam abertos, o DH completa na caixa do
+  link. O líder só vê o aviso para pedir ao DH.
+- **Um link só:** depois de enviar o formulário
+  (`enviarFormularioDesligamentoPorLink`), o pedido vai direto para
+  `aguardando_dh`. No desligamento definitivo, a entrevista de saída aparece
+  em seguida, na mesma tela: `staff_exit_interviews` agora pode nascer
+  ligada ao pedido (`request_id`, `termination_id` nulo). Quando o DH
+  conclui, `concludeTermination` liga essa mesma entrevista ao termo em vez
+  de criar outra.
 
 ### Afastamento e desligamento temporário (migration 176)
 

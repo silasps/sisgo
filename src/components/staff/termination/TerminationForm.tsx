@@ -15,7 +15,7 @@ const chip = (on: boolean) =>
 // Formulário de saída do obreiro — desligamento, desligamento temporário ou
 // afastamento (até 3 meses). Respostas rápidas; o envio (com a declaração
 // aceita) é o que formaliza o pedido, sem assinatura presencial.
-export function TerminationForm({ orgId, slug, onDone, fixedKind, defaultEndsOn, defaultKeepRoom }: {
+export function TerminationForm({ orgId, slug, onDone, fixedKind, defaultEndsOn, defaultKeepRoom, submitAction }: {
   orgId: string
   slug: string
   onDone?: () => void
@@ -23,6 +23,8 @@ export function TerminationForm({ orgId, slug, onDone, fixedKind, defaultEndsOn,
   fixedKind?: RequestKind
   defaultEndsOn?: string | null
   defaultKeepRoom?: boolean | null
+  /** Link público (/desligamento/[token]): envia sem login. Padrão: Minha conta. */
+  submitAction?: (fd: FormData) => Promise<{ ok: true } | { error: string }>
 }) {
   const router = useRouter()
   const [pending, start] = useTransition()
@@ -32,11 +34,13 @@ export function TerminationForm({ orgId, slug, onDone, fixedKind, defaultEndsOn,
   const [talked, setTalked] = useState('')
   const [agrees, setAgrees] = useState('')
   const [declared, setDeclared] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   function submit(fd: FormData) {
+    setError(null)
     start(async () => {
-      const res = await enviarFormularioDesligamento(orgId, slug, fd)
-      if ('error' in res) { toast.error(res.error); return }
+      const res = submitAction ? await submitAction(fd) : await enviarFormularioDesligamento(orgId, slug, fd)
+      if ('error' in res) { setError(res.error); toast.error(res.error); return }
       toast.success('Formulário enviado.')
       onDone?.()
       router.refresh()
@@ -89,6 +93,7 @@ export function TerminationForm({ orgId, slug, onDone, fixedKind, defaultEndsOn,
         <input type="checkbox" name="declaration" className="mt-0.5" checked={declared} onChange={e => setDeclared(e.target.checked)} />
         {declarationText(kindValue.kind)}
       </label>
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       <button type="submit" disabled={pending || !reason || !talked || !agrees || !declared}
         className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-50">
         {pending && <Loader2 className="size-4 animate-spin" />}

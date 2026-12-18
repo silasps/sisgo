@@ -13,6 +13,7 @@ import { UpdateEmailCard } from './UpdateEmailCard'
 import { DesligarObreiroCard } from '../desligamento/DesligarObreiroCard'
 import { concluirDesligamento } from '@/lib/staff/terminationActions'
 import { getOpenTerminationForPerson, getTerminationChecklist, getLeaderOptions, getTerminationStatus } from '@/lib/staff/termination'
+import { getIdentityOptions } from '@/lib/staff/terminationLink'
 import Link from 'next/link'
 import { FileText } from 'lucide-react'
 import { getOpenLeave } from '@/lib/staff/leave'
@@ -275,10 +276,11 @@ export default async function PessoaAcessoPage({ params }: Props) {
       .map(r => ({ type: 'ministry' as const, id: r.ministry_id, name: r.ministries!.name })),
   ]
 
-  const [terminationRequest, terminationChecklist, leaderOptions] = await Promise.all([
+  const [terminationRequest, terminationChecklist, leaderOptions, identityOptions] = await Promise.all([
     getOpenTerminationForPerson(org.id, personId),
     getTerminationChecklist(org.id, personId),
     getLeaderOptions(org.id, personId),
+    getIdentityOptions(personId),
   ])
 
   const handleRemoverAcesso = async () => {
@@ -361,6 +363,7 @@ export default async function PessoaAcessoPage({ params }: Props) {
         checklist={terminationChecklist}
         leaders={leaderOptions}
         action={concluirDesligamento.bind(null, org.id, slug, personId)}
+        identity={identityOptions}
       />}
       <form action={handleRemoverAcesso} className="bg-white rounded-xl border border-red-100 p-5">
         <h2 className="font-semibold text-gray-900 mb-1">Remover acesso</h2>

@@ -6,8 +6,9 @@ const SERVICE_ROLE_NAMES = ['manutencao', 'hospitalidade', 'secretaria']
 // Eventos que são só do líder da unidade: a gestão não recebe um aviso por
 // unidade (pedido do aluno para virar obreiro — o líder da escola dá o
 // parecer antes de chegar ao DH; balanço de fim de ano — cada líder preenche
-// o da sua unidade e a gestão acompanha em /balanco).
-const UNIT_LEADER_ONLY_EVENTS = ['student_staff_request', 'annual_report']
+// o da sua unidade e a gestão acompanha em /balanco; desligamento iniciado
+// pelo DH por link — o líder só fica sabendo, a gestão é quem conduz).
+const UNIT_LEADER_ONLY_EVENTS = ['student_staff_request', 'annual_report', 'staff_termination_info']
 
 export async function getRecipientUserIds(
   eventType: string,
@@ -44,7 +45,7 @@ export async function getRecipientUserIds(
   // ministério vinculado à escola (linked_ministry_id, migration 147), que
   // também lidera a escola (ver getMySchools em lib/auth/unit-access).
   const ministryIdsToNotify = new Set<string>()
-  if (schoolId && ['interest_form', 'student_application', 'staff_application', 'staff_interest_form', 'staff_termination_request', 'student_staff_request', 'annual_report'].includes(eventType)) {
+  if (schoolId && ['interest_form', 'student_application', 'staff_application', 'staff_interest_form', 'staff_termination_request', 'staff_termination_info', 'student_staff_request', 'annual_report'].includes(eventType)) {
     const [{ data: leaders }, { data: school }] = await Promise.all([
       supabase.from('school_leaders').select('user_id').eq('school_id', schoolId),
       supabase.from('schools').select('linked_ministry_id').eq('id', schoolId).maybeSingle(),
@@ -57,7 +58,7 @@ export async function getRecipientUserIds(
   // Obreiro com destino ministério (pré-inscrição ou candidatura) → líderes
   // desse ministério — antes só a escola era considerada e líder de
   // ministério nunca era avisado.
-  if (ministryId && ['staff_application', 'staff_interest_form', 'staff_termination_request', 'annual_report'].includes(eventType)) {
+  if (ministryId && ['staff_application', 'staff_interest_form', 'staff_termination_request', 'staff_termination_info', 'annual_report'].includes(eventType)) {
     ministryIdsToNotify.add(ministryId)
     // Ministério com escola vinculada: é o mesmo time — quem está cadastrado
     // como líder da escola também é avisado (ver getLinkedMinistryIds).

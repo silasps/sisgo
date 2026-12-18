@@ -64,3 +64,6 @@ export const AGREES_LABEL: Record<string, string> = { sim: 'Sim', em_parte: 'Em 
 export const DECLARATION_TEXT =
   'Declaro que estou solicitando o meu desligamento desta base e que as informações acima são verdadeiras.'
 
+
+/** Link pessoal do formulário (migration 181): tentativas de CPF/data de nascimento antes de travar. */
+export const MAX_VERIFY_ATTEMPTS = 5

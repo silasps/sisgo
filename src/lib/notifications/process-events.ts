@@ -53,6 +53,13 @@ const EVENT_LABELS: Record<string, { title: string; titleFn?: (p: NotificationEv
         : `${p.person_name ?? 'Um obreiro'} pediu ${w} — converse e dê o OK no Quadro de Obreiros`
     },
   },
+  // DH iniciou o desligamento e mandou o link do formulário à pessoa
+  // (iniciarDesligamentoDH): o líder da unidade só fica sabendo.
+  staff_termination_info: {
+    title: 'Desligamento iniciado pelo DH',
+    titleFn: (p) => `${cap(kindWord(p.kind))} iniciado pelo DH`,
+    bodyFn: (p) => `${p.person_name ?? 'Um obreiro'} vai preencher o formulário pelo link e o DH conclui — você não precisa fazer nada`,
+  },
   // Afastamento com prazo vencido (cron, lib/staff/leaveCron): pendência do DH.
   staff_leave_expired: {
     title: 'Afastamento com prazo vencido',

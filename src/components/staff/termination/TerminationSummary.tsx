@@ -34,7 +34,7 @@ export function TerminationSummary({ req, showLeader = true }: { req: Terminatio
           {req.desiredLastDay && (<><dt className="text-gray-400">Saída prevista</dt><dd className="text-gray-900">{fmtDate(req.desiredLastDay)}</dd></>)}
           <dt className="text-gray-400">Formulário</dt>
           <dd className="text-gray-900">
-            Enviado por {req.formSubmittedByName ?? req.personName} em {fmtDateTime(req.formSubmittedAt)}
+            Enviado por {req.formSubmittedByName ?? `${req.personName} pelo link`} em {fmtDateTime(req.formSubmittedAt)}
             {req.declarationAccepted && <span className="text-gray-500"> · declaração aceita</span>}
           </dd>
         </>
@@ -42,6 +42,12 @@ export function TerminationSummary({ req, showLeader = true }: { req: Terminatio
         <>
           <dt className="text-gray-400">Formulário</dt>
           <dd className="text-amber-700">Ainda não enviado pelo obreiro</dd>
+        </>
+      )}
+      {req.origin === 'dh' && (
+        <>
+          <dt className="text-gray-400">Iniciado pelo DH</dt>
+          <dd className="text-gray-900">{req.requestedByName ?? 'DH'} em {fmtDateTime(req.createdAt)}</dd>
         </>
       )}
       {showLeader && req.leaderReviewedAt && (

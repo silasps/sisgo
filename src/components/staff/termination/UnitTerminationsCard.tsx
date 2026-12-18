@@ -9,6 +9,7 @@ import type { TerminationRequest } from '@/lib/staff/termination'
 import { aprovarDesligamentoLider, cancelarDesligamento, iniciarDesligamentoLider } from '@/lib/staff/terminationActions'
 import { TerminationSummary } from './TerminationSummary'
 import { LeaveKindFields, defaultKindValue, appendKind } from './LeaveKindFields'
+import { TerminationFormLinkBox } from './TerminationFormLinkBox'
 
 type Dialog =
   | { kind: 'ok'; req: TerminationRequest }
@@ -44,7 +45,7 @@ export function UnitTerminationsCard({ orgId, slug, requests, people }: {
         ? await cancelarDesligamento(orgId, slug, dialog.req.id, text)
         : await iniciarDesligamentoLider(orgId, slug, personId, text, (() => { const fd = new FormData(); appendKind(fd, kindValue); return fd })())
       if ('error' in res) { toast.error(res.error); return }
-      toast.success(dialog.kind === 'ok' ? 'OK dado — o pedido foi para o DH.' : dialog.kind === 'cancel' ? 'Processo cancelado.' : 'Processo iniciado — o obreiro vai receber o formulário.')
+      toast.success(dialog.kind === 'ok' ? 'OK dado — o pedido foi para o DH.' : dialog.kind === 'cancel' ? 'Processo cancelado.' : 'Processo iniciado — mande o link do formulário para o obreiro.')
       close()
       router.refresh()
     })
@@ -76,6 +77,9 @@ export function UnitTerminationsCard({ orgId, slug, requests, people }: {
                 <span className="ml-auto text-xs text-gray-400">{r.daysOpen === 0 ? 'hoje' : r.daysOpen === 1 ? 'há 1 dia' : `há ${r.daysOpen} dias`}</span>
               </div>
               <div className="mt-2"><TerminationSummary req={r} /></div>
+              {r.status === 'aguardando_formulario' && (
+                <div className="mt-2"><TerminationFormLinkBox orgId={orgId} slug={slug} req={r} /></div>
+              )}
               <div className="mt-2 flex gap-2">
                 {r.status === 'aguardando_lider' && (
                   <button type="button" onClick={() => setDialog({ kind: 'ok', req: r })}
@@ -95,7 +99,7 @@ export function UnitTerminationsCard({ orgId, slug, requests, people }: {
         <div className="space-y-3 p-5">
           {dialog?.kind === 'start' && (
             <>
-              <p className="text-sm text-gray-600">O obreiro recebe um aviso para preencher o formulário. Depois o pedido vai direto para o DH.</p>
+              <p className="text-sm text-gray-600">Depois de iniciar, mande o link do formulário para o obreiro (ele também recebe o aviso em Minha conta). Quando ele enviar, o pedido vai direto para o DH.</p>
               <select value={personId} onChange={e => setPersonId(e.target.value)} className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm">
                 <option value="">Quem?</option>
                 {people.filter(p => !busyIds.has(p.personId)).map(p => <option key={p.personId} value={p.personId}>{p.name}</option>)}

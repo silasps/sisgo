@@ -3,11 +3,12 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { UserX, AlertTriangle, Loader2 } from 'lucide-react'
+import { UserX, AlertTriangle, Loader2, Link2 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { TERMINATION_REASON_LABELS } from '@/lib/staff/terminationPolicy'
 import type { TerminationRequest, TerminationChecklist, LeaderOption } from '@/lib/staff/termination'
-import { cancelarDesligamento } from '@/lib/staff/terminationActions'
+import { cancelarDesligamento, iniciarDesligamentoDH } from '@/lib/staff/terminationActions'
+import { TerminationFormLinkBox } from '@/components/staff/termination/TerminationFormLinkBox'
 import { TerminationSummary } from '@/components/staff/termination/TerminationSummary'
 import { SearchableSelectModal } from '@/components/ui/SearchableSelectModal'
 import { LeaveKindFields, defaultKindValue, appendKind } from '@/components/staff/termination/LeaveKindFields'
@@ -25,18 +26,27 @@ type Props = {
   /** Líderes da base (papel de liderança ou líder de escola/ministério). */
   leaders: LeaderOption[]
   action: (formData: FormData) => Promise<{ error: string } | { ok: true; terminationId?: string }>
+  /** A ficha tem CPF / data de nascimento (o link pessoal pede um deles). */
+  identity: { cpf: boolean; birth: boolean }
 }
 
 // Desligamento na ficha da pessoa (DH). Com processo em andamento (pedido do
-// obreiro / iniciado pelo líder) mostra o formulário enviado, o OK do líder e
-// as pendências de saída, e o DH conclui. Sem processo, continua dando para
-// desligar direto (casos excepcionais: disciplinar, pessoa inacessível).
+// obreiro / iniciado pelo líder ou pelo DH) mostra o formulário enviado, o OK
+// do líder e as pendências de saída, e o DH conclui. Sem processo, o DH manda
+// um link pessoal para a pessoa preencher o formulário (e a entrevista de
+// saída em seguida) ou desliga direto (casos excepcionais: disciplinar,
+// pessoa inacessível).
 // Concluir revoga o acesso, tira das unidades/lideranças, libera o quarto na
 // Hospedagem e gera o termo +
 // a entrevista de saída. Diferente de "Remover acesso": o cadastro continua.
-export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, checklist, leaders, action }: Props) {
+export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, checklist, leaders, action, identity }: Props) {
   const router = useRouter()
   const [direct, setDirect] = useState(false)
+  const [linkMode, setLinkMode] = useState(false)
+  const [cpf, setCpf] = useState('')
+  const [birth, setBirth] = useState('')
+  const needsIdentity = !identity.cpf && !identity.birth
+  const firstName = fullName.split(' ')[0]
   const [reasonCategory, setReasonCategory] = useState('')
   const [reasonText, setReasonText] = useState('')
   const [hadPriorConversation, setHadPriorConversation] = useState(false)
@@ -60,6 +70,9 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
     if (!useRequestForm) {
       fd.set('reason_category', reasonCategory)
       if (hadPriorConversation) fd.set('had_prior_conversation', 'on')
+    }
+    // Iniciado pelo DH não tem OK de líder: o DH diz quem é o líder no termo.
+    if (!useRequestForm || request?.origin === 'dh') {
       fd.set('leader_name', leaderPick === OTHER_LEADER ? customLeader.trim() : leaders.find(l => l.userId === leaderPick)?.name ?? '')
     }
     startTransition(async () => {
@@ -70,6 +83,46 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
       router.refresh()
     })
   }
+
+  function generateLink() {
+    const fd = new FormData()
+    appendKind(fd, kindValue)
+    if (needsIdentity) { fd.set('cpf', cpf); fd.set('birth_date', birth) }
+    startTransition(async () => {
+      const res = await iniciarDesligamentoDH(orgId, slug, personId, fd)
+      if ('error' in res) { toast.error(res.error); return }
+      toast.success('Link gerado — mande para a pessoa.')
+      setLinkMode(false)
+      router.refresh()
+    })
+  }
+
+  const leaderPicker = (
+    <div>
+      <label className="mb-1 block text-xs font-medium text-gray-500">Nome do líder</label>
+      <SearchableSelectModal
+        name="leader_pick"
+        defaultValue={leaderPick}
+        onChange={setLeaderPick}
+        placeholder="Selecionar líder..."
+        searchPlaceholder="Buscar por nome ou unidade..."
+        title="Líder responsável"
+        emptyLabel="Nenhum líder encontrado."
+        options={[
+          ...leaders.map(l => ({
+            id: l.userId,
+            label: l.name,
+            sublabel: l.leadsPersonUnit ? `${l.detail} · onde a pessoa serve` : l.detail,
+          })),
+          { id: OTHER_LEADER, label: 'Outra pessoa (digitar o nome)', sublabel: 'Só em caso excepcional, ex.: líder que não está no sistema' },
+        ]}
+      />
+      {leaderPick === OTHER_LEADER && (
+        <input autoFocus value={customLeader} onChange={e => setCustomLeader(e.target.value)} placeholder="Nome do líder"
+          className="mt-2 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400" />
+      )}
+    </div>
+  )
 
   const pendingItems = [
     checklist.financePending && `Financeiro: ${checklist.financeLabel}`,
@@ -119,7 +172,7 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
         <TerminationSummary req={request} />
       ) : (
         <p className="text-xs text-gray-400">
-          O caminho normal é o obreiro pedir em Minha conta (ou o líder iniciar no Quadro de Obreiros) e o líder dar o OK.
+          O caminho normal é a própria pessoa preencher o formulário: mande o link para {firstName} (ou o obreiro pede em Minha conta, ou o líder inicia no Quadro de Obreiros).
           Registrar direto daqui é para casos excepcionais.
         </p>
       )}
@@ -138,9 +191,14 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
         </div>
       )}
 
+      {request?.status === 'aguardando_formulario' && (
+        <TerminationFormLinkBox orgId={orgId} slug={slug} req={request} canFixIdentity />
+      )}
+
       {request?.status === 'aguardando_dh' && (
         <div className="space-y-2">
           {kind !== 'definitivo' && <LeaveKindFields value={kindValue} onChange={setKindValue} fixedKind />}
+          {request.origin === 'dh' && leaderPicker}
           <textarea value={reasonText} onChange={e => setReasonText(e.target.value)} rows={2} placeholder="Observação do DH (opcional, vai no termo)"
             className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-200" />
           {confirmButton(kind === 'definitivo' ? 'Concluir desligamento' : `Registrar ${kindLabel.toLowerCase()}`, false)}
@@ -153,11 +211,46 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
         </button>
       )}
 
-      {!request && !direct && (
-        <button type="button" onClick={() => setDirect(true)}
-          className="flex items-center gap-2 rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50">
-          <UserX size={15} /> Desligar ou afastar obreiro
-        </button>
+      {!request && !direct && !linkMode && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setLinkMode(true)}
+            className="flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700">
+            <Link2 size={15} /> Enviar link para {firstName} preencher
+          </button>
+          <button type="button" onClick={() => setDirect(true)}
+            className="flex items-center gap-2 rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50">
+            <UserX size={15} /> Desligar ou afastar direto
+          </button>
+        </div>
+      )}
+
+      {linkMode && (
+        <div className="space-y-3">
+          <p className="text-xs text-gray-500">
+            {firstName} recebe um link pessoal: confirma o CPF ou a data de nascimento, preenche o formulário
+            {kind === 'definitivo' ? ' e, na mesma tela, a entrevista de saída' : ''}. Depois o pedido vem direto para você concluir. O líder da unidade só é avisado.
+          </p>
+          <LeaveKindFields value={kindValue} onChange={setKindValue} />
+          {needsIdentity && (
+            <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+              <p className="text-xs text-amber-800">A ficha de {firstName} não tem CPF nem data de nascimento. Informe um deles: é o que garante que só {firstName} consiga abrir o link (fica salvo na ficha).</p>
+              <div className="flex flex-wrap gap-2">
+                <input value={cpf} onChange={e => setCpf(e.target.value)} inputMode="numeric" placeholder="CPF"
+                  className="w-40 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm" />
+                <input type="date" value={birth} onChange={e => setBirth(e.target.value)} aria-label="Data de nascimento"
+                  className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm" />
+              </div>
+            </div>
+          )}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setLinkMode(false)} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50">Voltar</button>
+            <button type="button" onClick={generateLink} disabled={isPending || (needsIdentity && !cpf.trim() && !birth)}
+              className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50">
+              {isPending && <Loader2 className="size-4 animate-spin" />}
+              {isPending ? 'Gerando…' : 'Gerar link'}
+            </button>
+          </div>
+        </div>
       )}
 
       {direct && (
@@ -173,30 +266,7 @@ export function DesligarObreiroCard({ fullName, slug, orgId, personId, request, 
                   {Object.entries(TERMINATION_REASON_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-gray-500">Nome do líder</label>
-                <SearchableSelectModal
-                  name="leader_pick"
-                  defaultValue={leaderPick}
-                  onChange={setLeaderPick}
-                  placeholder="Selecionar líder..."
-                  searchPlaceholder="Buscar por nome ou unidade..."
-                  title="Líder responsável"
-                  emptyLabel="Nenhum líder encontrado."
-                  options={[
-                    ...leaders.map(l => ({
-                      id: l.userId,
-                      label: l.name,
-                      sublabel: l.leadsPersonUnit ? `${l.detail} · onde a pessoa serve` : l.detail,
-                    })),
-                    { id: OTHER_LEADER, label: 'Outra pessoa (digitar o nome)', sublabel: 'Só em caso excepcional, ex.: líder que não está no sistema' },
-                  ]}
-                />
-                {leaderPick === OTHER_LEADER && (
-                  <input autoFocus value={customLeader} onChange={e => setCustomLeader(e.target.value)} placeholder="Nome do líder"
-                    className="mt-2 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400" />
-                )}
-              </div>
+              {leaderPicker}
               <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700">
                 <input type="checkbox" checked={hadPriorConversation} onChange={e => setHadPriorConversation(e.target.checked)} className="rounded border-gray-300" />
                 Houve conversa prévia com a liderança
