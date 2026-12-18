@@ -7,6 +7,7 @@ import { notFound, redirect } from 'next/navigation'
 import { NovaPreInscricaoButton, NovaPreInscricaoObreiroButton } from './InscricoesModals'
 import { EnviarFormularioObreiroDiretoButton } from '@/components/inscricoes/EnviarFormularioObreiroDiretoButton'
 import { getOrCreateShortLink } from '@/lib/shortLinks'
+import { getStaffSignupLink, getStaffSignupPath } from '@/lib/staff/signupLink'
 import { getEmailQuota } from '@/lib/email/getEmailQuota'
 import { getRolePreview } from '@/lib/role-preview'
 import { getMySchools, getMyMinistries, getLinkedMinistryIds, type LinkedSchool, type LinkedMinistry } from '@/lib/auth/unit-access'
@@ -240,6 +241,13 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
   // ministério, fixa o destino do formulário de obreiro nele.
   const onlyMinistryScope = !isManagement && viewAlunoSchoolIds.length === 0
   const fixedMinistryId = onlyMinistryScope && leaderMinistryIds.length === 1 ? leaderMinistryIds[0] : null
+  // Unidades que a pessoa lidera (destinos possíveis de obreiro). Com uma só,
+  // o convite e o link público já saem com ela escolhida.
+  const leaderObreiroDestinations = isManagement ? [] : [
+    ...leaderMinistryIds.map(id => ({ type: 'ministry' as const, id })),
+    ...leaderSchoolIds.map(id => ({ type: 'school' as const, id })),
+  ]
+  const signupLinkUnit = leaderObreiroDestinations.length === 1 ? leaderObreiroDestinations[0] : null
   // Capturado pelas server actions (valor serializável, vai criptografado).
   const writeScope: InscricaoWriteScope = { canWrite, canWriteObreiro, isManagement, leaderSchoolIds, leaderMinistryIds, linkedMinistryIds }
 
@@ -997,13 +1005,17 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
     return result
   }
 
+  // Líder de uma unidade só: o link abre o formulário com ela já escolhida (a
+  // pessoa pode trocar). Gestão ou mais de uma unidade: formulário geral.
   async function handleCopyServirLink() {
     'use server'
-    const url = await getOrCreateShortLink({
-      organizationId: orgId,
-      targetPath: `/${slug}/servir`,
-      createdBy: user?.id ?? null,
-    })
+    const url = signupLinkUnit
+      ? await getStaffSignupLink({ orgId, slug, unit: signupLinkUnit, createdBy: user?.id ?? null })
+      : await getOrCreateShortLink({
+          organizationId: orgId,
+          targetPath: `/${slug}/servir`,
+          createdBy: user?.id ?? null,
+        })
     return { url }
   }
   async function enviarFormularioObreiroDireto(formData: FormData) {
@@ -1123,10 +1135,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
   // evita o convite ir parar em outro ministério por engano. Com mais de um
   // destino, a lista já vem filtrada só aos dele (nada muda no fluxo de
   // revisão: continua entrando como 'pendente' e passando pelo DH).
-  const leaderObreiroDestinations = isManagement ? [] : [
-    ...leaderMinistryIds.map(id => ({ type: 'ministry' as const, id })),
-    ...leaderSchoolIds.map(id => ({ type: 'school' as const, id })),
-  ]
+  // (leaderObreiroDestinations é calculado lá em cima, junto do escopo.)
   const fixedObreiroDestination = leaderObreiroDestinations.length === 1
     ? {
         type: leaderObreiroDestinations[0].type,
@@ -1804,7 +1813,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
           ) : null}
           linksObreiro={(
             <>
-              <ServirLinkCard slug={slug} />
+              <ServirLinkCard slug={slug} path={signupLinkUnit ? getStaffSignupPath(slug, signupLinkUnit) : undefined} />
               {visiblePublicMinistries.length > 0 && (
                 <MinistryLinkCard
                   orgSlug={slug}

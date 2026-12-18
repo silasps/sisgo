@@ -1,21 +1,15 @@
-import { createAdminClient } from '@/lib/supabase/admin'
 import { getOrCreateShortLink } from '@/lib/shortLinks'
 import type { UnitRef } from '@/lib/staff-loans'
 
 /**
- * Caminho do formulário de inscrição de obreiro pra divulgar a partir do
- * Quadro de Obreiros. Ministério com página pública (is_public + slug) usa o
- * formulário dele; sem página pública — a maioria — cai no formulário geral
- * /servir com a unidade já escolhida, que não depende de página pública.
- * Escola vai sempre pro geral com a escola escolhida: a inscrição chega pra
- * ela, não pro ministério vinculado.
+ * Caminho do formulário de inscrição de obreiro que o líder divulga (Quadro de
+ * Obreiros, Inscrições). Sempre o formulário geral /servir com a unidade de
+ * quem mandou já escolhida — a pessoa pode trocar se quiser. Não usa a página
+ * pública do ministério (/servir/<slug>/inscricao) porque lá o ministério vem
+ * travado. Escola também vai pro geral: a inscrição chega pra ela, não pro
+ * ministério vinculado.
  */
-export async function getStaffSignupPath(slug: string, unit: UnitRef): Promise<string> {
-  if (unit.type === 'ministry') {
-    const { data: m } = await createAdminClient().from('ministries')
-      .select('slug, is_public').eq('id', unit.id).maybeSingle()
-    if (m?.is_public && m.slug) return `/${slug}/servir/${m.slug}/inscricao`
-  }
+export function getStaffSignupPath(slug: string, unit: UnitRef): string {
   return `/${slug}/servir?destino=${unit.type}:${unit.id}`
 }
 
@@ -28,7 +22,7 @@ export async function getStaffSignupLink(params: {
 }): Promise<string> {
   return getOrCreateShortLink({
     organizationId: params.orgId,
-    targetPath: await getStaffSignupPath(params.slug, params.unit),
+    targetPath: getStaffSignupPath(params.slug, params.unit),
     createdBy: params.createdBy,
   })
 }

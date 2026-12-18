@@ -3,7 +3,9 @@
 import { useState, useEffect } from 'react'
 import { ExternalLink, Copy, Check, Code, ChevronDown, ChevronUp } from 'lucide-react'
 
-export function ServirLinkCard({ slug }: { slug: string }) {
+// path: líder de uma unidade só recebe o link com ela já escolhida (ver
+// lib/staff/signupLink); sem path, o formulário geral.
+export function ServirLinkCard({ slug, path }: { slug: string; path?: string }) {
   const [copied, setCopied] = useState<'link' | 'embed' | null>(null)
   const [showEmbed, setShowEmbed] = useState(false)
   const [origin, setOrigin] = useState('')
@@ -12,7 +14,8 @@ export function ServirLinkCard({ slug }: { slug: string }) {
     setOrigin(window.location.origin)
   }, [])
 
-  const publicUrl = `${origin}/${slug}/servir`
+  const publicPath = path ?? `/${slug}/servir`
+  const publicUrl = `${origin}${publicPath}`
   const embedUrl = `${origin}/${slug}/servir/embed`
 
   const embedSnippet = `<iframe
@@ -47,7 +50,7 @@ window.addEventListener('message', function(e) {
           </p>
         </div>
         <a
-          href={`/${slug}/servir`}
+          href={publicPath}
           target="_blank"
           rel="noopener noreferrer"
           className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-amber-700 bg-amber-100 hover:bg-amber-200 px-3 py-1.5 rounded-lg transition-colors"
