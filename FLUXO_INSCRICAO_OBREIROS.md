@@ -29,6 +29,15 @@ com o selo "🔗 Convite direto". Lógica compartilhada em
 `src/lib/staff/staffApplicationInvite.ts`. A partir daqui os dois fluxos
 convergem — mesmas fases 3-6 abaixo.
 
+**Regra (decidida em 2026-12-18): líder não manda pré-inscrição.** Se o
+líder de ministério/escola convida alguém de dentro da área dele, é porque
+a pessoa já mostrou interesse numa conversa — então vai sempre o formulário
+definitivo (o cartão "Convidar obreiro" no Quadro de Obreiros e o botão em
+`/inscricoes` não oferecem mais link de pré-inscrição para líder).
+Pré-inscrição fica só para quem chega por **página pública** (a pessoa vê e
+diz "quero servir") ou pelo **DH/gestão**, que continua com o link geral
+`/servir` em `/inscricoes`.
+
 ---
 
 ## 1. Pré-inscrição pública

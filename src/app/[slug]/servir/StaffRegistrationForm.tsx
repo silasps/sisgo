@@ -38,7 +38,7 @@ export function StaffRegistrationForm({
   initialLang?: string
   lockedMinistryId?: string
   lockedMinistryName?: string
-  /** "ministry:<id>" | "school:<id>" já escolhido — link do Quadro de Obreiros (ver lib/staff/signupLink). */
+  /** "ministry:<id>" | "school:<id>" já escolhido (?destino= na URL de /servir; links antigos do Quadro de Obreiros ainda usam). */
   defaultDestination?: string
 }) {
   const router = useRouter()
