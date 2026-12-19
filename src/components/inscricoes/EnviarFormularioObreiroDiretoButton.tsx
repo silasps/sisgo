@@ -50,6 +50,18 @@ export function EnviarFormularioObreiroDiretoButton({
   const [publicLinkState, setPublicLinkState] = useState<'idle' | 'loading' | 'copied' | 'error'>('idle')
   const [publicLinkError, setPublicLinkError] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState<{ name: string; phone: string } | null>(null)
+  const [linkCopied, setLinkCopied] = useState(false)
+
+  async function handleCopyResultLink() {
+    if (!result?.url) return
+    try {
+      await navigator.clipboard.writeText(result.url)
+      setLinkCopied(true)
+      setTimeout(() => setLinkCopied(false), 2500)
+    } catch {
+      window.prompt('Copie o link:', result.url)
+    }
+  }
 
   function handleCopyPublicLink() {
     if (!publicLinkAction) return
@@ -72,6 +84,7 @@ export function EnviarFormularioObreiroDiretoButton({
     setOpen(false)
     setResult(null)
     setSubmitted(null)
+    setLinkCopied(false)
     setPublicLinkState('idle')
     setPublicLinkError(null)
     if (result?.url) router.refresh()
@@ -126,12 +139,15 @@ export function EnviarFormularioObreiroDiretoButton({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">E-mail</label>
-              <input name="email" type="email" defaultValue={defaults?.email} placeholder="email@exemplo.com" className={INPUT} />
-              <p className="text-xs text-gray-400 mt-1">Sem e-mail, o link é gerado e copiado mesmo assim — envie manualmente (WhatsApp, por exemplo).</p>
+              <InternationalPhoneField phoneName="phone" label="WhatsApp" accentRing="ring-violet-400" defaultPhone={defaults?.phone} />
+              <p className="text-xs text-gray-400 mt-1">Com o WhatsApp preenchido, o próximo passo já abre a conversa com a pessoa e o link pronto pra enviar.</p>
             </div>
 
-            <InternationalPhoneField phoneName="phone" accentRing="ring-violet-400" defaultPhone={defaults?.phone} />
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">E-mail <span className="font-normal text-gray-400">(opcional)</span></label>
+              <input name="email" type="email" defaultValue={defaults?.email} placeholder="email@exemplo.com" className={INPUT} />
+              <p className="text-xs text-gray-400 mt-1">Se preencher, também mandamos o link por e-mail.</p>
+            </div>
 
             {!fixedDestination && (ministries.length > 0 || schools.length > 0) && (
               <div>
@@ -171,7 +187,7 @@ export function EnviarFormularioObreiroDiretoButton({
               </button>
               <button type="submit" disabled={isPending}
                 className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-violet-500 hover:bg-violet-600 disabled:opacity-60 rounded-lg transition-colors">
-                {isPending ? 'Enviando…' : 'Enviar formulário'}
+                {isPending ? 'Gerando link…' : 'Gerar link do formulário'}
               </button>
             </div>
           </form>
@@ -179,11 +195,8 @@ export function EnviarFormularioObreiroDiretoButton({
           <div className="p-5 space-y-4">
             <div className="flex items-center gap-2 text-green-700">
               <CheckCircle2 className="size-5" />
-              <p className="text-sm font-semibold">Formulário criado e link copiado!</p>
+              <p className="text-sm font-semibold">Link do formulário pronto!</p>
             </div>
-            {result.emailWarning === 'sem_email_candidato' && (
-              <p className="text-xs text-amber-700"><AlertTriangle className="size-3.5 inline -mt-0.5" /> Sem e-mail informado — envie o link manualmente (WhatsApp, por exemplo).</p>
-            )}
             {result.emailWarning === 'quota_atingida' && (
               <p className="text-xs text-amber-700"><AlertTriangle className="size-3.5 inline -mt-0.5" /> Limite de e-mails do sistema atingido — envie o link manualmente.</p>
             )}
@@ -191,25 +204,32 @@ export function EnviarFormularioObreiroDiretoButton({
               <p className="text-xs text-amber-700"><AlertTriangle className="size-3.5 inline -mt-0.5" /> O e-mail não pôde ser enviado — envie o link manualmente.</p>
             )}
             {!result.emailWarning && (
-              <p className="text-xs text-gray-500">Também enviamos por e-mail para a pessoa.</p>
+              <p className="text-xs text-gray-500">Também mandamos por e-mail para a pessoa.</p>
             )}
             <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
               <LinkIcon className="size-3.5 text-gray-400 flex-shrink-0" />
-              <span className="text-xs text-gray-600 truncate">{result.url}</span>
+              <span className="min-w-0 flex-1 text-xs text-gray-600 truncate">{result.url}</span>
+              <button type="button" onClick={handleCopyResultLink}
+                className="flex-shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-violet-700 hover:text-violet-900">
+                <Copy className="size-3.5" /> {linkCopied ? 'Copiado!' : 'Copiar'}
+              </button>
             </div>
             {(() => {
+              // Com o número, abre a conversa da pessoa; sem número, o
+              // WhatsApp pede pra escolher o contato — a mensagem vai pronta.
               const digits = submitted?.phone ? whatsappDigits(submitted.phone) : ''
-              if (!digits) return null
-              const text = encodeURIComponent(`Olá${submitted?.name ? ` ${submitted.name.split(' ')[0]}` : ''}! Segue o link para você se inscrever: ${result.url}`)
+              const firstName = submitted?.name ? ` ${submitted.name.trim().split(' ')[0]}` : ''
+              const destino = fixedDestination ? ` para servir em ${fixedDestination.label}` : ''
+              const text = encodeURIComponent(`Olá${firstName}! Segue o link do formulário de inscrição${destino}: ${result.url}`)
               return (
                 <a href={`https://wa.me/${digits}?text=${text}`} target="_blank" rel="noopener noreferrer"
                   className="flex items-center justify-center gap-2 w-full px-4 py-2.5 text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-lg transition-colors">
-                  <MessageCircle className="size-4" /> Enviar por WhatsApp
+                  <MessageCircle className="size-4" /> {digits ? 'Enviar pelo WhatsApp' : 'Enviar pelo WhatsApp (escolher contato)'}
                 </a>
               )
             })()}
             <button type="button" onClick={handleClose}
-              className="w-full px-4 py-2.5 text-sm font-semibold text-white bg-violet-500 hover:bg-violet-600 rounded-lg transition-colors">
+              className="w-full px-4 py-2.5 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
               Concluir
             </button>
           </div>
