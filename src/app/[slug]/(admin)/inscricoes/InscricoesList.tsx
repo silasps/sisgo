@@ -111,6 +111,8 @@ type Props = {
   hideAlunoTipo: boolean
   linksAluno: ReactNode
   linksObreiro: ReactNode
+  /** Card "Convidar obreiro" (o mesmo do Quadro de Obreiros), no topo da aba Obreiros. */
+  inviteObreiro?: ReactNode
   openClasses: OpenClassOption[]
   allSchools: Array<{ id: string; name: string }>
   allMinistries: Array<{ id: string; name: string }>
@@ -530,6 +532,7 @@ export function InscricoesList({
   hideAlunoTipo,
   linksAluno,
   linksObreiro,
+  inviteObreiro,
   openClasses,
   allSchools,
   allMinistries,
@@ -720,6 +723,8 @@ export function InscricoesList({
         </div>
         )}
       </div>
+
+      {tab === 'obreiro' && inviteObreiro}
 
       {/* Chips: etapa do processo (onde) */}
       <div className="flex gap-1.5 overflow-x-auto scrollbar-none">

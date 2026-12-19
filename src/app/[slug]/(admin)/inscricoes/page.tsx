@@ -6,6 +6,7 @@ import { Header } from '@/components/layout/Header'
 import { notFound, redirect } from 'next/navigation'
 import { NovaPreInscricaoButton, NovaPreInscricaoObreiroButton } from './InscricoesModals'
 import { EnviarFormularioObreiroDiretoButton } from '@/components/inscricoes/EnviarFormularioObreiroDiretoButton'
+import { StaffInviteCard } from '@/components/staff/StaffInviteCard'
 import { getInviteLinkAction } from '@/lib/staff/inviteLinkActions'
 import { getActiveInviteLinks } from '@/lib/staff/inviteLinks'
 import { getOrCreateShortLink } from '@/lib/shortLinks'
@@ -1763,27 +1764,6 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
                 schools={allSchools}
               />
             )}
-            {canWriteObreiro && (
-              <EnviarFormularioObreiroDiretoButton
-                slug={slug}
-                action={enviarFormularioObreiroDireto}
-                ministries={inviteMinistries}
-                schools={inviteSchools}
-                fixedDestination={fixedMinistryId ? {
-                  type: 'ministry',
-                  id: fixedMinistryId,
-                  label: allMinistries.find(m => m.id === fixedMinistryId)?.name ?? 'seu ministério',
-                } : undefined}
-                publicLinkAction={isManagement ? handleCopyServirLink : undefined}
-                inviteLinkAction={getInviteLinkAction.bind(null, slug)}
-                inviteLinksPreload={getActiveInviteLinks(slug, orgId, fixedMinistryId
-                  ? [{ type: 'ministry', id: fixedMinistryId }]
-                  : [
-                      ...inviteMinistries.map(m => ({ type: 'ministry' as const, id: m.id })),
-                      ...inviteSchools.map(sc => ({ type: 'school' as const, id: sc.id })),
-                    ])}
-              />
-            )}
           </div>
         }
       />
@@ -1806,9 +1786,12 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
               schools={visiblePublicSchools.map(s => ({ slug: s.slug, name: s.name }))}
             />
           ) : null}
-          linksObreiro={(
+          // Links públicos de PRÉ-inscrição (geral e por ministério) são da
+          // gestão: líder não usa pré-inscrição — convida pelo card acima, com
+          // o link fixo da unidade (regra de 2026-12-18).
+          linksObreiro={isManagement ? (
             <>
-              {isManagement && <ServirLinkCard slug={slug} />}
+              <ServirLinkCard slug={slug} />
               {visiblePublicMinistries.length > 0 && (
                 <MinistryLinkCard
                   orgSlug={slug}
@@ -1816,7 +1799,33 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
                 />
               )}
             </>
-          )}
+          ) : null}
+          inviteObreiro={canWriteObreiro ? (
+            <StaffInviteCard unitLabel={fixedMinistryId ? allMinistries.find(m => m.id === fixedMinistryId)?.name : undefined}>
+              <EnviarFormularioObreiroDiretoButton
+                buttonLabel="Convidar"
+                alwaysShowLabel
+                buttonClassName="inline-flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-violet-700 whitespace-nowrap"
+                slug={slug}
+                action={enviarFormularioObreiroDireto}
+                ministries={inviteMinistries}
+                schools={inviteSchools}
+                fixedDestination={fixedMinistryId ? {
+                  type: 'ministry',
+                  id: fixedMinistryId,
+                  label: allMinistries.find(m => m.id === fixedMinistryId)?.name ?? 'seu ministério',
+                } : undefined}
+                publicLinkAction={isManagement ? handleCopyServirLink : undefined}
+                inviteLinkAction={getInviteLinkAction.bind(null, slug)}
+                inviteLinksPreload={getActiveInviteLinks(slug, orgId, fixedMinistryId
+                  ? [{ type: 'ministry', id: fixedMinistryId }]
+                  : [
+                      ...inviteMinistries.map(m => ({ type: 'ministry' as const, id: m.id })),
+                      ...inviteSchools.map(sc => ({ type: 'school' as const, id: sc.id })),
+                    ])}
+              />
+            </StaffInviteCard>
+          ) : null}
           openClasses={openClasses.map(c => ({
             id: c.id,
             school_id: c.school_id,
