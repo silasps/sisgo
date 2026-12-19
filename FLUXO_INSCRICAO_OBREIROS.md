@@ -38,6 +38,34 @@ Pré-inscrição fica só para quem chega por **página pública** (a pessoa vê
 diz "quero servir") ou pelo **DH/gestão**, que continua com o link geral
 `/servir` em `/inscricoes`.
 
+### 1.2 Link fixo da unidade (decidido em 2026-12-18)
+
+Na mesma janela do convite direto ("Convidar" no Quadro de Obreiros,
+"Enviar formulário direto" em `/inscricoes`) há duas opções:
+
+1. **Enviar para uma pessoa** — o líder digita nome (WhatsApp/e-mail
+   opcionais) e manda o link pessoal (seção 1.1).
+2. **Link para divulgar** — um link fixo por ministério/escola, que o líder
+   manda pra quantas pessoas quiser. Quem abre se candidata
+   **obrigatoriamente** pra aquela unidade (destino travado) e vai direto pro
+   formulário definitivo, sem pré-inscrição.
+
+Como funciona (`src/lib/staff/inviteLinks.ts`, `inviteLinkActions.ts`,
+página `src/app/[slug]/inscricao-obreiro/[code]`, migration 183):
+- A página pede só nome, WhatsApp e e-mail antes de criar qualquer coisa —
+  abrir o link (inclusive a prévia do WhatsApp) não cria inscrição. Depois
+  cria o convite igual ao da seção 1.1 (`sendDirectStaffInvite`, com
+  `created_by` = quem gerou o link e `invite_link_id`) e leva a pessoa pro
+  `/formulario-obreiro/[token]` já preenchido; o link pessoal também vai por
+  e-mail pra ela continuar depois.
+- Mesma pessoa (e-mail ou WhatsApp) com inscrição aberta na unidade:
+  continua a mesma (rascunho → volta pro formulário; já enviado → aviso;
+  pré-inscrição pública esperando contato → segue dela).
+- "Gerar novo link" desativa o anterior (`revoked_at`); quem já começou
+  continua. Gera/vê o link: gestão, DH ou líder da unidade.
+- Em `/inscricoes` aparece com o selo "🔗 Link de convite — {quem gerou}".
+- O resto do processo (recomendações, verificações, aprovação) não muda.
+
 ---
 
 ## 1. Pré-inscrição pública

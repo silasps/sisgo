@@ -15,6 +15,8 @@ import { getSchoolLink } from '@/lib/auth/unit-access'
 import { MultiSelectModal } from '@/components/ui/MultiSelectModal'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import { EnviarFormularioObreiroDiretoButton } from '@/components/inscricoes/EnviarFormularioObreiroDiretoButton'
+import { getInviteLinkAction } from '@/lib/staff/inviteLinkActions'
+import { getActiveInviteLinks } from '@/lib/staff/inviteLinks'
 import { setTeacherLodgingAccess, getTeacherLodgingAccessMap } from '@/lib/school/teacherVisitRequests'
 import { StaffInviteCard } from '@/components/staff/StaffInviteCard'
 import { getOpenStaffCandidatesForUnit } from '@/lib/staff/unitCandidates'
@@ -371,7 +373,9 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
             slug={slug}
             action={handleEnviarFormularioDireto}
             fixedDestination={{ type: 'school', id, label: escola?.name ?? 'esta escola' }}
-            buttonLabel="Enviar formulário"
+            inviteLinkAction={getInviteLinkAction.bind(null, slug)}
+            inviteLinksPreload={getActiveInviteLinks(slug, orgId, [{ type: 'school', id }])}
+            buttonLabel="Convidar"
             alwaysShowLabel
             buttonClassName="inline-flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-violet-700 whitespace-nowrap"
           />

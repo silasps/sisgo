@@ -6,6 +6,8 @@ import { Header } from '@/components/layout/Header'
 import { notFound, redirect } from 'next/navigation'
 import { NovaPreInscricaoButton, NovaPreInscricaoObreiroButton } from './InscricoesModals'
 import { EnviarFormularioObreiroDiretoButton } from '@/components/inscricoes/EnviarFormularioObreiroDiretoButton'
+import { getInviteLinkAction } from '@/lib/staff/inviteLinkActions'
+import { getActiveInviteLinks } from '@/lib/staff/inviteLinks'
 import { getOrCreateShortLink } from '@/lib/shortLinks'
 import { getEmailQuota } from '@/lib/email/getEmailQuota'
 import { getRolePreview } from '@/lib/role-preview'
@@ -58,6 +60,8 @@ type InscricaoItem = {
   backgroundChecks?: BackgroundCheckRow[]
   assumedByName?: string | null
   createdByName?: string | null
+  /** Entrou pelo link fixo da unidade (lib/staff/inviteLinks), não por convite individual. */
+  viaInviteLink?: boolean
   refSummary?: RefSummary | null
   pastorSkipped?: boolean
   hospedagemSkipped?: boolean
@@ -1239,7 +1243,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       .order('applied_at', { ascending: false }),
     sb
       .from('staff_interest_forms')
-      .select('id, full_name, email, phone, message, status, created_at, responded_at, refusal_reason, reviewed_by, ministry_id, school_id, person_id, assumed_by, assumed_at, created_by, student_staff_request_id, ministries(name), schools(name), staff_applications(id, status, form_data, token)')
+      .select('id, full_name, email, phone, message, status, created_at, responded_at, refusal_reason, reviewed_by, ministry_id, school_id, person_id, assumed_by, assumed_at, created_by, student_staff_request_id, invite_link_id, ministries(name), schools(name), staff_applications(id, status, form_data, token)')
       .eq('organization_id', orgId)
       .order('created_at', { ascending: false }),
   ])
@@ -1368,6 +1372,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       assumed_by: string | null; assumed_at: string | null
       created_by: string | null
       student_staff_request_id: string | null
+      invite_link_id: string | null
       ministries: { name: string } | null
       schools: { name: string } | null
       staff_applications: { id: string; status: string; form_data: Record<string, unknown> | null; token: string | null }[] | null
@@ -1428,6 +1433,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
           ministryId: r.ministry_id,
           staffApplicationId: appRow?.id ?? null,
           hasFormData: appRow ? (appRow.form_data !== null && Object.keys(appRow.form_data as object).length > 1) : false,
+          viaInviteLink: !!r.invite_link_id,
         }
         items.push(item)
         if (r.assumed_by) assumedLookups.push({ item, userId: r.assumed_by })
@@ -1723,6 +1729,10 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
     .sort((a, b) => new Date(b.recusadoEm).getTime() - new Date(a.recusadoEm).getTime())
     .slice(0, 30)
 
+  // Unidades do convite de obreiro (seletor da janela e links já existentes).
+  const inviteMinistries = fixedMinistryId ? [] : isManagement ? allMinistries : allMinistries.filter(m => leaderMinistryIds.includes(m.id))
+  const inviteSchools = fixedMinistryId ? [] : isManagement ? allSchools : allSchools.filter(sc => leaderSchoolIds.includes(sc.id))
+
   return (
     <>
       <Header
@@ -1757,14 +1767,21 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
               <EnviarFormularioObreiroDiretoButton
                 slug={slug}
                 action={enviarFormularioObreiroDireto}
-                ministries={fixedMinistryId ? [] : isManagement ? allMinistries : allMinistries.filter(m => leaderMinistryIds.includes(m.id))}
-                schools={fixedMinistryId ? [] : isManagement ? allSchools : allSchools.filter(sc => leaderSchoolIds.includes(sc.id))}
+                ministries={inviteMinistries}
+                schools={inviteSchools}
                 fixedDestination={fixedMinistryId ? {
                   type: 'ministry',
                   id: fixedMinistryId,
                   label: allMinistries.find(m => m.id === fixedMinistryId)?.name ?? 'seu ministério',
                 } : undefined}
                 publicLinkAction={isManagement ? handleCopyServirLink : undefined}
+                inviteLinkAction={getInviteLinkAction.bind(null, slug)}
+                inviteLinksPreload={getActiveInviteLinks(slug, orgId, fixedMinistryId
+                  ? [{ type: 'ministry', id: fixedMinistryId }]
+                  : [
+                      ...inviteMinistries.map(m => ({ type: 'ministry' as const, id: m.id })),
+                      ...inviteSchools.map(sc => ({ type: 'school' as const, id: sc.id })),
+                    ])}
               />
             )}
           </div>

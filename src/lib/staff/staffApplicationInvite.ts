@@ -6,7 +6,11 @@ import { getPersonPrefillData } from '@/lib/people/getPersonPrefillData'
 import { getCompletedInstitutionSchools } from '@/lib/people/getCompletedInstitutionSchools'
 import { headers as nextHeaders } from 'next/headers'
 
-export type StaffInviteResult = { url?: string; error?: string; emailWarning?: string; emailErrorDetail?: string }
+export type StaffInviteResult = {
+  url?: string; error?: string; emailWarning?: string; emailErrorDetail?: string
+  /** Caminho (sem domínio) de /formulario-obreiro/[token] — pra quem redireciona a pessoa direto pra lá. */
+  formPath?: string
+}
 
 type SendFormLinkParams = {
   slug: string
@@ -84,7 +88,7 @@ async function sendFormLink(params: SendFormLinkParams): Promise<StaffInviteResu
     createdBy: null,
   })
 
-  return { url: shortUrl, emailWarning, emailErrorDetail }
+  return { url: shortUrl, emailWarning, emailErrorDetail, formPath: `/${params.slug}/formulario-obreiro/${params.token}` }
 }
 
 // Reenvia o link de um formulário já disponibilizado antes (reaproveita o
@@ -317,6 +321,8 @@ type DirectInviteParams = {
   createdBy: string | null
   /** Readmissão: já sabemos quem é — não depende do e-mail/telefone bater. */
   personId?: string | null
+  /** Veio pelo link fixo da unidade (staff_invite_links) — ver lib/staff/inviteLinks. */
+  inviteLinkId?: string | null
 }
 
 // Fluxo 2: líder/DH já conversou com a pessoa fora do sistema e envia o
@@ -340,6 +346,7 @@ export async function sendDirectStaffInvite(params: DirectInviteParams): Promise
       message: params.message?.trim() || null,
       status: 'formulario_enviado',
       created_by: params.createdBy,
+      invite_link_id: params.inviteLinkId ?? null,
     })
     .select('id')
     .single()

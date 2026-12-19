@@ -1,11 +1,13 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { Suspense, useCallback, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Modal } from '@/components/ui/Modal'
 import { InternationalPhoneField } from '@/components/ui/InternationalPhoneField'
-import { AlertTriangle, CheckCircle2, Link as LinkIcon, Send, Copy, MessageCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Link as LinkIcon, Send, Copy, MessageCircle, UserRound, Link2 } from 'lucide-react'
 import { whatsappDigits } from '@/lib/phone'
+import { InviteLinkLoading, InviteLinkPanel, type InviteLinkAction, type InviteLinksPreload } from './InviteLinkPanel'
+import type { InviteLinkInfo } from '@/lib/staff/inviteLinks'
 
 type MinistryOption = { id: string; name: string }
 type SchoolOption = { id: string; name: string }
@@ -35,13 +37,20 @@ type Props = {
   defaults?: { fullName?: string; email?: string; phone?: string }
   modalTitle?: string
   modalSubtitle?: string
+  // Link fixo da unidade (lib/staff/inviteLinks): segunda opção da janela —
+  // o líder manda um link só e quem abrir já preenche tudo, com o destino
+  // travado. Ausente onde o convite é pra uma pessoa específica (readmissão).
+  inviteLinkAction?: InviteLinkAction
+  // Links que já existem, buscados pela página em segundo plano (promise sem
+  // await): a aba "Link para divulgar" mostra na hora, sem ir ao servidor.
+  inviteLinksPreload?: InviteLinksPreload
 }
 
 const INPUT = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400'
 
 export function EnviarFormularioObreiroDiretoButton({
   action, ministries = [], schools = [], fixedDestination, buttonClassName, buttonLabel, publicLinkAction, alwaysShowLabel,
-  defaults, modalTitle, modalSubtitle,
+  defaults, modalTitle, modalSubtitle, inviteLinkAction, inviteLinksPreload,
 }: Props) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -51,6 +60,13 @@ export function EnviarFormularioObreiroDiretoButton({
   const [publicLinkError, setPublicLinkError] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState<{ name: string; phone: string } | null>(null)
   const [linkCopied, setLinkCopied] = useState(false)
+  const [mode, setMode] = useState<'pessoa' | 'link'>('pessoa')
+  // Link gerado/trocado nesta tela — fica aqui (e não no painel, que some ao
+  // fechar a janela) pra reabrir já com o atual, não com o da carga da página.
+  const [knownLinks, setKnownLinks] = useState<Record<string, InviteLinkInfo>>({})
+  const rememberLink = useCallback((destination: string, info: InviteLinkInfo) => {
+    setKnownLinks(k => ({ ...k, [destination]: info }))
+  }, [])
 
   async function handleCopyResultLink() {
     if (!result?.url) return
@@ -87,6 +103,7 @@ export function EnviarFormularioObreiroDiretoButton({
     setLinkCopied(false)
     setPublicLinkState('idle')
     setPublicLinkError(null)
+    setMode('pessoa')
     if (result?.url) router.refresh()
   }
 
@@ -113,8 +130,53 @@ export function EnviarFormularioObreiroDiretoButton({
       </button>
 
       <Modal open={open} onClose={handleClose} title={modalTitle ?? 'Enviar formulário definitivo de obreiro'}
-        subtitle={modalSubtitle ?? 'Use quando você já conversou com a pessoa fora do sistema — pula a pré-inscrição pública.'}>
-        {publicLinkAction && !result?.url && (
+        subtitle={modalSubtitle ?? 'Use quando você já conversou com a pessoa fora do sistema — pula a pré-inscrição pública.'}
+        hideFooter>
+        {inviteLinkAction && !result?.url && (
+          <div className="mx-5 mt-4 grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1" role="tablist" aria-label="Como convidar">
+            {([
+              { key: 'pessoa', label: 'Enviar para uma pessoa', icon: UserRound },
+              { key: 'link', label: 'Link para divulgar', icon: Link2 },
+            ] as const).map(t => (
+              <button key={t.key} type="button" role="tab" aria-selected={mode === t.key} onClick={() => setMode(t.key)}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-semibold transition-colors ${
+                  mode === t.key ? 'bg-white text-violet-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                }`}>
+                <t.icon className="size-3.5" /> {t.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {inviteLinkAction && mode === 'link' && !result?.url ? (
+          <div className="p-5 space-y-5">
+            <Suspense fallback={<InviteLinkLoading />}>
+              <InviteLinkPanel action={inviteLinkAction} preload={inviteLinksPreload} known={knownLinks} onLink={rememberLink}
+                fixedDestination={fixedDestination} ministries={ministries} schools={schools} />
+            </Suspense>
+            {publicLinkAction && (
+              <div className="rounded-lg border border-gray-200 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs text-gray-500">
+                    Pré-inscrição geral, sem destino definido (gestão/DH) — a pessoa escolhe a área e o DH faz o contato.
+                  </p>
+                  <button type="button" onClick={handleCopyPublicLink} disabled={publicLinkState === 'loading'}
+                    className="flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-60 transition-colors whitespace-nowrap">
+                    <Copy className="size-3.5" />
+                    {publicLinkState === 'copied' ? 'Copiado!' : publicLinkState === 'loading' ? 'Gerando…' : publicLinkState === 'error' ? 'Ver motivo' : 'Copiar link'}
+                  </button>
+                </div>
+                {publicLinkState === 'error' && publicLinkError && (
+                  <p className="text-xs text-amber-700 mt-2"><AlertTriangle className="size-3.5 inline -mt-0.5" /> {publicLinkError}</p>
+                )}
+              </div>
+            )}
+            <button type="button" onClick={handleClose}
+              className="w-full px-4 py-2.5 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
+              Fechar
+            </button>
+          </div>
+        ) : null}
+        {!inviteLinkAction && publicLinkAction && !result?.url && (
           <div className="mx-5 mt-4 rounded-lg border border-violet-100 bg-violet-50 px-3 py-2.5">
             <div className="flex items-center justify-between gap-3">
               <p className="text-xs text-violet-700">
@@ -131,7 +193,7 @@ export function EnviarFormularioObreiroDiretoButton({
             )}
           </div>
         )}
-        {!result?.url ? (
+        {inviteLinkAction && mode === 'link' && !result?.url ? null : !result?.url ? (
           <form onSubmit={handleSubmit} className="space-y-4 p-5">
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Nome completo *</label>
