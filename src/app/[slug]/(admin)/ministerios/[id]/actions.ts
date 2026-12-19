@@ -384,7 +384,7 @@ const TRANSFER_OPEN_STATUSES = ['pendente_destino', 'aceito_destino', 'rejeitado
 async function notifyTransfer(
   sb: AdminClient,
   transferId: string,
-  event: 'pedida' | 'respondida',
+  event: 'pedida' | 'respondida' | 'cancelada',
   actorId: string,
 ) {
   try {
@@ -408,12 +408,19 @@ async function notifyTransfer(
     const send = (userIds: string[], title: string, body: string, url: string) =>
       sendPushToUsers([...new Set(userIds)].filter(id => id !== actorId), { title, body, data: { url } })
 
-    if (event === 'pedida') {
+    const destLeaderIds = async () => {
       const { data: leaders } = toSchool
         ? await sb.from('school_leaders').select('user_id').eq('school_id', toId)
         : await sb.from('ministry_leaders').select('user_id').eq('ministry_id', toId)
-      await send((leaders ?? []).map(l => l.user_id as string), 'Transferência de obreiro',
+      return (leaders ?? []).map(l => l.user_id as string)
+    }
+    if (event === 'pedida') {
+      await send(await destLeaderIds(), 'Transferência de obreiro',
         `${personName}, de ${nameOf(t.from_ministry_id)}, foi indicado(a) para ${toName}. Responda na equipe.`,
+        `/${org?.slug}/${toSchool ? 'escolas' : 'ministerios'}/${toId}/equipe`)
+    } else if (event === 'cancelada') {
+      await send(await destLeaderIds(), 'Transferência cancelada',
+        `O líder de ${nameOf(t.from_ministry_id)} desistiu de transferir ${personName} para ${toName}.`,
         `/${org?.slug}/${toSchool ? 'escolas' : 'ministerios'}/${toId}/equipe`)
     } else {
       const { getDhUserIds } = await import('@/lib/processes')
@@ -427,7 +434,11 @@ async function notifyTransfer(
   }
 }
 
-/** Destino: outro ministério ou uma escola (migration 184). */
+/**
+ * Destino: outro ministério ou uma escola (migration 184). `reason` = motivo
+ * da saída; `evaluation`/`senderReport` = avaliação do líder que envia
+ * (migration 185, lib/staff/transferEvaluation).
+ */
 export async function requestTransfer(data: {
   organizationId: string
   personId: string
@@ -435,6 +446,8 @@ export async function requestTransfer(data: {
   to: { type: 'ministry' | 'school'; id: string }
   requestedBy: string
   reason: string | null
+  evaluation?: Array<{ key: string; label: string; score: number }> | null
+  senderReport?: string | null
 }) {
   const sb = createAdminClient()
   const { data: row, error } = await sb.from('ministry_transfers').insert({
@@ -446,6 +459,8 @@ export async function requestTransfer(data: {
     to_school_id:     data.to.type === 'school' ? data.to.id : null,
     requested_by:     data.requestedBy,
     reason:           data.reason,
+    evaluation:       data.evaluation ?? null,
+    sender_report:    data.senderReport ?? null,
   }).select('id').single()
   if (error) throw new Error(error.message)
   await notifyTransfer(sb, row.id, 'pedida', data.requestedBy)
@@ -549,13 +564,20 @@ export async function confirmTransferAsDH(
   }
 }
 
-export async function cancelTransfer(transferId: string, userId: string) {
+/**
+ * Desiste da transferência enquanto o DH não decidiu. Sem `fromMinistryId`,
+ * só quem pediu cancela; com ele (líder do ministério de origem, conferido
+ * pela página), qualquer líder de lá cancela. O líder de destino é avisado.
+ */
+export async function cancelTransfer(transferId: string, userId: string, fromMinistryId?: string) {
   const sb = createAdminClient()
-  await sb.from('ministry_transfers')
+  let query = sb.from('ministry_transfers')
     .update({ status: 'cancelado', updated_at: new Date().toISOString() })
     .eq('id', transferId)
-    .eq('requested_by', userId)
     .in('status', TRANSFER_OPEN_STATUSES)
+  query = fromMinistryId ? query.eq('from_ministry_id', fromMinistryId) : query.eq('requested_by', userId)
+  const { data } = await query.select('id').maybeSingle()
+  if (data) await notifyTransfer(sb, transferId, 'cancelada', userId)
 }
 
 // ── Líder/DH: envia formulário definitivo de obreiro direto, sem pré-inscrição

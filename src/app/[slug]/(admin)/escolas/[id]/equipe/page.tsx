@@ -19,6 +19,7 @@ import { getInviteLinkAction } from '@/lib/staff/inviteLinkActions'
 import { getActiveInviteLinks } from '@/lib/staff/inviteLinks'
 import { setTeacherLodgingAccess, getTeacherLodgingAccessMap } from '@/lib/school/teacherVisitRequests'
 import { StaffInviteCard } from '@/components/staff/StaffInviteCard'
+import { TransferEvaluationView } from '@/components/staff/TransferEvaluationView'
 import { getOpenStaffCandidatesForUnit } from '@/lib/staff/unitCandidates'
 import { UnitCandidatesCard } from '@/components/staff/UnitCandidatesCard'
 import { getOpenTerminationsForUnit, getUnitPeople } from '@/lib/staff/termination'
@@ -462,7 +463,8 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
               <li key={t.id} className="border border-amber-100 rounded-lg p-3 space-y-2">
                 <p className="text-sm font-medium text-gray-800">{t.personName}</p>
                 <p className="text-xs text-gray-500">Vindo de: {t.from.name} · pedido por {t.requesterName}</p>
-                {t.reason && <p className="text-xs text-gray-400 italic">&ldquo;{t.reason}&rdquo;</p>}
+                {t.reason && <p className="text-xs text-gray-600"><span className="font-medium text-gray-700">Motivo da saída:</span> {t.reason}</p>}
+                <TransferEvaluationView scores={t.evaluation} report={t.senderReport} fromName={t.from.name} />
                 <form action={handleRespondTransfer} className="flex gap-2 pt-1">
                   <input type="hidden" name="transfer_id" value={t.id} />
                   <input name="notes" placeholder="Observação (opcional)" className="flex-1 border border-gray-300 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-400" />

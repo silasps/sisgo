@@ -18,6 +18,7 @@ import { notifyFinancePendency } from '@/lib/finance/notifyFinancePendency'
 import { PersonFinanceBadge } from '@/components/finance/PersonFinanceBadge'
 import { ProcessMoveTypeTag, ProcessStatusBadge } from '@/components/processos/ProcessosCard'
 import { ProcessDecisionForm } from '@/components/processos/ProcessDecisionForm'
+import { TransferEvaluationView } from '@/components/staff/TransferEvaluationView'
 import { confirmTransferAsDH } from '../ministerios/[id]/actions'
 
 type Props = {
@@ -160,12 +161,13 @@ function ProcessCard({ item, finance, decideAction, roleOptions, todayStr }: {
 
       {(item.reason || item.leaderNotes) && (
         <div className="space-y-1 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">
-          {item.reason && <p><span className="font-medium text-gray-700">Motivo do pedido:</span> {item.reason}</p>}
+          {item.reason && <p><span className="font-medium text-gray-700">{item.kind === 'transferencia' ? 'Motivo da saída' : 'Motivo do pedido'}:</span> {item.reason}</p>}
           {item.leaderNotes && (
             <p><span className="font-medium text-gray-700">{item.kind === 'emprestimo' ? 'Líder atual' : 'Líder de destino'}:</span> {item.leaderNotes}</p>
           )}
         </div>
       )}
+      <TransferEvaluationView scores={item.evaluation} report={item.senderReport} fromName={item.from.name} />
 
       <p className={`text-xs ${item.stage === 'dh' ? 'font-medium text-purple-800' : 'text-purple-700/80'}`}>{nextStepText(item)}</p>
 

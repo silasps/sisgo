@@ -28,6 +28,9 @@ import { getOpenProcessesForUnit, getServingUnitNames, isSameUnit } from '@/lib/
 import type { UnitRef } from '@/lib/staff-loans'
 import { StaffRequestPersonField } from '@/components/staff/StaffRequestPersonField'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
+import { TransferEvaluationView } from '@/components/staff/TransferEvaluationView'
+import { SENDER_REPORT_MIN, asTransferScores, parseTransferScores } from '@/lib/staff/transferEvaluation'
 import { OutgoingLoansCard, SentLoansCard } from '@/components/processos/UnitLoanCards'
 
 type Props = {
@@ -65,6 +68,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
     to_unit_type: string; to_ministry_id: string | null; to_school_id: string | null
     reason: string | null; status: string; created_at: string
     dest_notes: string | null; dh_notes: string | null
+    evaluation: unknown; sender_report: string | null; requested_by: string
   }
 
   // As 5 consultas abaixo não dependem uma da outra (nenhuma usa o resultado
@@ -82,7 +86,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
       .order('joined_at', { ascending: true }),
     supabase.from('ministry_roles').select('id, name').eq('ministry_id', id),
     sbAdmin.from('ministry_transfers')
-      .select('id, person_id, from_ministry_id, to_unit_type, to_ministry_id, to_school_id, reason, status, created_at, dest_notes, dh_notes')
+      .select('id, person_id, from_ministry_id, to_unit_type, to_ministry_id, to_school_id, reason, status, created_at, dest_notes, dh_notes, evaluation, sender_report, requested_by')
       .eq('organization_id', orgId)
       .or(`from_ministry_id.eq.${id},to_ministry_id.eq.${id}`)
       .order('created_at', { ascending: false })
@@ -326,8 +330,21 @@ export default async function EquipePage({ params, searchParams }: Props) {
     const personId = formData.get('person_id') as string
     const [toType, toId] = ((formData.get('destination') as string) ?? '').split(':')
     const reason = (formData.get('reason') as string)?.trim() || null
-    if (!personId || !toId || (toType !== 'ministry' && toType !== 'school')) return
-    await requestTransfer({ organizationId: orgId, personId, fromMinistryId: id, to: { type: toType, id: toId }, requestedBy: user.id, reason })
+    const senderReport = (formData.get('sender_report') as string)?.trim() || ''
+    const evaluation = parseTransferScores(formData)
+    // O formulário já exige tudo; aqui é a garantia do lado do servidor.
+    const problem = !personId || !toId || (toType !== 'ministry' && toType !== 'school') ? 'Escolha para onde transferir.'
+      : !reason ? 'Explique o motivo da saída.'
+      : !evaluation ? 'Dê uma nota de 0 a 10 em cada item da avaliação.'
+      : senderReport.length < SENDER_REPORT_MIN ? `Descreva a pessoa com pelo menos ${SENDER_REPORT_MIN} caracteres.`
+      : null
+    if (problem || (toType !== 'ministry' && toType !== 'school')) {
+      redirect(`/${slug}/ministerios/${id}/equipe?erro=${encodeURIComponent(problem ?? 'Escolha para onde transferir.')}`)
+    }
+    await requestTransfer({
+      organizationId: orgId, personId, fromMinistryId: id, to: { type: toType, id: toId },
+      requestedBy: user.id, reason, evaluation, senderReport,
+    })
     redirect(`/${slug}/ministerios/${id}/equipe?msg=transfer_enviada`)
   }
   const handleRespondTransfer = async (formData: FormData) => {
@@ -338,10 +355,13 @@ export default async function EquipePage({ params, searchParams }: Props) {
     await respondTransferAsDestination(transferId, user.id, accept, notes, { type: 'ministry', id })
     redirect(`/${slug}/ministerios/${id}/equipe?msg=${accept ? 'transfer_aceita' : 'transfer_rejeitada'}`)
   }
+  // Qualquer líder deste ministério desiste da transferência enquanto o DH
+  // não decidiu (não só quem pediu).
   const handleCancelTransfer = async (formData: FormData) => {
     'use server'
-    await cancelTransfer(formData.get('transfer_id') as string, user.id)
-    redirect(`/${slug}/ministerios/${id}/equipe`)
+    if (!isLiderMinisterio) return
+    await cancelTransfer(formData.get('transfer_id') as string, user.id, id)
+    redirect(`/${slug}/ministerios/${id}/equipe?msg=transfer_cancelada`)
   }
   // Se o DH já decidiu em Processos nesse meio-tempo, a resposta do líder não
   // vale mais — avisa em vez de quebrar a tela.
@@ -395,6 +415,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
   const msgs: Record<string, { text: string; cls: string }> = {
     enviada:               { text: 'Solicitação enviada. O DH será notificado.', cls: 'bg-blue-50 border-blue-200 text-blue-700' },
     transfer_enviada:      { text: 'Transferência solicitada.', cls: 'bg-blue-50 border-blue-200 text-blue-700' },
+    transfer_cancelada:    { text: 'Transferência cancelada. A pessoa continua na equipe.', cls: 'bg-gray-50 border-gray-200 text-gray-700' },
     transfer_aceita:       { text: 'Transferência aceita. O DH dá o OK final.', cls: 'bg-green-50 border-green-200 text-green-700' },
     transfer_rejeitada:    { text: 'Transferência recusada. O DH dá a decisão final.', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
     pedido_lider:          { text: 'Essa pessoa já serve em outro lugar — o pedido foi para o líder de lá responder, e o DH dá o OK final.', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
@@ -479,6 +500,8 @@ export default async function EquipePage({ params, searchParams }: Props) {
           <ul className="divide-y divide-gray-100 mb-3">
             {members.map(m => {
               const hasPendingTransfer = transfers.some(t => t.person_id === m.person_id && ['pendente_destino', 'aceito_destino', 'rejeitado_destino'].includes(t.status))
+              // Transferência DAQUI ainda aberta: o líder pode desistir.
+              const outgoingTransfer = transfers.find(t => t.person_id === m.person_id && t.from_ministry_id === id && ['pendente_destino', 'aceito_destino', 'rejeitado_destino'].includes(t.status))
               const birthday = formatBirthday(m.people?.birth_date ?? null)
               const canViewLodging = lodgingAccessMap.get(m.person_id) ?? false
               return (
@@ -511,10 +534,25 @@ export default async function EquipePage({ params, searchParams }: Props) {
                       <SubmitButton className="text-xs text-red-400 hover:text-red-600 transition-colors">Remover</SubmitButton>
                     </form>
                   )}
+                  {/* Líder: desistir da transferência em andamento */}
+                  {isLiderMinisterio && outgoingTransfer && (
+                    <form action={handleCancelTransfer} className="flex-shrink-0">
+                      <input type="hidden" name="transfer_id" value={outgoingTransfer.id} />
+                      <ConfirmSubmitButton
+                        title="Cancelar transferência?"
+                        confirmMessage={`${m.people?.full_name ?? 'A pessoa'} continua na equipe e o pedido para ${transferDestName(outgoingTransfer)} é encerrado. O líder de lá é avisado.`}
+                        loadingLabel="Cancelando…"
+                        className="text-xs font-medium text-gray-500 hover:text-red-600 transition-colors"
+                      >
+                        Cancelar transferência
+                      </ConfirmSubmitButton>
+                    </form>
+                  )}
                   {/* Líder: transferir (ministério ou escola) / solicitar remoção */}
                   {isLiderMinisterio && !hasPendingTransfer && (
                     <MemberMoveActions
                       personId={m.person_id}
+                      personName={m.people?.full_name ?? 'esta pessoa'}
                       ministries={otherMinistries}
                       schools={transferSchools}
                       transferAction={handleRequestTransfer}
@@ -634,7 +672,8 @@ export default async function EquipePage({ params, searchParams }: Props) {
                 <li key={t.id} className="border border-amber-100 rounded-lg p-3 space-y-2">
                   <p className="text-sm font-medium text-gray-800">{transferPersonMap.get(t.person_id) ?? '—'}</p>
                   <p className="text-xs text-gray-500">Vindo de: {transferMinistryMap.get(t.from_ministry_id) ?? '?'}</p>
-                  {t.reason && <p className="text-xs text-gray-400 italic">&ldquo;{t.reason}&rdquo;</p>}
+                  {t.reason && <p className="text-xs text-gray-600"><span className="font-medium text-gray-700">Motivo da saída:</span> {t.reason}</p>}
+                  <TransferEvaluationView scores={asTransferScores(t.evaluation)} report={t.sender_report} fromName={transferMinistryMap.get(t.from_ministry_id) ?? 'origem'} />
                   <form action={handleRespondTransfer} className="flex gap-2 pt-1">
                     <input type="hidden" name="transfer_id" value={t.id} />
                     <input name="notes" placeholder="Observação (opcional)" className="flex-1 border border-gray-300 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-400" />
@@ -704,7 +743,14 @@ export default async function EquipePage({ params, searchParams }: Props) {
                     {canCancel && (
                       <form action={handleCancelTransfer} className="flex-shrink-0">
                         <input type="hidden" name="transfer_id" value={t.id} />
-                        <SubmitButton className="text-xs text-gray-400 hover:text-red-500 transition-colors">Cancelar</SubmitButton>
+                        <ConfirmSubmitButton
+                          title="Cancelar transferência?"
+                          confirmMessage={`${transferPersonMap.get(t.person_id) ?? 'A pessoa'} continua na equipe e o pedido para ${transferDestName(t)} é encerrado. O líder de lá é avisado.`}
+                          loadingLabel="Cancelando…"
+                          className="text-xs text-gray-400 hover:text-red-500 transition-colors"
+                        >
+                          Cancelar
+                        </ConfirmSubmitButton>
                       </form>
                     )}
                   </li>

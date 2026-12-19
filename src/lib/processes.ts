@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { UnitRef } from '@/lib/staff-loans'
+import { asTransferScores, type TransferScore } from '@/lib/staff/transferEvaluation'
 
 // "Processos" = movimentação de obreiro entre escolas/ministérios que envolve
 // mais de uma pessoa decidindo. Junta as duas tabelas que já existiam:
@@ -49,6 +50,9 @@ export type ProcessItem = {
   reason: string | null
   /** Observação do líder que respondeu (atual no pedido, destino na transferência). */
   leaderNotes: string | null
+  /** Transferência: avaliação e relato do líder que envia (migration 185). */
+  evaluation: TransferScore[] | null
+  senderReport: string | null
   dhNotes: string | null
   requestedBy: string
   requesterName: string
@@ -121,12 +125,13 @@ type TransferRaw = {
   from_ministry_id: string
   to_unit_type: string; to_ministry_id: string | null; to_school_id: string | null
   reason: string | null; dest_notes: string | null; dh_notes: string | null
+  evaluation: unknown; sender_report: string | null
   move_type: MoveType
   requested_by: string; created_at: string; updated_at: string
 }
 
 const LOAN_COLUMNS = 'id, status, person_id, from_unit_type, from_school_id, from_ministry_id, to_unit_type, to_school_id, to_ministry_id, role, starts_on, ends_on, reason, move_type, to_ministry_role_id, recommendation, dh_notes, dh_reviewed_by, requested_by, created_at, updated_at, to_role:ministry_roles!staff_loans_to_ministry_role_id_fkey(name)'
-const TRANSFER_COLUMNS = 'id, status, person_id, from_ministry_id, to_unit_type, to_ministry_id, to_school_id, reason, dest_notes, dh_notes, move_type, requested_by, created_at, updated_at'
+const TRANSFER_COLUMNS = 'id, status, person_id, from_ministry_id, to_unit_type, to_ministry_id, to_school_id, reason, dest_notes, dh_notes, evaluation, sender_report, move_type, requested_by, created_at, updated_at'
 
 // Nome de quem pediu: pela pessoa vinculada ao login (staff_profiles); quem
 // não tem perfil de obreiro (admin, superadmin) cai no nome do próprio login.
@@ -199,6 +204,8 @@ async function buildItems(sb: Admin, orgId: string, slug: string, loans: LoanRaw
         endsOn: l.ends_on,
         reason: l.reason,
         leaderNotes: l.recommendation,
+        evaluation: null,
+        senderReport: null,
         dhNotes: l.dh_notes,
         requestedBy: l.requested_by,
         requesterName: requesterNames.get(l.requested_by) ?? '—',
@@ -228,6 +235,8 @@ async function buildItems(sb: Admin, orgId: string, slug: string, loans: LoanRaw
         endsOn: null,
         reason: t.reason,
         leaderNotes: t.dest_notes,
+        evaluation: asTransferScores(t.evaluation),
+        senderReport: t.sender_report,
         dhNotes: t.dh_notes,
         requestedBy: t.requested_by,
         requesterName: requesterNames.get(t.requested_by) ?? '—',
