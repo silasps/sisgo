@@ -67,7 +67,7 @@ export async function buildAreaTabs({ supabase, sbAdmin, slug, orgId, userId, ar
       // meses na miniatura sem precisar ir ao servidor de novo a cada clique.
       const calStart = new Date(); calStart.setMonth(calStart.getMonth() - 1, 1)
       const calEnd = new Date(); calEnd.setMonth(calEnd.getMonth() + 3, 0)
-      const [{ count: pending }, { count: members }, { data: eventsRaw }, candidates] = await Promise.all([
+      const [{ count: pending }, { count: members }, { data: eventsRaw }, candidates, { count: transfersIn }, { count: loansOut }] = await Promise.all([
         // Pendências só pra quem lidera (mesmo recorte da RLS). Admin porque a
         // RLS exige o papel lider_ministerio, e aqui quem decide é o vínculo.
         m.link === 'lider'
@@ -91,8 +91,21 @@ export async function buildAreaTabs({ supabase, sbAdmin, slug, orgId, userId, ar
         m.link === 'lider'
           ? getOpenStaffCandidatesForUnit(orgId, slug, { type: 'ministry', id: m.id })
           : Promise.resolve([] as UnitCandidate[]),
+        // Esperando o líder daqui: transferência de outro ministério pra cá
+        // (aceitar/recusar) e pedido de um obreiro daqui feito por outra
+        // unidade (staff_loans) — mesmo recorte do contador de Pendentes no menu.
+        m.link === 'lider'
+          ? sbAdmin.from('ministry_transfers').select('*', { count: 'exact', head: true })
+            .eq('to_ministry_id', m.id).eq('status', 'pendente_destino')
+          : Promise.resolve({ count: 0 }),
+        m.link === 'lider'
+          ? sbAdmin.from('staff_loans').select('*', { count: 'exact', head: true })
+            .eq('from_ministry_id', m.id).eq('status', 'pendente')
+          : Promise.resolve({ count: 0 }),
       ])
       return {
+        transfersIn: transfersIn ?? 0,
+        loansOut: loansOut ?? 0,
         pending: pending ?? 0,
         members: members ?? 0,
         events: (eventsRaw ?? []) as CalendarEventRow[],
@@ -164,7 +177,7 @@ export async function buildAreaTabs({ supabase, sbAdmin, slug, orgId, userId, ar
           key: `ministerio-${m.id}`,
           label: m.name,
           kind: 'ministerio' as const,
-          badge: (m.link === 'lider' ? d.pending + d.candidates.leaderActions : 0) + (linkedSchoolData?.applications ?? 0) || undefined,
+          badge: (m.link === 'lider' ? d.pending + d.candidates.leaderActions + d.transfersIn + d.loansOut : 0) + (linkedSchoolData?.applications ?? 0) || undefined,
         },
         hero: (
           <AreaHero
@@ -179,6 +192,8 @@ export async function buildAreaTabs({ supabase, sbAdmin, slug, orgId, userId, ar
             slug={slug}
             ministry={m}
             pending={d.pending}
+            transfersIn={d.transfersIn}
+            loansOut={d.loansOut}
             candidates={d.candidates}
             members={d.members}
             reservations={myReservations ?? 0}
@@ -312,22 +327,45 @@ function summarizeCandidates(candidates: UnitCandidate[]): CandidateSummary {
   }
 }
 
-function MinistrySummary({ slug, ministry, pending, candidates, members, reservations }: {
-  slug: string; ministry: LinkedMinistry; pending: number; candidates: CandidateSummary; members: number; reservations: number
+// Membros: quem está chegando — inscrições em andamento e transferências de
+// outro ministério pra cá. Pendências: o que espera o líder — inscrição na
+// vez dele, transferência pra aceitar/recusar, pedido de obreiro daqui feito
+// por outra unidade e pedidos dele ao DH.
+function MinistrySummary({ slug, ministry, pending, transfersIn, loansOut, candidates, members, reservations }: {
+  slug: string; ministry: LinkedMinistry; pending: number; transfersIn: number; loansOut: number
+  candidates: CandidateSummary; members: number; reservations: number
 }) {
   const base = `/${slug}/ministerios/${ministry.id}`
   const candidatesHref = `${base}/equipe#candidatos-em-andamento`
-  const membersNote: StatNote | null = candidates.total > 0 ? {
-    text: `${candidates.total} em inscrição`,
-    href: candidatesHref,
-    title: 'Inscrições de obreiro em andamento',
-    details: candidates.buckets,
+  const transfersHref = `${base}/equipe#transferencias-recebidas`
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+  const arriving = candidates.total + transfersIn
+  const membersNote: StatNote | null = arriving > 0 ? {
+    text: candidates.total > 0 && transfersIn > 0 ? `${arriving} chegando`
+      : transfersIn > 0 ? `${transfersIn} em transferência`
+      : `${candidates.total} em inscrição`,
+    href: transfersIn > 0 ? transfersHref : candidatesHref,
+    title: transfersIn > 0 ? 'Chegando ao ministério' : 'Inscrições de obreiro em andamento',
+    details: [
+      ...(transfersIn > 0 ? [{ label: 'Transferência para cá', value: transfersIn, mine: true }] : []),
+      ...candidates.buckets,
+    ],
   } : null
-  const pendingNote: StatNote | null = candidates.leaderActions > 0 ? {
-    text: `${candidates.leaderActions} de inscrição`,
-    href: candidatesHref,
+
+  const waiting = [
+    { kind: 'transfer', value: transfersIn, text: plural(transfersIn, 'transferência', 'transferências'), href: transfersHref },
+    { kind: 'loan', value: loansOut, text: plural(loansOut, 'pedido de obreiro', 'pedidos de obreiro'), href: `${base}/equipe` },
+    { kind: 'inscricao', value: candidates.leaderActions, text: `${candidates.leaderActions} de inscrição`, href: candidatesHref },
+  ].filter(w => w.value > 0)
+  const leaderItems = waiting.reduce((n, w) => n + w.value, 0)
+  const pendingNote: StatNote | null = leaderItems > 0 ? {
+    text: waiting.length > 1 ? `${leaderItems} esperando você` : waiting[0].text,
+    href: waiting[0].href,
     title: 'Esperando você',
     details: [
+      ...(transfersIn > 0 ? [{ label: 'Transferência recebida — aceitar ou recusar', value: transfersIn, mine: true }] : []),
+      ...(loansOut > 0 ? [{ label: 'Pedido de um obreiro seu por outra unidade', value: loansOut, mine: true }] : []),
       ...(pending > 0 ? [{ label: 'Pedidos para entrar no ministério', value: pending }] : []),
       ...candidates.buckets.filter(b => b.mine),
     ],
@@ -338,7 +376,7 @@ function MinistrySummary({ slug, ministry, pending, candidates, members, reserva
       {ministry.link === 'lider' && (
         <StatCard
           label="Pendências"
-          value={pending + candidates.leaderActions}
+          value={pending + leaderItems}
           icon={AlertTriangle}
           href={`${base}/equipe`}
           color="pink"

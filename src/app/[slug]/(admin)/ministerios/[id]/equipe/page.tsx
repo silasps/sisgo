@@ -662,7 +662,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
         const incoming = transfers.filter(t => t.to_ministry_id === id && t.status === 'pendente_destino')
         if (incoming.length === 0) return null
         return (
-          <div className="bg-white rounded-xl border border-amber-200 p-5">
+          <div id="transferencias-recebidas" className="scroll-mt-20 bg-white rounded-xl border border-amber-200 p-5">
             <h2 className="text-sm font-semibold text-amber-700 mb-3">
               Transferências Recebidas
               <span className="ml-2 text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full">{incoming.length}</span>

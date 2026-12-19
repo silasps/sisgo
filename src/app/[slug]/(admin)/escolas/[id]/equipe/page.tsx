@@ -453,7 +453,7 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
 
       {/* Transferências de um ministério pra cá — o líder aceita ou recusa, o DH dá o OK final */}
       {incomingTransfers.length > 0 && (
-        <div className="bg-white rounded-xl border border-amber-200 p-5">
+        <div id="transferencias-recebidas" className="scroll-mt-20 bg-white rounded-xl border border-amber-200 p-5">
           <h2 className="text-sm font-semibold text-amber-700 mb-3">
             Transferências Recebidas
             <span className="ml-2 text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full">{incomingTransfers.length}</span>

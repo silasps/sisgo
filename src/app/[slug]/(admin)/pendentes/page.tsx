@@ -328,6 +328,16 @@ export default async function PendentesPage({ params, searchParams }: Props) {
     people: { full_name: string } | null
   }
   let staffLoans: Array<StaffLoanRaw & { fromName: string | null; toName: string | null }> = []
+  // Transferências de outro ministério pra uma unidade que a pessoa lidera,
+  // esperando ela aceitar ou recusar (ministry_transfers, destino ministério
+  // ou escola — migration 184). Já contavam no "Pendentes" do menu.
+  type IncomingTransfer = {
+    id: string; created_at: string; from_ministry_id: string
+    to_unit_type: string; to_ministry_id: string | null; to_school_id: string | null
+    people: { full_name: string } | null
+    fromName: string | null; toName: string | null
+  }
+  let incomingTransfers: IncomingTransfer[] = []
   if (user) {
     const sbAdmin = createAdminClient()
     let loanRows: StaffLoanRaw[] = []
@@ -349,6 +359,31 @@ export default async function PendentesPage({ params, searchParams }: Props) {
           ].filter(Boolean).join(','))
           .order('created_at', { ascending: true })
         loanRows = (data ?? []) as unknown as StaffLoanRaw[]
+
+        const { data: transferRows } = await sbAdmin.from('ministry_transfers')
+          .select('id, created_at, from_ministry_id, to_unit_type, to_ministry_id, to_school_id, people(full_name)')
+          .eq('organization_id', orgId).eq('status', 'pendente_destino')
+          .or([
+            ledSchoolIds.length > 0 ? `to_school_id.in.(${ledSchoolIds.join(',')})` : null,
+            ledMinistryIds.length > 0 ? `to_ministry_id.in.(${ledMinistryIds.join(',')})` : null,
+          ].filter(Boolean).join(','))
+          .order('created_at', { ascending: true })
+        const rows = (transferRows ?? []) as unknown as Array<Omit<IncomingTransfer, 'fromName' | 'toName'>>
+        if (rows.length > 0) {
+          const mIds = [...new Set(rows.flatMap(r => [r.from_ministry_id, r.to_ministry_id]).filter((v): v is string => !!v))]
+          const sIds = [...new Set(rows.map(r => r.to_school_id).filter((v): v is string => !!v))]
+          const [{ data: ms }, { data: ss }] = await Promise.all([
+            sbAdmin.from('ministries').select('id, name').in('id', mIds),
+            sIds.length > 0 ? sbAdmin.from('schools').select('id, name').in('id', sIds) : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
+          ])
+          const mName = new Map((ms ?? []).map(m => [m.id as string, m.name as string]))
+          const sName = new Map((ss ?? []).map(sc => [sc.id as string, sc.name as string]))
+          incomingTransfers = rows.map(r => ({
+            ...r,
+            fromName: mName.get(r.from_ministry_id) ?? null,
+            toName: r.to_unit_type === 'school' ? sName.get(r.to_school_id ?? '') ?? null : mName.get(r.to_ministry_id ?? '') ?? null,
+          }))
+        }
       }
     }
     if (loanRows.length > 0) {
@@ -967,6 +1002,46 @@ export default async function PendentesPage({ params, searchParams }: Props) {
     </div>
   )
 
+  const incomingTransfersSection = incomingTransfers.length > 0 && (
+    <div className="bg-white rounded-xl border border-amber-200 overflow-hidden">
+      <div className="px-4 py-3 bg-amber-50 border-b border-amber-100">
+        <h3 className="text-sm font-semibold text-amber-900">
+          Transferências recebidas
+          <span className="ml-2 text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full">
+            {incomingTransfers.length}
+          </span>
+        </h3>
+        <p className="text-xs text-amber-800/70 mt-0.5">Um líder quer transferir um obreiro para a sua equipe. Veja a avaliação dele, aceite ou recuse; depois o DH dá o OK final.</p>
+      </div>
+      <div className="p-3 space-y-2">
+        {incomingTransfers.map(t => {
+          const urg = urgencyBadge(daysAgo(t.created_at))
+          const href = t.to_unit_type === 'school'
+            ? `/${slug}/escolas/${t.to_school_id}/equipe#transferencias-recebidas`
+            : `/${slug}/ministerios/${t.to_ministry_id}/equipe#transferencias-recebidas`
+          return (
+            <div key={t.id}
+              className="group relative flex items-start gap-3 bg-gray-50 rounded-xl border border-gray-200 px-4 py-3 shadow-sm transition-all duration-150 hover:shadow-md hover:-translate-y-0.5">
+              <Link href={href} className="absolute inset-0 z-0 rounded-xl" aria-label="Abrir e responder" />
+              <span className={`relative z-10 flex-shrink-0 inline-flex items-center justify-center min-w-[2.5rem] px-2 py-0.5 rounded-full text-xs font-bold ${urg.color}`}>
+                {urg.label}
+              </span>
+              <div className="relative z-10 flex-1 min-w-0">
+                <p className="text-sm font-semibold text-gray-900 group-hover:text-brand-600 transition-colors">
+                  {t.people?.full_name ?? '—'} → {t.toName ?? '—'}
+                </p>
+                <p className="text-xs text-gray-400 mt-0.5">Vindo de: {t.fromName ?? '—'}</p>
+              </div>
+              <span className="relative z-10 flex-shrink-0 text-xs font-semibold text-brand-500 group-hover:text-brand-700 transition-colors">
+                Responder →
+              </span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+
   return (
     <>
       <Header
@@ -1137,9 +1212,10 @@ export default async function PendentesPage({ params, searchParams }: Props) {
         {/* ════ VISÃO LIDER_MINISTERIO ════ */}
         {isLiderMinisterio && (
           <>
+            {incomingTransfersSection}
             {staffLoansSection}
             {myMinistryRequests.length === 0 && myServiceRequests.length === 0 && myStaffApplications.length === 0 ? (
-              !staffLoansSection && (
+              !staffLoansSection && !incomingTransfersSection && (
               <div className="bg-white rounded-xl border border-dashed border-gray-300 p-10 text-center">
                 <p className="text-3xl mb-3">✓</p>
                 <p className="text-gray-400 text-sm">Nenhuma pendência no momento.</p>
@@ -1463,7 +1539,8 @@ export default async function PendentesPage({ params, searchParams }: Props) {
               </div>
             )}
 
-            {/* ── Seção: Empréstimos de Obreiro (líder de escola de origem) ── */}
+            {/* ── Seção: Empréstimos de Obreiro e transferências recebidas (líder de escola) ── */}
+            {!isManagement && !isLiderMinisterio && incomingTransfersSection}
             {!isManagement && staffLoansSection}
 
             {/* ── Seção: Serviços recebidos (gestão + hospitalidade) ── */}
