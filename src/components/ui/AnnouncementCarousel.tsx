@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Pin, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Eye, Pin, X } from 'lucide-react'
 import { AnnouncementDetailModal } from './AnnouncementDetailModal'
 import { CATEGORY_STYLES } from '@/lib/announcement-categories'
 import { focalImageStyle } from '@/lib/image-focal'
@@ -152,6 +152,12 @@ export function AnnouncementCarousel({ announcements, kicker, title, dismissible
                   </span>
                 </div>
                 <p className="text-white text-sm sm:text-base font-semibold leading-snug line-clamp-2">{a.title}</p>
+                {a.audienceLabel && (
+                  <p className="mt-1 flex items-center gap-1 text-[11px] text-white/80 min-w-0">
+                    <Eye size={12} className="shrink-0" />
+                    <span className="truncate">Visível para: {a.audienceLabel}</span>
+                  </p>
+                )}
               </div>
             </button>
           )

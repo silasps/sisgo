@@ -1,6 +1,6 @@
 'use client'
 
-import { Pin, ExternalLink } from 'lucide-react'
+import { Pin, ExternalLink, Eye } from 'lucide-react'
 import { Modal } from './Modal'
 import { CATEGORY_STYLES } from '@/lib/announcement-categories'
 import type { AnnouncementListItem } from './AnnouncementList'
@@ -32,6 +32,12 @@ export function AnnouncementDetailModal({ announcement, onClose }: {
             {cat.label}
           </span>
         </div>
+        {announcement.audienceLabel && (
+          <p className="flex items-center gap-1.5 text-xs text-gray-500">
+            <Eye size={14} className="shrink-0 text-gray-400" />
+            <span>Visível para: <span className="font-medium text-gray-700">{announcement.audienceLabel}</span></span>
+          </p>
+        )}
         <p className="text-sm text-gray-700 whitespace-pre-wrap">{announcement.body}</p>
         {announcement.link_url && (
           <a

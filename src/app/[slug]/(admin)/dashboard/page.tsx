@@ -20,7 +20,7 @@ import { StudentStaffRequestSlot } from '@/components/students/StudentStaffReque
 import { getOpenProcesses } from '@/lib/processes'
 import { ProcessosCard } from '@/components/processos/ProcessosCard'
 import type { AnnouncementListItem } from '@/components/ui/AnnouncementList'
-import { matchesAudience } from '@/lib/audience-roles'
+import { matchesAudience, formatAudience } from '@/lib/audience-roles'
 import type { LucideIcon } from 'lucide-react'
 import {
   Users, Briefcase, GraduationCap, BookOpen, Music, Home,
@@ -278,10 +278,13 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
   const homeAnnouncements: AnnouncementListItem[] = ((homeAnnouncementsRaw ?? []) as Array<
     AnnouncementListItem & { visible_to_roles: string[] | null; publish_at: string | null }
   >)
+    // Gestão vê todos os anúncios da base (mesmo os publicados só pra outros
+    // públicos), cada um com "Visível para: …" pra saber quem mais está vendo.
     .filter(a =>
-      (matchesAudience(userRole, a.visible_to_roles) || areaAudienceRoles.some(r => matchesAudience(r, a.visible_to_roles)))
+      (isManagement || matchesAudience(userRole, a.visible_to_roles) || areaAudienceRoles.some(r => matchesAudience(r, a.visible_to_roles)))
       && isHomeAnnouncementPublished(a.publish_at))
     .slice(0, 3)
+    .map(a => (isManagement ? { ...a, audienceLabel: formatAudience(a.visible_to_roles) } : a))
 
   const renderHome = (principal: { label: string; summary?: React.ReactNode; content: React.ReactNode } | null) => {
     const items = [

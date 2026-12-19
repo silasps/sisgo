@@ -35,3 +35,16 @@ export function matchesAudience(viewerRole: string, selectedRoles: string[] | nu
   const group = AUDIENCE_GROUP[viewerRole] ?? viewerRole
   return selectedRoles.includes(viewerRole) || selectedRoles.includes(group)
 }
+
+/**
+ * Público de um anúncio/evento em texto ("Obreiro e Líder", "Todos") — pra
+ * quem vê tudo (gestão) saber pra quem aquilo foi publicado.
+ */
+export function formatAudience(selectedRoles: string[] | null | undefined): string {
+  if (!selectedRoles || selectedRoles.length === 0) return 'Todos'
+  const groups = new Set(selectedRoles.map(r => AUDIENCE_GROUP[r] ?? r))
+  if (AUDIENCE_ROLES.every(r => groups.has(r.value))) return 'Todos'
+  const labels = AUDIENCE_ROLES.filter(r => groups.has(r.value)).map(r => r.label)
+  if (labels.length === 0) return 'Todos'
+  return labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} e ${labels[labels.length - 1]}`
+}

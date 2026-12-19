@@ -22,6 +22,9 @@ export type AnnouncementListItem = {
   link_label: string | null
   author_name: string
   created_at: string
+  /** Pra quem foi publicado ("Obreiro e Líder") — preenchido só quando quem
+   * está vendo é a gestão, que enxerga todos os anúncios da base. */
+  audienceLabel?: string
 }
 
 function Thumb({ announcement, className }: { announcement: AnnouncementListItem; className: string }) {
