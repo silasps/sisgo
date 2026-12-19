@@ -12,7 +12,7 @@ export function UnitCandidatesCard({ candidates, unitLabel, inscricoesHref }: {
   inscricoesHref: string
 }) {
   return (
-    <div className="bg-white rounded-xl border border-orange-200 p-5">
+    <div id="candidatos-em-andamento" className="bg-white rounded-xl border border-orange-200 p-5">
       <div className="flex items-start justify-between gap-3 mb-1">
         <h2 className="text-sm font-semibold text-orange-800">
           Candidatos em andamento

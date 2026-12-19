@@ -135,6 +135,7 @@
     padding: 0.875rem 1rem;
   }
   .home-summary[data-beside] .stat-card > svg { width: 1.5rem; height: 1.5rem; }
+  .home-summary[data-beside] .stat-note { top: 0.625rem; right: 0.625rem; }
   .home-summary[data-beside] .stat-card-value { font-size: 2.25rem; line-height: 1; }
   /* Até 3 números ficam numa linha só, quadrados altos: número maior. */
   .home-summary[data-beside] .stat-grid[data-count="1"] .stat-card-value,
