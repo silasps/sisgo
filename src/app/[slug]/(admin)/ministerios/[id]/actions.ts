@@ -389,30 +389,37 @@ async function notifyTransfer(
 ) {
   try {
     const { data: t } = await sb.from('ministry_transfers')
-      .select('organization_id, person_id, from_ministry_id, to_ministry_id, status, requested_by')
+      .select('organization_id, person_id, from_ministry_id, to_unit_type, to_ministry_id, to_school_id, status, requested_by')
       .eq('id', transferId).single()
     if (!t) return
-    const [{ data: org }, { data: person }, { data: units }] = await Promise.all([
+    // Destino pode ser escola (migration 184): líderes, nome e link vêm dela.
+    const toSchool = t.to_unit_type === 'school'
+    const toId = (toSchool ? t.to_school_id : t.to_ministry_id) as string
+    const [{ data: org }, { data: person }, { data: units }, { data: toSchoolRow }] = await Promise.all([
       sb.from('organizations').select('slug').eq('id', t.organization_id).single(),
       sb.from('people').select('full_name').eq('id', t.person_id).single(),
-      sb.from('ministries').select('id, name').in('id', [t.from_ministry_id, t.to_ministry_id]),
+      sb.from('ministries').select('id, name').in('id', [t.from_ministry_id, t.to_ministry_id].filter(Boolean)),
+      toSchool ? sb.from('schools').select('name').eq('id', toId).maybeSingle() : Promise.resolve({ data: null }),
     ])
     const nameOf = (id: string) => units?.find(u => u.id === id)?.name ?? 'outro ministério'
+    const toName = toSchool ? (toSchoolRow?.name ?? 'outra escola') : nameOf(toId)
     const personName = person?.full_name ?? 'Obreiro'
     const { sendPushToUsers } = await import('@/lib/notifications/push')
     const send = (userIds: string[], title: string, body: string, url: string) =>
       sendPushToUsers([...new Set(userIds)].filter(id => id !== actorId), { title, body, data: { url } })
 
     if (event === 'pedida') {
-      const { data: leaders } = await sb.from('ministry_leaders').select('user_id').eq('ministry_id', t.to_ministry_id)
+      const { data: leaders } = toSchool
+        ? await sb.from('school_leaders').select('user_id').eq('school_id', toId)
+        : await sb.from('ministry_leaders').select('user_id').eq('ministry_id', toId)
       await send((leaders ?? []).map(l => l.user_id as string), 'Transferência de obreiro',
-        `${personName}, de ${nameOf(t.from_ministry_id)}, foi indicado(a) para ${nameOf(t.to_ministry_id)}. Responda na equipe.`,
-        `/${org?.slug}/ministerios/${t.to_ministry_id}/equipe`)
+        `${personName}, de ${nameOf(t.from_ministry_id)}, foi indicado(a) para ${toName}. Responda na equipe.`,
+        `/${org?.slug}/${toSchool ? 'escolas' : 'ministerios'}/${toId}/equipe`)
     } else {
       const { getDhUserIds } = await import('@/lib/processes')
       const verbo = t.status === 'aceito_destino' ? 'aceitou' : 'recusou'
       await send([...(await getDhUserIds(t.organization_id)), t.requested_by as string], 'Processo aguardando o DH',
-        `O líder de ${nameOf(t.to_ministry_id)} ${verbo} a transferência de ${personName}. Falta o OK final do DH.`,
+        `O líder de ${toName} ${verbo} a transferência de ${personName}. Falta o OK final do DH.`,
         `/${org?.slug}/processos`)
     }
   } catch {
@@ -420,11 +427,12 @@ async function notifyTransfer(
   }
 }
 
+/** Destino: outro ministério ou uma escola (migration 184). */
 export async function requestTransfer(data: {
   organizationId: string
   personId: string
   fromMinistryId: string
-  toMinistryId: string
+  to: { type: 'ministry' | 'school'; id: string }
   requestedBy: string
   reason: string | null
 }) {
@@ -433,7 +441,9 @@ export async function requestTransfer(data: {
     organization_id:  data.organizationId,
     person_id:        data.personId,
     from_ministry_id: data.fromMinistryId,
-    to_ministry_id:   data.toMinistryId,
+    to_unit_type:     data.to.type,
+    to_ministry_id:   data.to.type === 'ministry' ? data.to.id : null,
+    to_school_id:     data.to.type === 'school' ? data.to.id : null,
     requested_by:     data.requestedBy,
     reason:           data.reason,
   }).select('id').single()
@@ -441,20 +451,24 @@ export async function requestTransfer(data: {
   await notifyTransfer(sb, row.id, 'pedida', data.requestedBy)
 }
 
+/** `destination`: a unidade de quem responde — só vale pra transferência que vai pra ela. */
 export async function respondTransferAsDestination(
   transferId: string,
   userId: string,
   accept: boolean,
   notes: string | null,
+  destination?: { type: 'ministry' | 'school'; id: string },
 ) {
   const sb = createAdminClient()
-  const { data, error } = await sb.from('ministry_transfers').update({
+  let query = sb.from('ministry_transfers').update({
     status:           accept ? 'aceito_destino' : 'rejeitado_destino',
     dest_reviewed_by: userId,
     dest_reviewed_at: new Date().toISOString(),
     dest_notes:       notes,
     updated_at:       new Date().toISOString(),
-  }).eq('id', transferId).eq('status', 'pendente_destino').select('id').maybeSingle()
+  }).eq('id', transferId).eq('status', 'pendente_destino')
+  if (destination) query = query.eq(destination.type === 'school' ? 'to_school_id' : 'to_ministry_id', destination.id)
+  const { data, error } = await query.select('id').maybeSingle()
   if (error) throw new Error(error.message)
   if (data) await notifyTransfer(sb, transferId, 'respondida', userId)
 }
@@ -469,7 +483,8 @@ export async function confirmTransferAsDH(
   userId: string,
   confirm: boolean,
   notes: string | null,
-  config?: { moveType: 'acumulo' | 'transferencia'; ministryRoleId: string | null },
+  /** `role`: função por extenso quando o destino é escola (school_staff.role). */
+  config?: { moveType: 'acumulo' | 'transferencia'; ministryRoleId: string | null; role?: string | null },
 ) {
   const sb = createAdminClient()
   const now = new Date().toISOString()
@@ -498,13 +513,19 @@ export async function confirmTransferAsDH(
   }).eq('id', transferId).in('status', TRANSFER_OPEN_STATUSES).select('*').maybeSingle()
   if (!transfer) throw new Error('Transferência não encontrada ou já concluída.')
 
-  let roleId = config ? config.ministryRoleId : null
-  if (!config) {
-    const { data: defaultRole } = await sb.from('ministry_roles')
-      .select('id').eq('ministry_id', transfer.to_ministry_id).eq('name', 'Membro').maybeSingle()
-    roleId = defaultRole?.id ?? null
+  const toSchool = transfer.to_unit_type === 'school'
+  if (toSchool) {
+    const { addSchoolStaff } = await import('@/app/[slug]/(admin)/escolas/[id]/actions')
+    await addSchoolStaff(transfer.to_school_id, transfer.person_id, config?.role?.trim() || 'Obreiro')
+  } else {
+    let roleId = config ? config.ministryRoleId : null
+    if (!config) {
+      const { data: defaultRole } = await sb.from('ministry_roles')
+        .select('id').eq('ministry_id', transfer.to_ministry_id).eq('name', 'Membro').maybeSingle()
+      roleId = defaultRole?.id ?? null
+    }
+    await addMember(transfer.to_ministry_id, transfer.person_id, roleId)
   }
-  await addMember(transfer.to_ministry_id, transfer.person_id, roleId)
 
   if (moveType === 'acumulo') return
 
@@ -516,9 +537,9 @@ export async function confirmTransferAsDH(
     .eq('active', true)
   for (const m of currentMembers ?? []) await removeMember(m.id)
 
-  const { data: destMinistry } = await sb.from('ministries')
+  const { data: destMinistry } = await sb.from(toSchool ? 'schools' : 'ministries')
     .select('name')
-    .eq('id', transfer.to_ministry_id)
+    .eq('id', toSchool ? transfer.to_school_id : transfer.to_ministry_id)
     .single()
   if (destMinistry) {
     await sb.from('staff_profiles')

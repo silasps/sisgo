@@ -5,7 +5,8 @@ import type { UnitRef } from '@/lib/staff-loans'
 // mais de uma pessoa decidindo. Junta as duas tabelas que já existiam:
 //   • staff_loans (pedido de obreiro): alguém pede um obreiro que já serve em
 //     outra unidade → o líder ATUAL dele aceita ou recusa → o DH dá o OK final.
-//   • ministry_transfers (envio pelo líder atual, botão "Transferir"): o
+//   • ministry_transfers (envio pelo líder atual do ministério, botão
+//     "Transferir"; destino outro ministério ou escola, migration 184): o
 //     líder de destino aceita ou recusa → o DH dá o OK final.
 // Em qualquer caso a resposta do líder não efetiva nada sozinha: quem fecha
 // é sempre o DH, escolhendo o tipo (migration 164) — acúmulo de funções
@@ -117,14 +118,15 @@ type LoanRaw = {
 
 type TransferRaw = {
   id: string; status: string; person_id: string
-  from_ministry_id: string; to_ministry_id: string
+  from_ministry_id: string
+  to_unit_type: string; to_ministry_id: string | null; to_school_id: string | null
   reason: string | null; dest_notes: string | null; dh_notes: string | null
   move_type: MoveType
   requested_by: string; created_at: string; updated_at: string
 }
 
 const LOAN_COLUMNS = 'id, status, person_id, from_unit_type, from_school_id, from_ministry_id, to_unit_type, to_school_id, to_ministry_id, role, starts_on, ends_on, reason, move_type, to_ministry_role_id, recommendation, dh_notes, dh_reviewed_by, requested_by, created_at, updated_at, to_role:ministry_roles!staff_loans_to_ministry_role_id_fkey(name)'
-const TRANSFER_COLUMNS = 'id, status, person_id, from_ministry_id, to_ministry_id, reason, dest_notes, dh_notes, move_type, requested_by, created_at, updated_at'
+const TRANSFER_COLUMNS = 'id, status, person_id, from_ministry_id, to_unit_type, to_ministry_id, to_school_id, reason, dest_notes, dh_notes, move_type, requested_by, created_at, updated_at'
 
 // Nome de quem pediu: pela pessoa vinculada ao login (staff_profiles); quem
 // não tem perfil de obreiro (admin, superadmin) cai no nome do próprio login.
@@ -147,7 +149,10 @@ async function userNames(sb: Admin, orgId: string, userIds: string[]): Promise<M
 
 async function buildItems(sb: Admin, orgId: string, slug: string, loans: LoanRaw[], transfers: TransferRaw[]): Promise<ProcessItem[]> {
   const personIds = [...new Set([...loans.map(l => l.person_id), ...transfers.map(t => t.person_id)])]
-  const schoolIds = [...new Set(loans.flatMap(l => [l.from_school_id, l.to_school_id]).filter((v): v is string => !!v))]
+  const schoolIds = [...new Set([
+    ...loans.flatMap(l => [l.from_school_id, l.to_school_id]),
+    ...transfers.map(t => t.to_school_id),
+  ].filter((v): v is string => !!v))]
   const ministryIds = [...new Set([
     ...loans.flatMap(l => [l.from_ministry_id, l.to_ministry_id]),
     ...transfers.flatMap(t => [t.from_ministry_id, t.to_ministry_id]),
@@ -203,7 +208,7 @@ async function buildItems(sb: Admin, orgId: string, slug: string, loans: LoanRaw
     }),
     ...transfers.map((t): ProcessItem => {
       const fromUnit: UnitRef = { type: 'ministry', id: t.from_ministry_id }
-      const toUnit: UnitRef = { type: 'ministry', id: t.to_ministry_id }
+      const toUnit = unitRef(t.to_unit_type, t.to_school_id, t.to_ministry_id)
       return {
         kind: 'transferencia',
         id: t.id,

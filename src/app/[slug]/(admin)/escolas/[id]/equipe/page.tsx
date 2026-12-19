@@ -180,6 +180,11 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
   const sentLoans = isLiderEted
     ? unitProcesses.filter(p => p.kind === 'emprestimo' && isSameUnit(p.toUnit, unitRef))
     : []
+  // "Transferir" feito pelo líder de um ministério com esta escola como
+  // destino (migration 184): o líder daqui aceita ou recusa, o DH dá o OK final.
+  const incomingTransfers = isLiderEted
+    ? unitProcesses.filter(p => p.kind === 'transferencia' && isSameUnit(p.toUnit, unitRef) && p.status === 'pendente_destino')
+    : []
 
   const base = `/${slug}/escolas/${id}/equipe`
   const INPUT = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400'
@@ -267,6 +272,17 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
     await removeSchoolLeader(id, userId, orgId)
     redirect(base)
   }
+  const handleRespondTransfer = async (formData: FormData) => {
+    'use server'
+    if (!isLiderEted) return
+    const { respondTransferAsDestination } = await import('@/app/[slug]/(admin)/ministerios/[id]/actions')
+    const accept = formData.get('accept') === 'true'
+    await respondTransferAsDestination(
+      formData.get('transfer_id') as string, user.id, accept,
+      (formData.get('notes') as string)?.trim() || null, unitRef,
+    )
+    redirect(`${base}?msg=${accept ? 'transfer_aceita' : 'transfer_rejeitada'}`)
+  }
   // Se o DH já decidiu em Processos nesse meio-tempo, a resposta do líder não
   // vale mais — avisa em vez de quebrar a tela.
   const handleApproveLoan = async (formData: FormData) => {
@@ -323,6 +339,8 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
     pedido_lider: { text: 'Essa pessoa já serve em outro lugar — o pedido foi para o líder de lá responder, e o DH dá o OK final.', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
     emprestimo_aprovado: { text: 'Você aceitou o pedido. O DH dá o OK final.', cls: 'bg-green-50 border-green-200 text-green-700' },
     emprestimo_recusado: { text: 'Você recusou o pedido. O DH dá a decisão final.', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
+    transfer_aceita:     { text: 'Transferência aceita. O DH dá o OK final.', cls: 'bg-green-50 border-green-200 text-green-700' },
+    transfer_rejeitada:  { text: 'Transferência recusada. O DH dá a decisão final.', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
   }
   const msgInfo = msg ? msgs[msg] : null
   const formatBirthday = (birthDate: string | null) => birthDate
@@ -431,6 +449,31 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
 
       {/* Pedidos de obreiro daqui feitos por outra unidade — o líder responde, o DH dá o OK final */}
       <OutgoingLoansCard loans={outgoingLoans} approveAction={handleApproveLoan} rejectAction={handleRejectLoan} />
+
+      {/* Transferências de um ministério pra cá — o líder aceita ou recusa, o DH dá o OK final */}
+      {incomingTransfers.length > 0 && (
+        <div className="bg-white rounded-xl border border-amber-200 p-5">
+          <h2 className="text-sm font-semibold text-amber-700 mb-3">
+            Transferências Recebidas
+            <span className="ml-2 text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full">{incomingTransfers.length}</span>
+          </h2>
+          <ul className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+            {incomingTransfers.map(t => (
+              <li key={t.id} className="border border-amber-100 rounded-lg p-3 space-y-2">
+                <p className="text-sm font-medium text-gray-800">{t.personName}</p>
+                <p className="text-xs text-gray-500">Vindo de: {t.from.name} · pedido por {t.requesterName}</p>
+                {t.reason && <p className="text-xs text-gray-400 italic">&ldquo;{t.reason}&rdquo;</p>}
+                <form action={handleRespondTransfer} className="flex gap-2 pt-1">
+                  <input type="hidden" name="transfer_id" value={t.id} />
+                  <input name="notes" placeholder="Observação (opcional)" className="flex-1 border border-gray-300 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-400" />
+                  <SubmitButton name="accept" value="true" pendingText="Enviando…" className="px-3 py-1.5 bg-green-500 text-white text-xs font-medium rounded-lg hover:bg-green-600 disabled:opacity-60 transition-colors">Aceitar</SubmitButton>
+                  <SubmitButton name="accept" value="false" pendingText="Enviando…" className="px-3 py-1.5 border border-red-200 text-red-500 text-xs font-medium rounded-lg hover:bg-red-50 disabled:opacity-60 transition-colors">Recusar</SubmitButton>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Obreiros */}
       <div className="bg-white rounded-xl border border-gray-200 p-5">

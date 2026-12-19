@@ -13,6 +13,7 @@ import { Suspense } from 'react'
 import { ScrollHighlight } from '@/components/ui/ScrollHighlight'
 import { getOrgAndUser, getWorkspaceClient, getWorkspaceRole, getWorkspaceMinistry, getWorkspaceMinistryLink } from '../_data'
 import { EnviarFormularioObreiroDiretoButton } from '@/components/inscricoes/EnviarFormularioObreiroDiretoButton'
+import { MemberMoveActions } from '@/components/staff/MemberMoveActions'
 import { getInviteLinkAction } from '@/lib/staff/inviteLinkActions'
 import { getActiveInviteLinks } from '@/lib/staff/inviteLinks'
 import { setTeacherLodgingAccess, getTeacherLodgingAccessMap } from '@/lib/school/teacherVisitRequests'
@@ -60,7 +61,8 @@ export default async function EquipePage({ params, searchParams }: Props) {
     ministry_roles: { id: string; name: string } | null
   }
   type TransferRow = {
-    id: string; person_id: string; from_ministry_id: string; to_ministry_id: string
+    id: string; person_id: string; from_ministry_id: string
+    to_unit_type: string; to_ministry_id: string | null; to_school_id: string | null
     reason: string | null; status: string; created_at: string
     dest_notes: string | null; dh_notes: string | null
   }
@@ -80,7 +82,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
       .order('joined_at', { ascending: true }),
     supabase.from('ministry_roles').select('id, name').eq('ministry_id', id),
     sbAdmin.from('ministry_transfers')
-      .select('id, person_id, from_ministry_id, to_ministry_id, reason, status, created_at, dest_notes, dh_notes')
+      .select('id, person_id, from_ministry_id, to_unit_type, to_ministry_id, to_school_id, reason, status, created_at, dest_notes, dh_notes')
       .eq('organization_id', orgId)
       .or(`from_ministry_id.eq.${id},to_ministry_id.eq.${id}`)
       .order('created_at', { ascending: false })
@@ -99,7 +101,8 @@ export default async function EquipePage({ params, searchParams }: Props) {
   const { data: linkedSchool } = await sbAdmin.from('schools').select('id').eq('linked_ministry_id', id).eq('organization_id', orgId).maybeSingle()
 
   const transferPersonIds = [...new Set(transfers.map(t => t.person_id))]
-  const transferMinistryIds = [...new Set(transfers.flatMap(t => [t.from_ministry_id, t.to_ministry_id]))]
+  const transferMinistryIds = [...new Set(transfers.flatMap(t => [t.from_ministry_id, t.to_ministry_id]).filter((v): v is string => !!v))]
+  const transferSchoolIds = [...new Set(transfers.map(t => t.to_school_id).filter((v): v is string => !!v))]
 
   // Quem também serve ativamente em outra escola/ministério — mostra como
   // tag "também em" (sem bloquear nada, só pra ficar visível pro DH onde
@@ -123,18 +126,22 @@ export default async function EquipePage({ params, searchParams }: Props) {
     return map
   }
 
-  async function loadTransferMaps(): Promise<{ personMap: Map<string, string>; ministryMap: Map<string, string> }> {
-    const [pRes, mRes] = await Promise.all([
+  async function loadTransferMaps(): Promise<{ personMap: Map<string, string>; ministryMap: Map<string, string>; schoolMap: Map<string, string> }> {
+    const [pRes, mRes, sRes] = await Promise.all([
       transferPersonIds.length > 0
         ? sbAdmin.from('people').select('id, full_name').in('id', transferPersonIds)
         : Promise.resolve({ data: [] as Array<{ id: string; full_name: string }> }),
       transferMinistryIds.length > 0
         ? sbAdmin.from('ministries').select('id, name').in('id', transferMinistryIds)
         : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
+      transferSchoolIds.length > 0
+        ? sbAdmin.from('schools').select('id, name').in('id', transferSchoolIds)
+        : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
     ])
     return {
       personMap: new Map((pRes.data ?? []).map(p => [p.id, p.full_name])),
       ministryMap: new Map((mRes.data ?? []).map(m => [m.id, m.name])),
+      schoolMap: new Map((sRes.data ?? []).map(sc => [sc.id, sc.name])),
     }
   }
 
@@ -147,7 +154,10 @@ export default async function EquipePage({ params, searchParams }: Props) {
     loadTransferMaps(),
   ])
   const isLiderMinisterio = !canWrite && ministryLink === 'lider'
-  const { personMap: transferPersonMap, ministryMap: transferMinistryMap } = transferMaps
+  const { personMap: transferPersonMap, ministryMap: transferMinistryMap, schoolMap: transferSchoolMap } = transferMaps
+  const transferDestName = (t: TransferRow) => (t.to_unit_type === 'school'
+    ? transferSchoolMap.get(t.to_school_id ?? '')
+    : transferMinistryMap.get(t.to_ministry_id ?? '')) ?? '?'
 
   const canManageLodgingAccess = Boolean(linkedSchool) && (canWrite || role === 'lider_base' || isLiderMinisterio)
   const lodgingAccessMap = canManageLodgingAccess
@@ -181,11 +191,19 @@ export default async function EquipePage({ params, searchParams }: Props) {
     ? unitProcesses.filter(p => p.kind === 'emprestimo' && isSameUnit(p.toUnit, unitRef))
     : []
 
+  // Destinos do "Transferir": outros ministérios e as escolas (menos a
+  // escola ligada a este ministério — é o mesmo time).
   let otherMinistries: Array<{ id: string; name: string }> = []
+  let transferSchools: Array<{ id: string; name: string }> = []
   if (isLiderMinisterio || isManagement) {
-    const { data: mData } = await supabase.from('ministries')
-      .select('id, name').eq('organization_id', orgId).eq('active', true).neq('id', id).order('name')
+    const [{ data: mData }, { data: sData }] = await Promise.all([
+      supabase.from('ministries')
+        .select('id, name').eq('organization_id', orgId).eq('active', true).neq('id', id).order('name'),
+      sbAdmin.from('schools')
+        .select('id, name').eq('organization_id', orgId).eq('active', true).order('name'),
+    ])
     otherMinistries = mData ?? []
+    transferSchools = (sData ?? []).filter(sc => sc.id !== linkedSchool?.id)
   }
 
   const activeMemberPersonIds = new Set(members.map(m => m.person_id))
@@ -306,10 +324,10 @@ export default async function EquipePage({ params, searchParams }: Props) {
   const handleRequestTransfer = async (formData: FormData) => {
     'use server'
     const personId = formData.get('person_id') as string
-    const toMinistryId = formData.get('to_ministry_id') as string
+    const [toType, toId] = ((formData.get('destination') as string) ?? '').split(':')
     const reason = (formData.get('reason') as string)?.trim() || null
-    if (!personId || !toMinistryId) return
-    await requestTransfer({ organizationId: orgId, personId, fromMinistryId: id, toMinistryId, requestedBy: user.id, reason })
+    if (!personId || !toId || (toType !== 'ministry' && toType !== 'school')) return
+    await requestTransfer({ organizationId: orgId, personId, fromMinistryId: id, to: { type: toType, id: toId }, requestedBy: user.id, reason })
     redirect(`/${slug}/ministerios/${id}/equipe?msg=transfer_enviada`)
   }
   const handleRespondTransfer = async (formData: FormData) => {
@@ -317,7 +335,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
     const transferId = formData.get('transfer_id') as string
     const accept = formData.get('accept') === 'true'
     const notes = (formData.get('notes') as string)?.trim() || null
-    await respondTransferAsDestination(transferId, user.id, accept, notes)
+    await respondTransferAsDestination(transferId, user.id, accept, notes, { type: 'ministry', id })
     redirect(`/${slug}/ministerios/${id}/equipe?msg=${accept ? 'transfer_aceita' : 'transfer_rejeitada'}`)
   }
   const handleCancelTransfer = async (formData: FormData) => {
@@ -465,8 +483,8 @@ export default async function EquipePage({ params, searchParams }: Props) {
               const canViewLodging = lodgingAccessMap.get(m.person_id) ?? false
               return (
                 <li key={m.id} className="py-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                <div className="flex flex-wrap items-start justify-between gap-x-2">
+                  <div className="min-w-0 flex-1">
                     <span className="text-sm font-medium text-gray-900">{m.people?.full_name ?? '—'}</span>
                     {m.ministry_roles && (
                       <span className="ml-2 text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">{m.ministry_roles.name}</span>
@@ -493,36 +511,15 @@ export default async function EquipePage({ params, searchParams }: Props) {
                       <SubmitButton className="text-xs text-red-400 hover:text-red-600 transition-colors">Remover</SubmitButton>
                     </form>
                   )}
-                  {/* Líder: transferir / solicitar remoção */}
+                  {/* Líder: transferir (ministério ou escola) / solicitar remoção */}
                   {isLiderMinisterio && !hasPendingTransfer && (
-                    <div className="flex gap-2 flex-shrink-0">
-                      {otherMinistries.length > 0 && (
-                        <details className="text-right">
-                          <summary className="text-xs text-blue-500 hover:text-blue-700 cursor-pointer select-none">Transferir</summary>
-                          <form action={handleRequestTransfer} className="mt-1.5 space-y-1">
-                            <input type="hidden" name="person_id" value={m.person_id} />
-                            <select name="to_ministry_id" required className="w-44 border border-gray-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-400">
-                              <option value="">Para qual ministério?</option>
-                              {otherMinistries.map(om => <option key={om.id} value={om.id}>{om.name}</option>)}
-                            </select>
-                            <input name="reason" placeholder="Motivo (opcional)" className="w-44 border border-gray-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-400" />
-                            <SubmitButton className="w-44 px-2 py-1 bg-blue-50 border border-blue-200 text-blue-600 text-xs font-medium rounded hover:bg-blue-100 transition-colors">
-                              Solicitar transferência
-                            </SubmitButton>
-                          </form>
-                        </details>
-                      )}
-                      <details className="text-right">
-                        <summary className="text-xs text-red-400 hover:text-red-600 cursor-pointer select-none">Remover</summary>
-                        <form action={handleRequestRemove} className="mt-1.5 space-y-1">
-                          <input type="hidden" name="person_id" value={m.person_id} />
-                          <input name="notes" placeholder="Motivo (opcional)" className="w-44 border border-gray-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-400" />
-                          <SubmitButton className="w-44 px-2 py-1 bg-red-50 border border-red-200 text-red-600 text-xs font-medium rounded hover:bg-red-100 transition-colors">
-                            Enviar solicitação
-                          </SubmitButton>
-                        </form>
-                      </details>
-                    </div>
+                    <MemberMoveActions
+                      personId={m.person_id}
+                      ministries={otherMinistries}
+                      schools={transferSchools}
+                      transferAction={handleRequestTransfer}
+                      removeAction={handleRequestRemove}
+                    />
                   )}
                 </div>
                 {canManageLodgingAccess && (
@@ -701,7 +698,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
                 return (
                   <li key={t.id} className="border border-gray-100 rounded-lg p-3 flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-800 truncate">{transferPersonMap.get(t.person_id) ?? '—'} → {transferMinistryMap.get(t.to_ministry_id) ?? '?'}</p>
+                      <p className="text-sm font-medium text-gray-800 truncate">{transferPersonMap.get(t.person_id) ?? '—'} → {transferDestName(t)}</p>
                       <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${st.cls}`}>{st.label}</span>
                     </div>
                     {canCancel && (

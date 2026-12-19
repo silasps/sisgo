@@ -531,14 +531,22 @@ export default async function SlugLayout({ children, params }: Props) {
     const ledSchoolIds = mySchools.filter(s => s.link === 'lider').map(s => s.id)
     const ledMinistryIds = myMinistries.filter(m => m.link === 'lider').map(m => m.id)
     if (ledSchoolIds.length > 0 || ledMinistryIds.length > 0) {
-      const { count: loanCount } = await sbAdmin.from('staff_loans')
-        .select('*', { count: 'exact', head: true })
-        .eq('organization_id', org.id).eq('status', 'pendente')
-        .or([
-          ledSchoolIds.length > 0 ? `from_school_id.in.(${ledSchoolIds.join(',')})` : null,
-          ledMinistryIds.length > 0 ? `from_ministry_id.in.(${ledMinistryIds.join(',')})` : null,
-        ].filter(Boolean).join(','))
-      pendingTotal += (loanCount ?? 0)
+      const [{ count: loanCount }, { count: schoolTransferCount }] = await Promise.all([
+        sbAdmin.from('staff_loans')
+          .select('*', { count: 'exact', head: true })
+          .eq('organization_id', org.id).eq('status', 'pendente')
+          .or([
+            ledSchoolIds.length > 0 ? `from_school_id.in.(${ledSchoolIds.join(',')})` : null,
+            ledMinistryIds.length > 0 ? `from_ministry_id.in.(${ledMinistryIds.join(',')})` : null,
+          ].filter(Boolean).join(',')),
+        // Transferência de um ministério pra escola que a pessoa lidera (migration 184).
+        ledSchoolIds.length > 0
+          ? sbAdmin.from('ministry_transfers')
+            .select('*', { count: 'exact', head: true })
+            .eq('organization_id', org.id).eq('status', 'pendente_destino').in('to_school_id', ledSchoolIds)
+          : Promise.resolve({ count: 0 }),
+      ])
+      pendingTotal += (loanCount ?? 0) + (schoolTransferCount ?? 0)
     }
   }
 

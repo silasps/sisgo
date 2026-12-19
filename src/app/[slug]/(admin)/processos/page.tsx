@@ -62,10 +62,10 @@ async function notifyFinanceAfterMove(orgId: string, kind: string, id: string, n
       dest = data.to_unit_type === 'school' ? { type: 'school', id: data.to_school_id } : { type: 'ministry', id: data.to_ministry_id }
     }
   } else {
-    const { data } = await sb.from('ministry_transfers').select('person_id, to_ministry_id').eq('id', id).single()
+    const { data } = await sb.from('ministry_transfers').select('person_id, to_unit_type, to_school_id, to_ministry_id').eq('id', id).single()
     if (data) {
       personId = data.person_id
-      dest = { type: 'ministry', id: data.to_ministry_id }
+      dest = data.to_unit_type === 'school' ? { type: 'school', id: data.to_school_id } : { type: 'ministry', id: data.to_ministry_id }
     }
   }
   if (!personId || !dest) return
@@ -250,7 +250,9 @@ export default async function ProcessosPage({ params, searchParams }: Props) {
           endsOn: (formData.get('ends_on') as string) || null,
         })
       } else {
-        await confirmTransferAsDH(processId, user.id, approve, notes, { moveType, ministryRoleId })
+        await confirmTransferAsDH(processId, user.id, approve, notes, {
+          moveType, ministryRoleId, role: (formData.get('role') as string) || null,
+        })
       }
     } catch (e) {
       redirect(`/${slug}/processos?erro=${encodeURIComponent(e instanceof Error ? e.message : 'Não foi possível concluir.')}`)
