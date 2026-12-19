@@ -116,7 +116,11 @@ export function MemberMoveActions({ personId, personName, ministries, schools, t
                 <p className="text-[11px] text-gray-500">{c.hint}</p>
                 <div className="grid grid-cols-11 gap-1">
                   {SCORES.map(n => (
-                    <label key={n} className="cursor-pointer">
+                    // `relative`: o rádio escondido (sr-only, absolute) fica preso
+                    // aqui dentro e rola junto com a lista — sem isso ele se
+                    // posicionava pela caixa da janela e, no iPhone, o foco
+                    // rolava a janela inteira (cabeçalho sumia, metade em branco).
+                    <label key={n} className="relative cursor-pointer">
                       <input type="radio" name={scoreFieldName(c.key)} value={n} required className="peer sr-only" />
                       <span className="flex h-8 items-center justify-center rounded-md border border-gray-200 text-xs font-semibold tabular-nums text-gray-600 transition-colors hover:border-blue-300 hover:bg-blue-50 peer-checked:border-blue-600 peer-checked:bg-blue-600 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-blue-300">
                         {n}
