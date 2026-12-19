@@ -146,7 +146,7 @@ function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPen
     { href: `/${slug}/pessoas`,      label: 'Pessoas',          icon: 'pessoas',       show: canSeePessoas },
     { href: `/${slug}/presenca`,     label: 'Presença',         icon: 'presenca',      show: isManagement || is('secretaria') || is('hospitalidade') || isCozinha || is('lider_eted') || isObreiroEted || isLiderMinisterio || isObreiroMinisterio },
     { href: `/${slug}/escolas`,      label: 'Escolas',          icon: 'escolas',       show: isManagement || is('lider_eted') || isObreiroEted || hasSchoolLinks, alert: hasSchoolMessages },
-    { href: `/${slug}/inscricoes`,   label: 'Inscrições',       icon: 'inscricoes',    show: isManagement || is('lider_eted') || isLiderMinisterio || hasInscricoesScope },
+    { href: `/${slug}/inscricoes`,   label: 'Inscrições',       icon: 'inscricoes',    show: isManagement || hasInscricoesScope },
     { href: `/${slug}/ministerios`,  label: ministeriosLabel,   icon: 'ministerios',   show: isManagement || isLiderMinisterio || isObreiroMinisterio || isHospitalidade || isCozinha || isManutencao || is('secretaria') || hasMinistryLinks, alert: hasMinistryMessages },
     { href: `/${slug}/reservas`,     label: 'Reservas',         icon: 'reservas',      show: canSeeReservas, alert: hasReservationsPending },
     { href: `/${slug}/hospedagem`,   label: 'Hospedagem',       icon: 'hospedagem',    show: canSeeHospedagem },
@@ -766,8 +766,12 @@ export default async function SlugLayout({ children, params }: Props) {
     ...(deptMinistryForLabel?.id ? [deptMinistryForLabel.id] : []),
     ...myMinistryLinks.map(m => m.id),
   ]).size
-  // Mesmo recorte de /inscricoes: escola com qualquer vínculo ou ministério liderado.
-  const hasInscricoesScope = hasSchoolLinks || myMinistryLinks.some(m => m.link === 'lider')
+  // Inscrições no menu: gestão ou quem tem vínculo com escola (inscrições de
+  // aluno). Quem só lidera ministério vê os mesmos candidatos no Quadro de
+  // Obreiros do ministério (convidar + candidatos em andamento), então não
+  // tem o item — decidido em 2026-12-18. A página /inscricoes continua
+  // aberta pra ele pelos links de lá (detalhe do candidato, "Abrir Inscrições").
+  const hasInscricoesScope = hasSchoolLinks
   const navItems = buildNav(slug, role, [...accumulatedRoles, ...extraRoles, ...linkedRoles], hasPending, reservationsPending > 0, hasOwnCashScope, laundryEnabled, hasChatUnread, idCardEnabled, hasSchoolLinks, hasMinistryLinks, hasInscricoesScope, ministryCount, hasMinistryMessages, hasSchoolMessages, processesAwaitingDh > 0)
   const bottomItems = pickBottomBarItems(navItems, role)
 

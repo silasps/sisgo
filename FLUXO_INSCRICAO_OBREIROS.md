@@ -40,8 +40,8 @@ diz "quero servir") ou pelo **DH/gestão**, que continua com o link geral
 
 ### 1.2 Link fixo da unidade (decidido em 2026-12-18)
 
-Na mesma janela do convite direto ("Convidar" no Quadro de Obreiros,
-"Enviar formulário direto" em `/inscricoes`) há duas opções:
+Na mesma janela do convite direto (card "Convidar obreiro" no Quadro de
+Obreiros e no topo da aba Obreiros de `/inscricoes`) há duas opções:
 
 1. **Enviar para uma pessoa** — o líder digita nome (WhatsApp/e-mail
    opcionais) e manda o link pessoal (seção 1.1).
@@ -65,6 +65,16 @@ página `src/app/[slug]/inscricao-obreiro/[code]`, migration 183):
   continua. Gera/vê o link: gestão, DH ou líder da unidade.
 - Em `/inscricoes` aparece com o selo "🔗 Link de convite — {quem gerou}".
 - O resto do processo (recomendações, verificações, aprovação) não muda.
+- O link que já existe vem pronto da página (`getActiveInviteLinks`, promise
+  sem await): a aba abre na hora; só gera quando a unidade ainda não tem link.
+
+**Onde o líder de ministério trabalha (decidido em 2026-12-18):** quem só
+lidera ministério (sem escola, sem ser gestão/DH) não tem "Inscrições" no
+menu — o Quadro de Obreiros do ministério já tem o convite e os candidatos em
+andamento. `/inscricoes` continua sendo a entrada da base inteira (alunos e
+obreiros) pra gestão, DH e líderes de escola, e abre pro líder de ministério
+pelos links do Quadro (detalhe do candidato, "Abrir Inscrições"). Links
+públicos de pré-inscrição ("Links para servir / ministérios") são só da gestão.
 
 ---
 
