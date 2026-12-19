@@ -215,7 +215,8 @@ export async function canLeadMinistry(ctx: UnitAccessContext, ministryId: string
 /**
  * Candidatura de obreiro (staff_applications/staff_interest_forms) — destino
  * é escola OU ministério (mutuamente exclusivo, migration 089) OU nenhum
- * ainda (fica visível a quem lidera algum ministério, pra escolher destino).
+ * ainda. Sem destino é só da gestão (DH), que encaminha: nenhum líder abre —
+ * separação rigorosa por unidade, senão um líder via candidato de outra área.
  */
 export async function canReviewStaffApplication(
   ctx: UnitAccessContext,
@@ -229,7 +230,7 @@ export async function canReviewStaffApplication(
     const ledSchoolIds = (await getMySchools(ctx)).filter(s => s.link === 'lider').map(s => s.id)
     return (await getLinkedMinistryIds(ctx.orgId, ledSchoolIds)).includes(ministryId)
   }
-  return (await getMyMinistries(ctx)).some(m => m.link === 'lider')
+  return false
 }
 
 /**

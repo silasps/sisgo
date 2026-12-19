@@ -123,7 +123,8 @@ function canOperateInscricao(scope: InscricaoWriteScope, tipo: string, schoolId:
     if (scope.isManagement) return true
     if (schoolId && scope.leaderSchoolIds.includes(schoolId)) return true
     if (ministryId && (scope.leaderMinistryIds.includes(ministryId) || scope.linkedMinistryIds.includes(ministryId))) return true
-    return !schoolId && !ministryId && scope.leaderMinistryIds.length > 0
+    // Sem destino (nem escola nem ministério) é do DH — nenhum líder opera.
+    return false
   }
   if (scope.canWrite) return true
   return !!schoolId && scope.leaderSchoolIds.includes(schoolId)
@@ -208,7 +209,9 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
   // sobre as inscrições dos dois, seja qual for o papel:
   //   • escolas que lidera → inscrições de aluno e de obreiro dessas escolas (com escrita)
   //   • escolas em que é obreiro → inscrições de aluno dessas escolas (só leitura)
-  //   • ministérios que lidera → inscrições de obreiro desses ministérios + as ainda sem destino
+  //   • ministérios que lidera → inscrições de obreiro desses ministérios
+  // Inscrição de obreiro SEM destino é só da gestão (DH) — nenhum líder vê:
+  // separação rigorosa por unidade, senão um líder vê candidato de outra área.
   // Sem nenhum desses vínculos não há o que ver aqui — inclusive Hospitalidade,
   // que cuida de estrutura e não do processo seletivo (antes, papéis fora do
   // menu viam a lista da base inteira pela URL direta).
@@ -255,8 +258,8 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
     if (isAlunoTipo(tipo)) return !!schoolId && viewAlunoSchoolIds.includes(schoolId)
     if (schoolId && leaderSchoolIds.includes(schoolId)) return true
     if (ministryId && (leaderMinistryIds.includes(ministryId) || linkedMinistryIds.includes(ministryId))) return true
-    // Candidatura de obreiro ainda sem destino: fica visível a quem lidera ministério.
-    return tipo === 'obreiro' && !schoolId && !ministryId && leaderMinistryIds.length > 0
+    // Candidatura de obreiro sem destino: só a gestão (DH) vê — ver acima.
+    return false
   }
 
   let openClassesQuery = sb
