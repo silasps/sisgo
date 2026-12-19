@@ -243,12 +243,6 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
   // ministério, fixa o destino do formulário de obreiro nele.
   const onlyMinistryScope = !isManagement && viewAlunoSchoolIds.length === 0
   const fixedMinistryId = onlyMinistryScope && leaderMinistryIds.length === 1 ? leaderMinistryIds[0] : null
-  // Unidades que a pessoa lidera (destinos possíveis de obreiro). Com uma só,
-  // o convite já sai com ela escolhida.
-  const leaderObreiroDestinations = isManagement ? [] : [
-    ...leaderMinistryIds.map(id => ({ type: 'ministry' as const, id })),
-    ...leaderSchoolIds.map(id => ({ type: 'school' as const, id })),
-  ]
   // Capturado pelas server actions (valor serializável, vai criptografado).
   const writeScope: InscricaoWriteScope = { canWrite, canWriteObreiro, isManagement, leaderSchoolIds, leaderMinistryIds, linkedMinistryIds }
 
@@ -1130,23 +1124,6 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
   const visiblePublicSchools = isManagement ? publicSchools : publicSchools.filter(s => viewAlunoSchoolIds.includes(s.id))
   const visiblePublicMinistries = isManagement ? publicMinistries : publicMinistries.filter(m => leaderMinistryIds.includes(m.id))
 
-  // Líder com um único destino (um ministério OU uma escola) no escopo:
-  // fixa o convite de obreiro nele em vez de deixar escolher entre todos —
-  // evita o convite ir parar em outro ministério por engano. Com mais de um
-  // destino, a lista já vem filtrada só aos dele (nada muda no fluxo de
-  // revisão: continua entrando como 'pendente' e passando pelo DH).
-  // (leaderObreiroDestinations é calculado lá em cima, junto do escopo.)
-  const fixedObreiroDestination = leaderObreiroDestinations.length === 1
-    ? {
-        type: leaderObreiroDestinations[0].type,
-        id: leaderObreiroDestinations[0].id,
-        label: (leaderObreiroDestinations[0].type === 'ministry'
-          ? allMinistries.find(m => m.id === leaderObreiroDestinations[0].id)?.name
-          : allSchools.find(s => s.id === leaderObreiroDestinations[0].id)?.name)
-          ?? (leaderObreiroDestinations[0].type === 'ministry' ? 'seu ministério' : 'sua escola'),
-      }
-    : null
-
   async function solicitarTransferenciaEscola(formData: FormData) {
     'use server'
     const { userId, role } = await assertCanRequestTransfer(orgId)
@@ -1766,13 +1743,14 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
                 }))}
               />
             )}
-            {canWriteObreiro && (
+            {/* "+ Obreiro" (pré-inscrição manual) é só da gestão/DH: líder não
+                usa pré-inscrição — convida com o formulário definitivo. */}
+            {isManagement && canWriteObreiro && (
               <NovaPreInscricaoObreiroButton
                 slug={slug}
                 criarAction={criarPreInscricaoObreiroManual.bind(null, orgId, slug)}
-                ministries={fixedObreiroDestination ? [] : isManagement ? allMinistries : allMinistries.filter(m => leaderMinistryIds.includes(m.id))}
-                schools={fixedObreiroDestination ? [] : isManagement ? allSchools : allSchools.filter(sc => leaderSchoolIds.includes(sc.id))}
-                fixedDestination={fixedObreiroDestination ?? undefined}
+                ministries={allMinistries}
+                schools={allSchools}
               />
             )}
             {canWriteObreiro && (

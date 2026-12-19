@@ -1,6 +1,8 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import { createClient } from '@/lib/supabase/server'
+import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 import { revalidatePath } from 'next/cache'
 import { getPreInscricaoScope } from '@/lib/school/preInscricaoScope'
 
@@ -72,11 +74,29 @@ export async function checkInscricoesUpdates(orgId: string): Promise<number> {
   return (interest.count ?? 0) + (students.count ?? 0) + (staffInterest.count ?? 0) + (staffApps.count ?? 0)
 }
 
+// Quem cadastra pré-inscrição de obreiro à mão: o mesmo público dos botões —
+// gestão/DH em /inscricoes ("+ Obreiro") e quem vê "+ Nova pessoa" em
+// /pessoas. Líder de escola/ministério fica de fora: não usa pré-inscrição,
+// convida direto com o formulário definitivo.
+const PRE_INSCRICAO_OBREIRO_ROLES = ['superadmin', 'admin_base', 'lider_base', 'dh', 'secretaria', 'obreiro_ministerio', 'obreiro_eted']
+
 export async function criarPreInscricaoObreiroManual(orgId: string, slug: string, formData: FormData) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return
+  const { role } = await getCurrentOrganizationRole(supabase, user.id, orgId)
+  if (!PRE_INSCRICAO_OBREIRO_ROLES.includes(role)) return
+
   const db = createAdminClient()
 
   const destination = (formData.get('destination') as string) || ''
   const [destType, destId] = destination.includes(':') ? destination.split(':') : [null, null]
+  // Destino tem que ser desta base (o id vem do cliente).
+  if (destType && destId) {
+    const { count } = await db.from(destType === 'ministry' ? 'ministries' : 'schools')
+      .select('id', { count: 'exact', head: true }).eq('id', destId).eq('organization_id', orgId)
+    if (!count) return
+  }
 
   await db.from('staff_interest_forms').insert({
     organization_id: orgId,
