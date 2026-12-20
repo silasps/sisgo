@@ -67,7 +67,7 @@ export async function buildAreaTabs({ supabase, sbAdmin, slug, orgId, userId, ar
       // meses na miniatura sem precisar ir ao servidor de novo a cada clique.
       const calStart = new Date(); calStart.setMonth(calStart.getMonth() - 1, 1)
       const calEnd = new Date(); calEnd.setMonth(calEnd.getMonth() + 3, 0)
-      const [{ count: pending }, { count: members }, { data: eventsRaw }, candidates, { count: transfersIn }, { count: loansOut }] = await Promise.all([
+      const [{ count: pending }, { count: members }, { data: eventsRaw }, candidates, { data: transfersRaw }, { count: loansOut }] = await Promise.all([
         // Pendências só pra quem lidera (mesmo recorte da RLS). Admin porque a
         // RLS exige o papel lider_ministerio, e aqui quem decide é o vínculo.
         m.link === 'lider'
@@ -94,17 +94,20 @@ export async function buildAreaTabs({ supabase, sbAdmin, slug, orgId, userId, ar
         // Esperando o líder daqui: transferência de outro ministério pra cá
         // (aceitar/recusar) e pedido de um obreiro daqui feito por outra
         // unidade (staff_loans) — mesmo recorte do contador de Pendentes no menu.
+        // A transferência já aceita (aceito_destino) só espera o DH: conta como
+        // "chegando" em Membros, não como pendência do líder.
         m.link === 'lider'
-          ? sbAdmin.from('ministry_transfers').select('*', { count: 'exact', head: true })
-            .eq('to_ministry_id', m.id).eq('status', 'pendente_destino')
-          : Promise.resolve({ count: 0 }),
+          ? sbAdmin.from('ministry_transfers').select('status')
+            .eq('to_ministry_id', m.id).in('status', ['pendente_destino', 'aceito_destino'])
+          : Promise.resolve({ data: [] as Array<{ status: string }> }),
         m.link === 'lider'
           ? sbAdmin.from('staff_loans').select('*', { count: 'exact', head: true })
             .eq('from_ministry_id', m.id).eq('status', 'pendente')
           : Promise.resolve({ count: 0 }),
       ])
       return {
-        transfersIn: transfersIn ?? 0,
+        transfersIn: (transfersRaw ?? []).filter(t => t.status === 'pendente_destino').length,
+        transfersAccepted: (transfersRaw ?? []).filter(t => t.status === 'aceito_destino').length,
         loansOut: loansOut ?? 0,
         pending: pending ?? 0,
         members: members ?? 0,
@@ -193,6 +196,7 @@ export async function buildAreaTabs({ supabase, sbAdmin, slug, orgId, userId, ar
             ministry={m}
             pending={d.pending}
             transfersIn={d.transfersIn}
+            transfersAccepted={d.transfersAccepted}
             loansOut={d.loansOut}
             candidates={d.candidates}
             members={d.members}
@@ -331,8 +335,8 @@ function summarizeCandidates(candidates: UnitCandidate[]): CandidateSummary {
 // outro ministério pra cá. Pendências: o que espera o líder — inscrição na
 // vez dele, transferência pra aceitar/recusar, pedido de obreiro daqui feito
 // por outra unidade e pedidos dele ao DH.
-function MinistrySummary({ slug, ministry, pending, transfersIn, loansOut, candidates, members, reservations }: {
-  slug: string; ministry: LinkedMinistry; pending: number; transfersIn: number; loansOut: number
+function MinistrySummary({ slug, ministry, pending, transfersIn, transfersAccepted, loansOut, candidates, members, reservations }: {
+  slug: string; ministry: LinkedMinistry; pending: number; transfersIn: number; transfersAccepted: number; loansOut: number
   candidates: CandidateSummary; members: number; reservations: number
 }) {
   const base = `/${slug}/ministerios/${ministry.id}`
@@ -340,15 +344,19 @@ function MinistrySummary({ slug, ministry, pending, transfersIn, loansOut, candi
   const transfersHref = `${base}/equipe#transferencias-recebidas`
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-  const arriving = candidates.total + transfersIn
+  const transfersArriving = transfersIn + transfersAccepted
+  const arriving = candidates.total + transfersArriving
   const membersNote: StatNote | null = arriving > 0 ? {
-    text: candidates.total > 0 && transfersIn > 0 ? `${arriving} chegando`
-      : transfersIn > 0 ? `${transfersIn} em transferência`
+    text: candidates.total > 0 && transfersArriving > 0 ? `${arriving} chegando`
+      : transfersArriving > 0 ? `${transfersArriving} em transferência`
       : `${candidates.total} em inscrição`,
-    href: transfersIn > 0 ? transfersHref : candidatesHref,
-    title: transfersIn > 0 ? 'Chegando ao ministério' : 'Inscrições de obreiro em andamento',
+    href: transfersIn > 0 ? transfersHref
+      : transfersAccepted > 0 ? `${base}/equipe#transferencias-chegando`
+      : candidatesHref,
+    title: transfersArriving > 0 ? 'Chegando ao ministério' : 'Inscrições de obreiro em andamento',
     details: [
-      ...(transfersIn > 0 ? [{ label: 'Transferência para cá', value: transfersIn, mine: true }] : []),
+      ...(transfersIn > 0 ? [{ label: 'Transferência para cá — falta você responder', value: transfersIn, mine: true }] : []),
+      ...(transfersAccepted > 0 ? [{ label: 'Transferência aceita — falta o OK do DH', value: transfersAccepted }] : []),
       ...candidates.buckets,
     ],
   } : null

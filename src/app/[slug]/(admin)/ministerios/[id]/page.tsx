@@ -101,6 +101,7 @@ export default async function MinisterioOverviewPage({ params, searchParams }: P
       description: (formData.get('description') as string).trim() || null,
       description_translations: parseTranslations('description_translations'),
       active: formData.get('active') === 'on',
+      is_dh_unit: formData.get('is_dh_unit') === 'on',
       slug: (formData.get('slug') as string)?.trim() || null,
       subtitle: (formData.get('subtitle') as string)?.trim() || null,
       subtitle_translations: parseTranslations('subtitle_translations'),
@@ -227,6 +228,13 @@ export default async function MinisterioOverviewPage({ params, searchParams }: P
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" name="active" defaultChecked={ministry.active} className="rounded border-gray-300 text-brand-500 h-3.5 w-3.5" />
                   <span className="text-xs text-gray-600">Ativo</span>
+                </label>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input type="checkbox" name="is_dh_unit" defaultChecked={ministry.is_dh_unit} className="mt-0.5 rounded border-gray-300 text-brand-500 h-3.5 w-3.5" />
+                  <span className="text-xs text-gray-600">
+                    É o ministério do DH
+                    <span className="block text-[10px] text-gray-400">Transferência para cá vale com o aceite do líder, sem o OK final do DH. Não dá acesso de DH a ninguém.</span>
+                  </span>
                 </label>
 
                 <div className="border-t border-gray-100 pt-2 mt-2 space-y-2">

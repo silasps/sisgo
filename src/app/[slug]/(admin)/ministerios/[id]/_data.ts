@@ -33,7 +33,7 @@ export const getWorkspaceMinistry = cache(async (orgId: string, ministryId: stri
   const supabase = await getWorkspaceClient()
   const { data } = await supabase
     .from('ministries')
-    .select('id, name, long_name, description, description_translations, active, linked_role, slug, subtitle, subtitle_translations, hero_image_url, is_public')
+    .select('id, name, long_name, description, description_translations, active, linked_role, slug, subtitle, subtitle_translations, hero_image_url, is_public, is_dh_unit')
     .eq('id', ministryId)
     .eq('organization_id', orgId)
     .single()

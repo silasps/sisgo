@@ -5,7 +5,7 @@ import { Workflow } from 'lucide-react'
 import {
   addMemberChecked, removeMember, approveRequest, rejectRequest,
   submitMemberRequest, cancelRequest,
-  requestTransfer, respondTransferAsDestination, cancelTransfer,
+  requestTransfer, respondTransferAsDestination, cancelTransfer, confirmTransferAsDH,
   inviteStaffMemberDirect,
 } from '../actions'
 import { isManagementRole, isOperationalManager } from '@/lib/auth/permissions'
@@ -24,12 +24,13 @@ import { getOpenTerminationsForUnit, getUnitPeople } from '@/lib/staff/terminati
 import { getOpenLeavesByPerson } from '@/lib/staff/leave'
 import { fmtIsoDate } from '@/lib/staff/leavePolicy'
 import { UnitTerminationsCard } from '@/components/staff/termination/UnitTerminationsCard'
-import { getOpenProcessesForUnit, getServingUnitNames, isSameUnit } from '@/lib/processes'
+import { getDhNames, getOpenProcessesForUnit, getServingUnitNames, isSameUnit } from '@/lib/processes'
 import type { UnitRef } from '@/lib/staff-loans'
 import { StaffRequestPersonField } from '@/components/staff/StaffRequestPersonField'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 import { TransferEvaluationView } from '@/components/staff/TransferEvaluationView'
+import { TransferProgress } from '@/components/staff/TransferProgress'
 import { SENDER_REPORT_MIN, asTransferScores, parseTransferScores } from '@/lib/staff/transferEvaluation'
 import { OutgoingLoansCard, SentLoansCard } from '@/components/processos/UnitLoanCards'
 
@@ -69,6 +70,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
     reason: string | null; status: string; created_at: string
     dest_notes: string | null; dh_notes: string | null
     evaluation: unknown; sender_report: string | null; requested_by: string
+    dh_reviewed_at: string | null
   }
 
   // As 5 consultas abaixo não dependem uma da outra (nenhuma usa o resultado
@@ -86,7 +88,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
       .order('joined_at', { ascending: true }),
     supabase.from('ministry_roles').select('id, name').eq('ministry_id', id),
     sbAdmin.from('ministry_transfers')
-      .select('id, person_id, from_ministry_id, to_unit_type, to_ministry_id, to_school_id, reason, status, created_at, dest_notes, dh_notes, evaluation, sender_report, requested_by')
+      .select('id, person_id, from_ministry_id, to_unit_type, to_ministry_id, to_school_id, reason, status, created_at, dest_notes, dh_notes, evaluation, sender_report, requested_by, dh_reviewed_at')
       .eq('organization_id', orgId)
       .or(`from_ministry_id.eq.${id},to_ministry_id.eq.${id}`)
       .order('created_at', { ascending: false })
@@ -130,14 +132,14 @@ export default async function EquipePage({ params, searchParams }: Props) {
     return map
   }
 
-  async function loadTransferMaps(): Promise<{ personMap: Map<string, string>; ministryMap: Map<string, string>; schoolMap: Map<string, string> }> {
+  async function loadTransferMaps(): Promise<{ personMap: Map<string, string>; ministryMap: Map<string, string>; schoolMap: Map<string, string>; dhUnitIds: Set<string> }> {
     const [pRes, mRes, sRes] = await Promise.all([
       transferPersonIds.length > 0
         ? sbAdmin.from('people').select('id, full_name').in('id', transferPersonIds)
         : Promise.resolve({ data: [] as Array<{ id: string; full_name: string }> }),
       transferMinistryIds.length > 0
-        ? sbAdmin.from('ministries').select('id, name').in('id', transferMinistryIds)
-        : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
+        ? sbAdmin.from('ministries').select('id, name, is_dh_unit').in('id', transferMinistryIds)
+        : Promise.resolve({ data: [] as Array<{ id: string; name: string; is_dh_unit: boolean }> }),
       transferSchoolIds.length > 0
         ? sbAdmin.from('schools').select('id, name').in('id', transferSchoolIds)
         : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
@@ -145,6 +147,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
     return {
       personMap: new Map((pRes.data ?? []).map(p => [p.id, p.full_name])),
       ministryMap: new Map((mRes.data ?? []).map(m => [m.id, m.name])),
+      dhUnitIds: new Set((mRes.data ?? []).filter(m => m.is_dh_unit).map(m => m.id as string)),
       schoolMap: new Map((sRes.data ?? []).map(sc => [sc.id, sc.name])),
     }
   }
@@ -152,13 +155,20 @@ export default async function EquipePage({ params, searchParams }: Props) {
   // Líder DESTE ministério (vínculo), não "tem papel lider_ministerio" — quem
   // lidera outro ministério e é só membro deste não ganha poderes aqui. Quem
   // já escreve direto (canWrite) não passa pelo fluxo de solicitação ao DH.
-  const [ministryLink, otherUnitByPerson, transferMaps] = await Promise.all([
+  // Quem dá o OK final, pra linha do tempo das transferências que esperam o DH.
+  const awaitingDh = transfers.some(t => t.status === 'aceito_destino' || t.status === 'rejeitado_destino')
+  const [ministryLink, otherUnitByPerson, transferMaps, dhNames] = await Promise.all([
     canWrite ? Promise.resolve(null) : getWorkspaceMinistryLink(user.id, orgId, role, preview, id),
     loadOtherUnitByPerson(),
     loadTransferMaps(),
+    awaitingDh ? getDhNames(orgId) : Promise.resolve([] as string[]),
   ])
   const isLiderMinisterio = !canWrite && ministryLink === 'lider'
-  const { personMap: transferPersonMap, ministryMap: transferMinistryMap, schoolMap: transferSchoolMap } = transferMaps
+  const { personMap: transferPersonMap, ministryMap: transferMinistryMap, schoolMap: transferSchoolMap, dhUnitIds } = transferMaps
+  // Este ministério é o DH (migration 186): transferência pra cá vale com o
+  // aceite do líder daqui, sem o OK final do DH.
+  const isDhUnit = ministry?.is_dh_unit === true
+  const goesToDhUnit = (t: TransferRow) => t.to_unit_type !== 'school' && dhUnitIds.has(t.to_ministry_id ?? '')
   const transferDestName = (t: TransferRow) => (t.to_unit_type === 'school'
     ? transferSchoolMap.get(t.to_school_id ?? '')
     : transferMinistryMap.get(t.to_ministry_id ?? '')) ?? '?'
@@ -352,8 +362,23 @@ export default async function EquipePage({ params, searchParams }: Props) {
     const transferId = formData.get('transfer_id') as string
     const accept = formData.get('accept') === 'true'
     const notes = (formData.get('notes') as string)?.trim() || null
-    await respondTransferAsDestination(transferId, user.id, accept, notes, { type: 'ministry', id })
-    redirect(`/${slug}/ministerios/${id}/equipe?msg=${accept ? 'transfer_aceita' : 'transfer_rejeitada'}`)
+    const { final } = await respondTransferAsDestination(transferId, user.id, accept, notes, { type: 'ministry', id })
+    // highlight: rola até a linha do tempo dessa pessoa em "Chegando à equipe".
+    const msgKey = final ? (accept ? 'transfer_concluida' : 'transfer_recusada_final') : (accept ? 'transfer_aceita' : 'transfer_rejeitada')
+    redirect(`/${slug}/ministerios/${id}/equipe?msg=${msgKey}&highlight=${transferId}`)
+  }
+  // Ministério do DH: transferência aceita antes da regra nova (migration 186)
+  // ficou esperando um OK final que pra cá não existe — o líder conclui.
+  const handleConcludeTransfer = async (formData: FormData) => {
+    'use server'
+    const transferId = formData.get('transfer_id') as string
+    if (!isLiderMinisterio || !isDhUnit) return
+    const { data: t } = await sbAdmin.from('ministry_transfers').select('to_ministry_id, status').eq('id', transferId).maybeSingle()
+    if (t?.to_ministry_id !== id || t.status !== 'aceito_destino') {
+      redirect(`/${slug}/ministerios/${id}/equipe?erro=${encodeURIComponent('Essa transferência já foi concluída ou mudou.')}`)
+    }
+    await confirmTransferAsDH(transferId, user.id, true, null)
+    redirect(`/${slug}/ministerios/${id}/equipe?msg=transfer_concluida&highlight=${transferId}`)
   }
   // Qualquer líder deste ministério desiste da transferência enquanto o DH
   // não decidiu (não só quem pediu).
@@ -416,8 +441,10 @@ export default async function EquipePage({ params, searchParams }: Props) {
     enviada:               { text: 'Solicitação enviada. O DH será notificado.', cls: 'bg-blue-50 border-blue-200 text-blue-700' },
     transfer_enviada:      { text: 'Transferência solicitada.', cls: 'bg-blue-50 border-blue-200 text-blue-700' },
     transfer_cancelada:    { text: 'Transferência cancelada. A pessoa continua na equipe.', cls: 'bg-gray-50 border-gray-200 text-gray-700' },
-    transfer_aceita:       { text: 'Transferência aceita. O DH dá o OK final.', cls: 'bg-green-50 border-green-200 text-green-700' },
-    transfer_rejeitada:    { text: 'Transferência recusada. O DH dá a decisão final.', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
+    transfer_aceita:       { text: 'Você aceitou. Agora falta só o OK final do DH — veja abaixo em que pé está.', cls: 'bg-green-50 border-green-200 text-green-700' },
+    transfer_rejeitada:    { text: 'Você recusou. O DH dá a decisão final — veja abaixo em que pé está.', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
+    transfer_concluida:    { text: 'Pronto: transferência concluída. A pessoa já está em Membros, e quem pediu foi avisado.', cls: 'bg-green-50 border-green-200 text-green-700' },
+    transfer_recusada_final: { text: 'Você recusou. A pessoa continua onde estava, e quem pediu foi avisado.', cls: 'bg-gray-50 border-gray-200 text-gray-700' },
     pedido_lider:          { text: 'Essa pessoa já serve em outro lugar — o pedido foi para o líder de lá responder, e o DH dá o OK final.', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
     emprestimo_aprovado:   { text: 'Você aceitou o pedido. O DH dá o OK final.', cls: 'bg-green-50 border-green-200 text-green-700' },
     emprestimo_recusado:   { text: 'Você recusou o pedido. O DH dá a decisão final.', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
@@ -492,6 +519,50 @@ export default async function EquipePage({ params, searchParams }: Props) {
 
       {/* Pedidos de obreiro daqui feitos por outra unidade — o líder responde, o DH dá o OK final */}
       <OutgoingLoansCard loans={outgoingLoans} approveAction={handleApproveLoan} rejectAction={handleRejectLoan} />
+
+      {/* Chegando à equipe: o líder daqui já respondeu e falta o DH — ou o DH
+          decidiu há pouco. Sem isso a pessoa sumia da tela depois do aceite. */}
+      {(isLiderMinisterio || canWrite) && (() => {
+        const weekAgo = Date.now() - 7 * 86_400_000
+        const arriving = transfers.filter(t => t.to_ministry_id === id && (
+          t.status === 'aceito_destino' || t.status === 'rejeitado_destino'
+          || ((t.status === 'efetivado' || t.status === 'rejeitado_dh') && !!t.dh_reviewed_at && new Date(t.dh_reviewed_at).getTime() > weekAgo)
+        ))
+        if (arriving.length === 0) return null
+        return (
+          <div id="transferencias-chegando" className="scroll-mt-20 bg-white rounded-xl border border-blue-200 p-5">
+            <h2 className="text-sm font-semibold text-blue-800 mb-3">Chegando à equipe</h2>
+            <ul className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+              {arriving.map(t => (
+                <li key={t.id} id={`item-${t.id}`} className="border border-gray-100 rounded-lg p-3 space-y-3">
+                  <div>
+                    <p className="text-sm font-medium text-gray-800">{transferPersonMap.get(t.person_id) ?? '—'}</p>
+                    <p className="text-xs text-gray-500">Vindo de {transferMinistryMap.get(t.from_ministry_id) ?? '?'}</p>
+                  </div>
+                  <TransferProgress
+                    status={t.status}
+                    personName={transferPersonMap.get(t.person_id) ?? 'A pessoa'}
+                    fromName={transferMinistryMap.get(t.from_ministry_id) ?? 'origem'}
+                    toName={ministryName}
+                    viewer="destino"
+                    dhNames={dhNames}
+                    okHref={canWrite && !isDhUnit ? `/${slug}/processos?highlight=${t.id}` : null}
+                    finalOnAccept={isDhUnit}
+                    action={isDhUnit && isLiderMinisterio && t.status === 'aceito_destino' ? (
+                      <form action={handleConcludeTransfer}>
+                        <input type="hidden" name="transfer_id" value={t.id} />
+                        <SubmitButton pendingText="Concluindo…" className="px-3 py-1.5 bg-green-600 text-white text-xs font-semibold rounded-lg hover:bg-green-700 disabled:opacity-60 transition-colors">
+                          Concluir transferência
+                        </SubmitButton>
+                      </form>
+                    ) : null}
+                  />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      })()}
 
       {/* Membros */}
       <div className="bg-white rounded-xl border border-gray-200 p-5">
@@ -674,6 +745,11 @@ export default async function EquipePage({ params, searchParams }: Props) {
                   <p className="text-xs text-gray-500">Vindo de: {transferMinistryMap.get(t.from_ministry_id) ?? '?'}</p>
                   {t.reason && <p className="text-xs text-gray-600"><span className="font-medium text-gray-700">Motivo da saída:</span> {t.reason}</p>}
                   <TransferEvaluationView scores={asTransferScores(t.evaluation)} report={t.sender_report} fromName={transferMinistryMap.get(t.from_ministry_id) ?? 'origem'} />
+                  {isDhUnit && (
+                    <p className="text-xs text-blue-800 bg-blue-50 border border-blue-100 rounded-lg px-2.5 py-1.5">
+                      Seu aceite já conclui: a pessoa entra na equipe na hora, sem o OK final do DH.
+                    </p>
+                  )}
                   <form action={handleRespondTransfer} className="flex gap-2 pt-1">
                     <input type="hidden" name="transfer_id" value={t.id} />
                     <input name="notes" placeholder="Observação (opcional)" className="flex-1 border border-gray-300 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-400" />
@@ -735,10 +811,10 @@ export default async function EquipePage({ params, searchParams }: Props) {
                 const st = STATUS_T[t.status] ?? { label: t.status, cls: 'bg-gray-100 text-gray-600' }
                 const canCancel = ['pendente_destino', 'aceito_destino', 'rejeitado_destino'].includes(t.status)
                 return (
-                  <li key={t.id} className="border border-gray-100 rounded-lg p-3 flex items-center justify-between gap-2">
+                  <li key={t.id} className="border border-gray-100 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-gray-800 truncate">{transferPersonMap.get(t.person_id) ?? '—'} → {transferDestName(t)}</p>
-                      <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${st.cls}`}>{st.label}</span>
+                      {!canCancel && <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${st.cls}`}>{st.label}</span>}
                     </div>
                     {canCancel && (
                       <form action={handleCancelTransfer} className="flex-shrink-0">
@@ -752,6 +828,19 @@ export default async function EquipePage({ params, searchParams }: Props) {
                           Cancelar
                         </ConfirmSubmitButton>
                       </form>
+                    )}
+                    {canCancel && (
+                      <div className="basis-full">
+                        <TransferProgress
+                          status={t.status}
+                          personName={transferPersonMap.get(t.person_id) ?? 'A pessoa'}
+                          fromName={ministryName}
+                          toName={transferDestName(t)}
+                          viewer="origem"
+                          dhNames={dhNames}
+                          finalOnAccept={goesToDhUnit(t)}
+                        />
+                      </div>
                     )}
                   </li>
                 )

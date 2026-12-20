@@ -20,13 +20,16 @@ import { getActiveInviteLinks } from '@/lib/staff/inviteLinks'
 import { setTeacherLodgingAccess, getTeacherLodgingAccessMap } from '@/lib/school/teacherVisitRequests'
 import { StaffInviteCard } from '@/components/staff/StaffInviteCard'
 import { TransferEvaluationView } from '@/components/staff/TransferEvaluationView'
+import { TransferProgress } from '@/components/staff/TransferProgress'
+import { Suspense } from 'react'
+import { ScrollHighlight } from '@/components/ui/ScrollHighlight'
 import { getOpenStaffCandidatesForUnit } from '@/lib/staff/unitCandidates'
 import { UnitCandidatesCard } from '@/components/staff/UnitCandidatesCard'
 import { getOpenTerminationsForUnit, getUnitPeople } from '@/lib/staff/termination'
 import { getOpenLeavesByPerson } from '@/lib/staff/leave'
 import { fmtIsoDate } from '@/lib/staff/leavePolicy'
 import { UnitTerminationsCard } from '@/components/staff/termination/UnitTerminationsCard'
-import { getOpenProcessesForUnit, getServingUnitNames, isSameUnit } from '@/lib/processes'
+import { getDhNames, getOpenProcessesForUnit, getServingUnitNames, isSameUnit } from '@/lib/processes'
 import type { UnitRef } from '@/lib/staff-loans'
 import { StaffRequestPersonField } from '@/components/staff/StaffRequestPersonField'
 import { MoveTypeFields } from '@/components/processos/MoveTypeFields'
@@ -186,6 +189,12 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
   const incomingTransfers = isLiderEted
     ? unitProcesses.filter(p => p.kind === 'transferencia' && isSameUnit(p.toUnit, unitRef) && p.status === 'pendente_destino')
     : []
+  // Já respondidas pelo líder daqui, esperando o OK final do DH — continuam
+  // à vista em "Chegando à equipe" com a linha do tempo.
+  const arrivingTransfers = isLiderEted || canWrite
+    ? unitProcesses.filter(p => p.kind === 'transferencia' && isSameUnit(p.toUnit, unitRef) && (p.status === 'aceito_destino' || p.status === 'rejeitado_destino'))
+    : []
+  const dhNames = arrivingTransfers.length > 0 ? await getDhNames(orgId) : []
 
   const base = `/${slug}/escolas/${id}/equipe`
   const INPUT = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400'
@@ -282,7 +291,7 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
       formData.get('transfer_id') as string, user.id, accept,
       (formData.get('notes') as string)?.trim() || null, unitRef,
     )
-    redirect(`${base}?msg=${accept ? 'transfer_aceita' : 'transfer_rejeitada'}`)
+    redirect(`${base}?msg=${accept ? 'transfer_aceita' : 'transfer_rejeitada'}&highlight=${formData.get('transfer_id') as string}`)
   }
   // Se o DH já decidiu em Processos nesse meio-tempo, a resposta do líder não
   // vale mais — avisa em vez de quebrar a tela.
@@ -340,8 +349,8 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
     pedido_lider: { text: 'Essa pessoa já serve em outro lugar — o pedido foi para o líder de lá responder, e o DH dá o OK final.', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
     emprestimo_aprovado: { text: 'Você aceitou o pedido. O DH dá o OK final.', cls: 'bg-green-50 border-green-200 text-green-700' },
     emprestimo_recusado: { text: 'Você recusou o pedido. O DH dá a decisão final.', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
-    transfer_aceita:     { text: 'Transferência aceita. O DH dá o OK final.', cls: 'bg-green-50 border-green-200 text-green-700' },
-    transfer_rejeitada:  { text: 'Transferência recusada. O DH dá a decisão final.', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
+    transfer_aceita:     { text: 'Você aceitou. Agora falta só o OK final do DH — veja abaixo em que pé está.', cls: 'bg-green-50 border-green-200 text-green-700' },
+    transfer_rejeitada:  { text: 'Você recusou. O DH dá a decisão final — veja abaixo em que pé está.', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
   }
   const msgInfo = msg ? msgs[msg] : null
   const formatBirthday = (birthDate: string | null) => birthDate
@@ -350,6 +359,7 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
 
   return (
     <main className="p-4 md:p-6 space-y-4 overflow-y-auto flex-1">
+      <Suspense><ScrollHighlight /></Suspense>
       <div className="max-w-3xl mx-auto w-full space-y-4">
       <p className="text-xs text-gray-400 -mt-2">
         Vínculo de líderes e obreiros com esta escola — quem serve aqui e com que papel.
@@ -471,6 +481,32 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
                   <SubmitButton name="accept" value="true" pendingText="Enviando…" className="px-3 py-1.5 bg-green-500 text-white text-xs font-medium rounded-lg hover:bg-green-600 disabled:opacity-60 transition-colors">Aceitar</SubmitButton>
                   <SubmitButton name="accept" value="false" pendingText="Enviando…" className="px-3 py-1.5 border border-red-200 text-red-500 text-xs font-medium rounded-lg hover:bg-red-50 disabled:opacity-60 transition-colors">Recusar</SubmitButton>
                 </form>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Chegando à equipe: o líder daqui já respondeu, falta o OK final do DH */}
+      {arrivingTransfers.length > 0 && (
+        <div id="transferencias-chegando" className="scroll-mt-20 bg-white rounded-xl border border-blue-200 p-5">
+          <h2 className="text-sm font-semibold text-blue-800 mb-3">Chegando à equipe</h2>
+          <ul className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+            {arrivingTransfers.map(t => (
+              <li key={t.id} id={`item-${t.id}`} className="border border-gray-100 rounded-lg p-3 space-y-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-800">{t.personName}</p>
+                  <p className="text-xs text-gray-500">Vindo de {t.from.name}</p>
+                </div>
+                <TransferProgress
+                  status={t.status}
+                  personName={t.personName}
+                  fromName={t.from.name}
+                  toName={t.to.name}
+                  viewer="destino"
+                  dhNames={dhNames}
+                  okHref={canWrite ? `/${slug}/processos?highlight=${t.id}` : null}
+                />
               </li>
             ))}
           </ul>

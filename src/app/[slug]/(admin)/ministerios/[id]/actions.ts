@@ -71,7 +71,7 @@ export async function createMinistry(orgId: string, name: string, description: s
   const sb = createAdminClient()
   const { data, error } = await sb
     .from('ministries')
-    .insert({ organization_id: orgId, name, description, linked_role: linkedRole || null })
+    .insert({ organization_id: orgId, name, description, linked_role: linkedRole || null, is_dh_unit: linkedRole === 'dh' })
     .select('id')
     .single()
   if (error || !data) throw new Error(error?.message ?? 'Erro ao criar ministério')
@@ -88,6 +88,7 @@ export async function updateMinistry(
   data: {
     name?: string; long_name?: string | null; description?: string | null; active?: boolean
     slug?: string | null; subtitle?: string | null; hero_image_url?: string | null; is_public?: boolean
+    is_dh_unit?: boolean
     description_translations?: Partial<Record<'en' | 'es', string>>
     subtitle_translations?: Partial<Record<'en' | 'es', string>>
   }
@@ -384,12 +385,12 @@ const TRANSFER_OPEN_STATUSES = ['pendente_destino', 'aceito_destino', 'rejeitado
 async function notifyTransfer(
   sb: AdminClient,
   transferId: string,
-  event: 'pedida' | 'respondida' | 'cancelada',
+  event: 'pedida' | 'respondida' | 'cancelada' | 'decidida',
   actorId: string,
 ) {
   try {
     const { data: t } = await sb.from('ministry_transfers')
-      .select('organization_id, person_id, from_ministry_id, to_unit_type, to_ministry_id, to_school_id, status, requested_by')
+      .select('organization_id, person_id, from_ministry_id, to_unit_type, to_ministry_id, to_school_id, status, move_type, requested_by')
       .eq('id', transferId).single()
     if (!t) return
     // Destino pode ser escola (migration 184): líderes, nome e link vêm dela.
@@ -418,6 +419,16 @@ async function notifyTransfer(
       await send(await destLeaderIds(), 'Transferência de obreiro',
         `${personName}, de ${nameOf(t.from_ministry_id)}, foi indicado(a) para ${toName}. Responda na equipe.`,
         `/${org?.slug}/${toSchool ? 'escolas' : 'ministerios'}/${toId}/equipe`)
+    } else if (event === 'decidida') {
+      // Fim do processo: quem recebe e quem pediu ficam sabendo.
+      const fromName = nameOf(t.from_ministry_id)
+      const done = t.status === 'efetivado'
+      const title = done ? 'Transferência concluída' : 'Transferência não confirmada'
+      const body = !done ? `A transferência de ${personName} para ${toName} não foi confirmada. ${personName} continua em ${fromName}.`
+        : t.move_type === 'acumulo' ? `${personName} agora serve também em ${toName}.`
+        : `${personName} agora faz parte de ${toName}.`
+      await send(await destLeaderIds(), title, body, `/${org?.slug}/${toSchool ? 'escolas' : 'ministerios'}/${toId}/equipe`)
+      await send([t.requested_by as string], title, body, `/${org?.slug}/ministerios/${t.from_ministry_id}/equipe`)
     } else if (event === 'cancelada') {
       await send(await destLeaderIds(), 'Transferência cancelada',
         `O líder de ${nameOf(t.from_ministry_id)} desistiu de transferir ${personName} para ${toName}.`,
@@ -483,9 +494,25 @@ export async function respondTransferAsDestination(
     updated_at:       new Date().toISOString(),
   }).eq('id', transferId).eq('status', 'pendente_destino')
   if (destination) query = query.eq(destination.type === 'school' ? 'to_school_id' : 'to_ministry_id', destination.id)
-  const { data, error } = await query.select('id').maybeSingle()
+  const { data, error } = await query.select('id, to_ministry_id').maybeSingle()
   if (error) throw new Error(error.message)
-  if (data) await notifyTransfer(sb, transferId, 'respondida', userId)
+  if (!data) return { final: false }
+  // Indo PARA o ministério do DH (is_dh_unit, migration 186): o aceite (ou a
+  // recusa) do líder de lá já encerra — não existe um "OK final do DH" acima
+  // do próprio DH. Efetiva na hora, como se fosse a decisão final.
+  if (await isDhUnit(sb, data.to_ministry_id as string | null)) {
+    await confirmTransferAsDH(transferId, userId, accept, notes)
+    return { final: true }
+  }
+  await notifyTransfer(sb, transferId, 'respondida', userId)
+  return { final: false }
+}
+
+/** Ministério marcado como o DH (migration 186). */
+async function isDhUnit(sb: AdminClient, ministryId: string | null): Promise<boolean> {
+  if (!ministryId) return false
+  const { data } = await sb.from('ministries').select('is_dh_unit').eq('id', ministryId).maybeSingle()
+  return data?.is_dh_unit === true
 }
 
 // OK final do DH, chamado de /processos. `config` é o que o DH escolheu no
@@ -513,6 +540,7 @@ export async function confirmTransferAsDH(
       updated_at:     now,
     }).eq('id', transferId).in('status', TRANSFER_OPEN_STATUSES).select('id').maybeSingle()
     if (!data) throw new Error('Transferência não encontrada ou já concluída.')
+    await notifyTransfer(sb, transferId, 'decidida', userId)
     return
   }
 
@@ -542,7 +570,10 @@ export async function confirmTransferAsDH(
     await addMember(transfer.to_ministry_id, transfer.person_id, roleId)
   }
 
-  if (moveType === 'acumulo') return
+  if (moveType === 'acumulo') {
+    await notifyTransfer(sb, transferId, 'decidida', userId)
+    return
+  }
 
   // Lista, não single(): registro nunca é apagado, então pode haver mais de um.
   const { data: currentMembers } = await sb.from('ministry_members')
@@ -562,6 +593,7 @@ export async function confirmTransferAsDH(
       .eq('person_id', transfer.person_id)
       .eq('organization_id', transfer.organization_id)
   }
+  await notifyTransfer(sb, transferId, 'decidida', userId)
 }
 
 /**

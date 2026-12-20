@@ -53,6 +53,8 @@ export type ProcessItem = {
   /** Transferência: avaliação e relato do líder que envia (migration 185). */
   evaluation: TransferScore[] | null
   senderReport: string | null
+  /** Transferência pro ministério do DH (migration 186): o aceite do líder já conclui. */
+  finalOnAccept: boolean
   dhNotes: string | null
   requestedBy: string
   requesterName: string
@@ -107,6 +109,13 @@ export async function getDhUserIds(orgId: string): Promise<string[]> {
   }
   const dh = await usersWith('dh')
   return dh.length > 0 ? dh : usersWith('admin_base')
+}
+
+/** Nomes de quem dá o OK final (mesmo recorte de getDhUserIds) — pra dizer ao líder com quem falar. */
+export async function getDhNames(orgId: string): Promise<string[]> {
+  const ids = await getDhUserIds(orgId)
+  const names = await userNames(createAdminClient(), orgId, ids)
+  return ids.map(id => names.get(id)).filter((n): n is string => !!n && n !== '—')
 }
 
 type LoanRaw = {
@@ -167,12 +176,13 @@ async function buildItems(sb: Admin, orgId: string, slug: string, loans: LoanRaw
   const [{ data: people }, { data: schools }, { data: ministries }, requesterNames] = await Promise.all([
     personIds.length > 0 ? sb.from('people').select('id, full_name').in('id', personIds) : Promise.resolve({ data: [] }),
     schoolIds.length > 0 ? sb.from('schools').select('id, name').in('id', schoolIds) : Promise.resolve({ data: [] }),
-    ministryIds.length > 0 ? sb.from('ministries').select('id, name').in('id', ministryIds) : Promise.resolve({ data: [] }),
+    ministryIds.length > 0 ? sb.from('ministries').select('id, name, is_dh_unit').in('id', ministryIds) : Promise.resolve({ data: [] }),
     userNames(sb, orgId, requesterIds),
   ])
   const personName = new Map((people ?? []).map(p => [p.id as string, p.full_name as string]))
   const schoolName = new Map((schools ?? []).map(s => [s.id as string, s.name as string]))
   const ministryName = new Map((ministries ?? []).map(m => [m.id as string, m.name as string]))
+  const dhUnitIds = new Set((ministries ?? []).filter(m => m.is_dh_unit).map(m => m.id as string))
 
   const unitRef = (type: string, schoolId: string | null, ministryId: string | null): UnitRef => type === 'school'
     ? { type: 'school', id: schoolId as string }
@@ -206,6 +216,7 @@ async function buildItems(sb: Admin, orgId: string, slug: string, loans: LoanRaw
         leaderNotes: l.recommendation,
         evaluation: null,
         senderReport: null,
+        finalOnAccept: false,
         dhNotes: l.dh_notes,
         requestedBy: l.requested_by,
         requesterName: requesterNames.get(l.requested_by) ?? '—',
@@ -237,6 +248,7 @@ async function buildItems(sb: Admin, orgId: string, slug: string, loans: LoanRaw
         leaderNotes: t.dest_notes,
         evaluation: asTransferScores(t.evaluation),
         senderReport: t.sender_report,
+        finalOnAccept: t.to_unit_type !== 'school' && dhUnitIds.has(t.to_ministry_id ?? ''),
         dhNotes: t.dh_notes,
         requestedBy: t.requested_by,
         requesterName: requesterNames.get(t.requested_by) ?? '—',

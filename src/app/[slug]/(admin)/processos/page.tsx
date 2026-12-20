@@ -37,6 +37,8 @@ function nextStepText(item: ProcessItem): string {
     if (item.status === 'recusado_origem') return `O líder de ${item.from.name} recusou. A decisão final é do DH.`
     return `Aguardando o líder de ${item.from.name} responder. Depois o DH dá o OK final — ou decide antes, se precisar.`
   }
+  // Indo pro próprio DH: a resposta do líder de lá já é a final.
+  if (item.finalOnAccept && item.status === 'pendente_destino') return `Aguardando o líder de ${item.to.name} responder. Como é para o DH, o aceite dele já conclui — sem OK final.`
   if (item.status === 'aceito_destino') return `O líder de ${item.to.name} aceitou. Falta o OK final do DH.`
   if (item.status === 'rejeitado_destino') return `O líder de ${item.to.name} recusou. A decisão final é do DH.`
   return `Aguardando o líder de ${item.to.name} responder. Depois o DH dá o OK final — ou decide antes, se precisar.`
