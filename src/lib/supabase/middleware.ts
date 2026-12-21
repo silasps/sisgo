@@ -6,7 +6,10 @@ import { getSupabaseCookieOptions } from './cookie-options'
 const RESERVED = new Set(['login', 'cadastro', 'auth', 'superadmin', 'supervisor', 'api', '_next', 'images', 'favicon.ico'])
 
 // Sub-paths públicos dentro de /{slug}/ (sem auth)
-const PUBLIC_SUBPATHS = ['escola', 'inscricao', 'candidato', 'formulario', 'referencia', 'verificar-email', 'carteirinha', 'pesquisa-hospitalidade', 'entrevista-saida', 'desligamento']
+const PUBLIC_SUBPATHS = ['escola', 'inscricao', 'candidato', 'formulario', 'referencia', 'verificar-email', 'carteirinha', 'pesquisa-hospitalidade', 'entrevista-saida', 'desligamento', 'ingresso']
+
+// Rotas de API chamadas de fora sem sessão (webhook do Pix das inscrições).
+const PUBLIC_API_PATHS = ['/api/payments/school-applications/webhook']
 
 function isPublicSlugRoute(pathname: string): boolean {
   const parts = pathname.split('/').filter(Boolean)
@@ -95,6 +98,9 @@ export async function updateSession(request: NextRequest) {
 
   // Bases e rotas públicas de base — sempre públicas
   if (pathname.startsWith('/bases') || isPublicSlugRoute(pathname)) return supabaseResponse
+
+  // Webhooks de gateway sem sessão (cada rota confere o próprio token).
+  if (PUBLIC_API_PATHS.includes(pathname)) return supabaseResponse
 
   // Rotas públicas de auth
   if (pathname.startsWith('/login') || pathname.startsWith('/cadastro') || pathname.startsWith('/auth')) {

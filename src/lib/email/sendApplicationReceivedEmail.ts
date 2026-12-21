@@ -14,6 +14,12 @@ type Params = {
   eventInfo?: string | null
   eventInfoPdfUrl?: string | null
   language?: string | null
+  /** Formulário de evento com família: nomes de todos os inscritos no pedido. */
+  participants?: string[]
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 }
 
 function buildHtml(p: Params): string {
@@ -26,6 +32,14 @@ function buildHtml(p: Params): string {
                   <p style="margin:0 0 12px;font-size:13px;font-weight:600;color:#92400e;text-transform:uppercase;letter-spacing:0.05em;">${d.infoTitle}</p>
                   ${p.eventInfo ? `<p style="margin:0 0 12px;font-size:14px;color:#78350f;line-height:1.6;white-space:pre-wrap;">${p.eventInfo}</p>` : ''}
                   ${p.eventInfoPdfUrl ? `<a href="${p.eventInfoPdfUrl}" style="display:inline-block;font-size:13px;font-weight:600;color:#92400e;">${d.pdfCta}</a>` : ''}
+                </td>
+              </tr>
+            </table>` : ''
+  const participantsBox = (p.participants?.length ?? 0) > 1 ? `<table width="100%" cellpadding="0" cellspacing="0" style="background:#eef2ff;border-radius:10px;border:1px solid #c7d2fe;margin-bottom:24px;">
+              <tr>
+                <td style="padding:20px 24px;">
+                  <p style="margin:0 0 8px;font-size:13px;font-weight:600;color:#3730a3;text-transform:uppercase;letter-spacing:0.05em;">${d.participantsTitle}</p>
+                  ${p.participants!.map(name => `<p style="margin:0 0 4px;font-size:14px;color:#312e81;">• ${escapeHtml(name)}</p>`).join('')}
                 </td>
               </tr>
             </table>` : ''
@@ -49,6 +63,7 @@ function buildHtml(p: Params): string {
             <p style="margin:0 0 24px;font-size:15px;color:#6b7280;line-height:1.6;">
               ${d.body.replace('{school}', p.schoolName)}
             </p>
+            ${participantsBox}
             ${infoBox}
           </td>
         </tr>

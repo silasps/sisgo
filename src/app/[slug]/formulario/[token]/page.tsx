@@ -10,6 +10,10 @@ import { PROFILE_COMPLETION_BLOCK_AFTER } from '@/lib/profile-completion'
 import { resolveFormConfig, type FormConfig } from '@/lib/school/formConfig'
 import { fullCategories, getSubmittedOccupancy, hasCategoryQuota } from '@/lib/students/classCapacity'
 import { isDirectEnrollmentType } from '@/lib/schools'
+import { priceForFormData, readEventData, resolveEventFormConfig } from '@/lib/school/eventForm'
+import { automaticPaymentReady } from '@/lib/school/eventPayments'
+import { FormularioEvento } from './evento/FormularioEvento'
+import type { EvFormData } from './evento/types'
 
 type Props = {
   params: Promise<{ slug: string; token: string }>
@@ -48,8 +52,8 @@ export default async function FormularioPage({ params, searchParams }: Props) {
     .select(`
       id, status, current_section, form_data, token_expires_at,
       organization_id, reminder_skips, person_id,
-      schools(id, name, organization_id, school_type, form_config),
-      school_classes(id, name, form_config, max_students, quota_homens, quota_mulheres, quota_casais, daily_rate, base_cost),
+      schools(id, name, organization_id, school_type, form_config, hero_image_url),
+      school_classes(id, name, form_config, max_students, quota_homens, quota_mulheres, quota_casais, quota_familias, daily_rate, base_cost, starts_at, ends_at, location),
       school_interest_forms(full_name, email, phone, language)
     `)
     .eq('token', token)
@@ -134,23 +138,41 @@ export default async function FormularioPage({ params, searchParams }: Props) {
     )
   }
 
-  const escola = app.schools as unknown as { id: string; name: string; organization_id: string; school_type: string | null; form_config: FormConfig | null } | null
+  const escola = app.schools as unknown as { id: string; name: string; organization_id: string; school_type: string | null; form_config: FormConfig | null; hero_image_url: string | null } | null
   const turma  = app.school_classes as unknown as {
     id: string; name: string; form_config: FormConfig | null
     max_students: number | null; quota_homens: number | null; quota_mulheres: number | null; quota_casais: number | null
+    quota_familias: number | null
     daily_rate: number | null; base_cost: number | null
+    starts_at: string | null; ends_at: string | null; location: string | null
   } | null
 
   // Config da turma (se já tiver sido revisada) vence sobre o default da
   // escola — ver resolveFormConfig.
   const { hiddenFields, paymentInfo, eventInfo, eventInfoPdf, pix, lodgingGuidelines, requiredOverrides } = resolveFormConfig(escola?.form_config, turma?.form_config)
 
+  // Formulário de evento por blocos (lib/school/eventForm.ts) — sem
+  // event_form o evento continua no formulário de escola de 16 seções.
+  const eventConfig = escola?.school_type === 'evento' ? resolveEventFormConfig(escola.form_config, turma?.form_config) : null
+  const eventPricing = {
+    dailyRate: turma?.daily_rate == null ? null : Number(turma.daily_rate),
+    packagePrice: turma?.base_cost == null ? null : Number(turma.base_cost),
+    dayUsePrice: eventConfig?.day_use_price ?? null,
+    ageBands: eventConfig?.age_bands ?? [],
+    eventStart: turma?.starts_at ?? null,
+  }
+
   // Já enviada: só volta a abrir se a escola exige comprovante e ele nunca
   // foi anexado (ex: enviada antes de o pagamento ser configurado) — é o link
-  // que a equipe reenvia pelo card "comprovante ainda não anexado".
+  // que a equipe reenvia pelo card "comprovante ainda não anexado". No
+  // formulário de evento, só se a inscrição tem valor a pagar (gratuita não).
   const isSubmitted = app.status === 'enviado' || app.status === 'em_analise' || app.status === 'aprovado'
-  const receiptOnly = isSubmitted && (!!paymentInfo || !!pix)
+  const hasAmountDue = eventConfig ? priceForFormData(eventConfig, eventPricing, formData).total > 0 : true
+  // Pago pelo Pix automático (ev.pagamento): nunca pede comprovante.
+  const paidByGateway = !!readEventData(formData)?.pagamento
+  const receiptOnly = isSubmitted && (!!paymentInfo || !!pix) && hasAmountDue && !paidByGateway
     && !(formData.payment_receipt as { path?: string } | undefined)?.path
+  const automaticPix = !!eventConfig && !isSubmitted && await automaticPaymentReady(sb, app.organization_id, eventConfig)
   if (isSubmitted && !receiptOnly) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6">
@@ -165,9 +187,11 @@ export default async function FormularioPage({ params, searchParams }: Props) {
 
   // Matrícula direta com cota por categoria (ex: hospedagem de evento): o
   // formulário pede a categoria e já mostra quais estão esgotadas.
-  const lodgingCategories = turma && isDirectEnrollmentType(escola?.school_type) && hasCategoryQuota(turma)
-    ? fullCategories(turma, await getSubmittedOccupancy(sb, turma.id, app.id))
+  const occupancy = turma && isDirectEnrollmentType(escola?.school_type) && (hasCategoryQuota(turma) || turma.max_students != null)
+    ? await getSubmittedOccupancy(sb, turma.id, app.id)
     : null
+  const lodgingCategories = turma && occupancy && hasCategoryQuota(turma) ? fullCategories(turma, occupancy) : null
+  const eventFull = !!turma && !!occupancy && turma.max_students != null && occupancy.total >= turma.max_students
   const pricing = turma?.daily_rate != null
     ? { dailyRate: Number(turma.daily_rate), packageCap: turma.base_cost == null ? null : Number(turma.base_cost) }
     : null
@@ -192,7 +216,7 @@ export default async function FormularioPage({ params, searchParams }: Props) {
       </header>
 
       {/* Orientação */}
-      <div className={`print:hidden max-w-2xl mx-auto px-4 sm:px-6 pt-5 sm:pt-6 ${receiptOnly ? 'hidden' : ''}`}>
+      <div className={`print:hidden max-w-2xl mx-auto px-4 sm:px-6 pt-5 sm:pt-6 ${receiptOnly || eventConfig ? 'hidden' : ''}`}>
         <div className="bg-indigo-600 text-white rounded-2xl p-5 mb-6">
           <h2 className="font-bold text-base mb-1">
             {isUpdatingExisting ? d.welcome_title_update : d.welcome_title}
@@ -205,7 +229,28 @@ export default async function FormularioPage({ params, searchParams }: Props) {
 
       {/* Form */}
       <main className="max-w-2xl mx-auto px-4 sm:px-6 pb-28 sm:pb-24">
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6 md:p-8">
+        <div className={`bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6 md:p-8 ${eventConfig ? 'mt-5 sm:mt-6' : ''}`}>
+          {eventConfig ? (
+            <FormularioEvento
+              slug={slug}
+              token={token}
+              config={eventConfig}
+              pricing={eventPricing}
+              event={{ start: turma?.starts_at ?? null, end: turma?.ends_at ?? null, location: turma?.location ?? null, imageUrl: escola?.hero_image_url ?? null, name: escola?.name ?? '' }}
+              initialStep={app.current_section ?? 1}
+              initialData={formData as EvFormData}
+              categoriesFull={lodgingCategories}
+              pix={pix}
+              paymentInfo={paymentInfo}
+              automaticPix={automaticPix}
+              lodgingGuidelines={lodgingGuidelines}
+              eventInfo={eventInfo}
+              eventInfoPdfUrl={eventInfoPdfUrl}
+              initialLang={pageLang}
+              receiptOnly={receiptOnly}
+              full={eventFull}
+            />
+          ) : (
           <FormularioInscricao
             slug={slug}
             token={token}
@@ -232,6 +277,7 @@ export default async function FormularioPage({ params, searchParams }: Props) {
             receiptOnly={receiptOnly}
             canExit={(app.reminder_skips ?? 0) < PROFILE_COMPLETION_BLOCK_AFTER}
           />
+          )}
         </div>
 
         <p className="text-center text-xs text-gray-400 mt-6">

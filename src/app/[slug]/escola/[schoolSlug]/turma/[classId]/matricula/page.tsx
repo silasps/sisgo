@@ -27,14 +27,17 @@ export default async function MatriculaDiretaPage({ params }: Props) {
   const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(schoolSlug)
   const schoolQuery = sb
     .from('schools')
-    .select('id, school_type')
+    .select('id, school_type, is_public')
     .eq('organization_id', org.id)
     .eq('active', true)
-    .eq('is_public', true)
   const { data: school } = await (isUUID
     ? schoolQuery.eq('id', schoolSlug).single()
     : schoolQuery.eq('slug', schoolSlug).single())
+  // Evento: o link do formulário funciona sozinho, com ou sem página pública
+  // (o organizador divulga só o link/QR se quiser). Seminário continua
+  // exigindo a página pública ativa.
   if (!school || !isDirectEnrollmentType(school.school_type)) notFound()
+  if (!school.is_public && school.school_type !== 'evento') notFound()
 
   const { data: turma } = await sb
     .from('school_classes')

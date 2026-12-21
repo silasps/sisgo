@@ -52,7 +52,7 @@ export default async function EscolaWorkspaceLayout({ children, params }: Props)
     ...(canConfigure || isManagement ? [{ href: `${base}/balanco`, label: 'Balanço', icon: 'balanco' as const }] : []),
     ...(canConfigure ? [
       { href: `${base}/pesquisa`, label: 'Pesquisa de Satisfação', icon: 'pesquisa' as const },
-      { href: `${base}/configuracoes`, label: 'Configurações', icon: 'configuracoes' as const, alsoMatches: [`${base}/turmas`, `${base}/formulario`] },
+      { href: `${base}/configuracoes`, label: 'Configurações', icon: 'configuracoes' as const, alsoMatches: [`${base}/turmas`, `${base}/formulario`, `${base}/formulario-evento`] },
     ] : []),
   ]
 

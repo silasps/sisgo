@@ -79,7 +79,7 @@ export default async function VisualizarFormularioPage({ params, searchParams }:
             paymentInfo={paymentInfo}
             pix={pix}
             lodgingGuidelines={lodgingGuidelines}
-            lodgingCategories={withCategory ? { masculina: false, feminina: false, casal: false } : null}
+            lodgingCategories={withCategory ? { masculina: false, feminina: false, casal: false, familia: false } : null}
             initialLang="pt"
             printMode
           />

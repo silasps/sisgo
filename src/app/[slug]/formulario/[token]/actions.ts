@@ -4,49 +4,15 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { headers } from 'next/headers'
 import { basicImageSanity } from '@/lib/documents/basicImageSanity'
 import { classifyDocument, type DocumentKind } from '@/lib/documents/classifyDocument'
-import { resolvePerson } from '@/lib/people/resolvePerson'
+import { findOrCreatePersonFromApplication } from '@/lib/people/findOrCreatePerson'
 import { applicationPeople, checkSubmissionCapacity, isRegistrationOpen } from '@/lib/students/classCapacity'
 import { computeLodgingTotal } from '@/lib/school/lodgingPrice'
 import { resolveFormConfig, type FormConfig } from '@/lib/school/formConfig'
 import { isDirectEnrollmentType } from '@/lib/schools'
+import { priceForFormData, readEventData } from '@/lib/school/eventForm'
+import { loadEventFormContext } from '@/lib/school/eventFormServer'
 
 const EDITABLE_SECTIONS = new Set([1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
-
-// Só usado no fluxo de matrícula direta de seminário (sem pré-inscrição
-// prévia) — resolve/cria a pessoa a partir do que ela mesma preencheu no
-// formulário (s1.nome, s5.email, s5.celular). Reconhece quem já passou pelo
-// sistema antes (por email ou telefone), ativo ou não, em vez de duplicar —
-// ver src/lib/people/resolvePerson.ts.
-async function findOrCreatePersonFromApplication(
-  sb: ReturnType<typeof createAdminClient>,
-  organizationId: string,
-  formData: Record<string, unknown>,
-): Promise<{ personId: string; fullName: string } | null> {
-  const s1 = (formData.s1 as Record<string, string> | undefined) ?? {}
-  const s5 = (formData.s5 as Record<string, string> | undefined) ?? {}
-  const email = (s5.email ?? '').trim().toLowerCase()
-  const fullName = (s1.nome ?? '').trim()
-  const phone = (s5.celular ?? '').trim()
-  if (!email || !fullName) return null
-
-  const resolved = await resolvePerson({ organizationId, email, phone: phone || null })
-  if (resolved) return { personId: resolved.personId, fullName }
-
-  const { data: newPerson } = await sb
-    .from('people')
-    .insert({ organization_id: organizationId, full_name: fullName })
-    .select('id')
-    .single()
-  if (!newPerson) return null
-
-  const contacts: { person_id: string; type: string; value: string; is_primary: boolean }[] = [
-    { person_id: newPerson.id, type: 'email', value: email, is_primary: true },
-  ]
-  if (phone) contacts.push({ person_id: newPerson.id, type: 'phone', value: phone, is_primary: false })
-  await sb.from('person_contacts').insert(contacts)
-
-  return { personId: newPerson.id, fullName }
-}
 
 async function getEditableApplication(token: string, slug: string) {
   const sb = createAdminClient()
@@ -319,7 +285,22 @@ export async function anexarComprovante(slug: string, token: string, formData: F
   // Valor esperado pela diária da turma (ver lib/school/lodgingPrice) —
   // gravado junto do comprovante pra equipe conferir sem refazer a conta.
   let expected: Record<string, number> | null = null
-  if (app.class_id) {
+  const eventData = readEventData(existingData)
+  if (eventData && app.class_id) {
+    // Formulário de evento: total por pessoa (faixa de idade, com/sem hospedagem).
+    const { data: appSchool } = await sb.from('school_applications').select('school_id').eq('id', app.id).single()
+    const ctx = appSchool ? await loadEventFormContext(sb, appSchool.school_id, app.class_id) : null
+    if (ctx?.config) {
+      const price = priceForFormData(ctx.config, ctx.pricing, existingData)
+      expected = {
+        daily_rate: ctx.pricing.dailyRate ?? 0,
+        nights: price.nights ?? 0,
+        people: price.lines.length,
+        per_person: price.lines[0]?.base ?? 0,
+        total: price.total,
+      }
+    }
+  } else if (app.class_id) {
     const { data: turma } = await sb.from('school_classes').select('daily_rate, base_cost').eq('id', app.class_id).maybeSingle()
     if (turma?.daily_rate != null) {
       const s4 = (existingData.s4 as Record<string, string> | undefined) ?? {}

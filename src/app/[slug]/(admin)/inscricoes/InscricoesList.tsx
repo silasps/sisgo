@@ -69,6 +69,8 @@ type InscricaoItem = {
   candidateDepartureDate?: string | null
   /** Inscrição de hospedagem de casal (uma por casal): nome do cônjuge. */
   lodgingSpouseName?: string | null
+  /** Inscrição de família do formulário de evento (uma linha por pessoa, ligadas pelo responsável). */
+  familyGroup?: { role: 'responsavel' | 'conjuge' | 'filho' | 'dependente'; responsavelNome: string; size: number; otherNames: string[] } | null
   /** Pedido de aluno da ETED (migration 178): parecer do líder da escola. */
   studentRequest?: { opinion: string; opinionLabel: string; comment: string | null; leaderName: string | null; schoolName: string | null; className: string | null; leaderAt: string | null } | null
   financeSummary?: PersonFinanceSummary | null
@@ -76,9 +78,14 @@ type InscricaoItem = {
 
 // Nome no pedido de hospedagem — inscrição de casal é uma só pelos dois, e a
 // hospitalidade precisa saber que são 2 pessoas.
-function hospedagemGuestName(item: { nome: string; lodgingSpouseName?: string | null }): string {
+function hospedagemGuestName(item: { nome: string; lodgingSpouseName?: string | null; familyGroup?: InscricaoItem['familyGroup'] }): string {
+  if (item.familyGroup?.role === 'responsavel' && item.familyGroup.otherNames.length) {
+    return `${item.nome} + família: ${item.familyGroup.otherNames.join(', ')} (${item.familyGroup.size} pessoas)`
+  }
   return item.lodgingSpouseName ? `${item.nome} e ${item.lodgingSpouseName} (casal, 2 pessoas)` : item.nome
 }
+
+const FAMILY_ROLE_LABEL: Record<string, string> = { responsavel: 'Responsável', conjuge: 'Cônjuge', filho: 'Filho(a)', dependente: 'Dependente' }
 
 type HistoricoItem = {
   id: string
@@ -884,6 +891,14 @@ export function InscricoesList({
                       )}
                     </div>
                     <p className="font-semibold text-gray-900">{item.nome}</p>
+                    {item.familyGroup && (
+                      <p className="mt-0.5 inline-flex flex-wrap items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                        👨‍👩‍👧 {FAMILY_ROLE_LABEL[item.familyGroup.role] ?? 'Familiar'}
+                        {item.familyGroup.role === 'responsavel'
+                          ? ` · inscrição de família (${item.familyGroup.size} pessoas)`
+                          : ` · família de ${item.familyGroup.responsavelNome}`}
+                      </p>
+                    )}
                     {(item.email || item.phone) && (
                       <p className="text-sm text-gray-500 mt-0.5">
                         {item.email}{item.email && item.phone ? ' · ' : ''}{item.phone}
@@ -1290,7 +1305,8 @@ export function InscricoesList({
                         </ActionModalButton>
                       )}
 
-                      {canWriteItem(item) && item.tipo === 'pre_inscricao' && item.applicationId && !finalizado && !item.hospedagemResolved && (
+                      {canWriteItem(item) && item.tipo === 'pre_inscricao' && item.applicationId && !finalizado && !item.hospedagemResolved
+                        && (!item.familyGroup || item.familyGroup.role === 'responsavel') && (
                         item.hospedagemStatus ? (
                           <div className="col-span-2 rounded-lg border border-blue-200 bg-blue-50 p-2.5">
                             <p className="text-xs font-semibold text-blue-800">
@@ -1356,6 +1372,12 @@ export function InscricoesList({
                             <input type="hidden" name="email" value={item.email ?? ''} />
                             <input type="hidden" name="person_id" value={item.personId ?? ''} />
                             <input type="hidden" name="org_id" value={orgId} />
+                            {item.familyGroup?.role === 'responsavel' && item.familyGroup.size > 1 && (
+                              <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-900">
+                                <input type="checkbox" name="approve_group" defaultChecked className="mt-0.5" />
+                                Aceitar também os familiares: {item.familyGroup.otherNames.join(', ')}
+                              </label>
+                            )}
                             <select
                               name="class_id"
                               defaultValue={item.classId ?? ''}
@@ -1456,6 +1478,7 @@ export function InscricoesList({
                           <RecusarModal
                             id={item.id}
                             tipo={item.tipo}
+                            familyMembers={item.familyGroup?.role === 'responsavel' ? item.familyGroup.size - 1 : 0}
                             action={recusar}
                             onOptimisticRemove={id => setHiddenIds(prev => new Set(prev).add(id))}
                             onOptimisticRestore={id => setHiddenIds(prev => { const next = new Set(prev); next.delete(id); return next })}

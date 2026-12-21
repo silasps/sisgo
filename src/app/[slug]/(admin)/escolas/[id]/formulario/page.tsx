@@ -36,7 +36,7 @@ export default async function EscolaFormularioConfigPage({ params, searchParams 
 
   const { data: school } = await sb
     .from('schools')
-    .select('id, name, form_config')
+    .select('id, name, form_config, school_type')
     .eq('id', id)
     .eq('organization_id', org.id)
     .single()
@@ -108,7 +108,7 @@ export default async function EscolaFormularioConfigPage({ params, searchParams 
     }
 
     await db.from('schools')
-      .update({ form_config: { hidden_fields: hiddenFields, ...schoolOnly, event_info_pdf: eventInfoPdf, required_overrides: requiredOverrides } })
+      .update({ form_config: { hidden_fields: hiddenFields, ...schoolOnly, event_info_pdf: eventInfoPdf, required_overrides: requiredOverrides, event_form: (schoolRow?.form_config as FormConfig | null)?.event_form ?? null } })
       .eq('id', id)
 
     redirect(`/${slug}/escolas/${id}/formulario?saved=${Date.now()}&flash_success=${encodeURIComponent('Configuração da escola salva.')}`)
@@ -179,7 +179,7 @@ export default async function EscolaFormularioConfigPage({ params, searchParams 
     }
 
     await db.from('schools')
-      .update({ form_config: { hidden_fields: hiddenFields, ...schoolOnly, event_info_pdf: eventInfoPdf, required_overrides: requiredOverrides } })
+      .update({ form_config: { hidden_fields: hiddenFields, ...schoolOnly, event_info_pdf: eventInfoPdf, required_overrides: requiredOverrides, event_form: (schoolRow?.form_config as FormConfig | null)?.event_form ?? null } })
       .eq('id', id)
 
     await db.from('school_form_templates')
@@ -228,6 +228,22 @@ export default async function EscolaFormularioConfigPage({ params, searchParams 
             {totalAtivos} de {totalCampos} campos ativos
           </p>
         </div>
+
+        {school.school_type === 'evento' && (
+          <div className={`rounded-xl border p-4 mb-5 ${config.event_form ? 'border-indigo-200 bg-indigo-50' : 'border-amber-200 bg-amber-50'}`}>
+            <p className="text-sm font-semibold text-gray-900">
+              {config.event_form ? 'Este evento usa o formulário por blocos' : 'Experimente o formulário de evento por blocos'}
+            </p>
+            <p className="text-xs text-gray-600 mt-1">
+              {config.event_form
+                ? 'Os campos abaixo (16 seções) não aparecem para quem se inscreve. Aqui continuam valendo só o pagamento/Pix, as orientações de hospedagem e as informações pós-inscrição.'
+                : 'Um formulário curto, só com o que o evento precisa: seus dados, família, hospedagem, saúde e termos, ligados por blocos.'}
+            </p>
+            <Link href={`/${slug}/escolas/${id}/formulario-evento`} className="inline-block mt-2 text-xs font-semibold text-indigo-700 hover:text-indigo-900">
+              Configurar o formulário do evento →
+            </Link>
+          </div>
+        )}
 
         {/* key muda a cada salvamento: recria o form com os valores salvos —
             sem isso, o "alterado" dos campos de texto (ver FormConfigFields)

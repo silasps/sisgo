@@ -12,9 +12,11 @@ type Props = {
   action: (formData: FormData) => Promise<void>
   onOptimisticRemove?: (id: string) => void
   onOptimisticRestore?: (id: string) => void
+  /** Responsável por uma inscrição de família (formulário de evento): quantos familiares estão ligados a ela. */
+  familyMembers?: number
 }
 
-export function RecusarModal({ id, tipo, action, onOptimisticRemove, onOptimisticRestore }: Props) {
+export function RecusarModal({ id, tipo, action, onOptimisticRemove, onOptimisticRestore, familyMembers }: Props) {
   const [open, setOpen] = useState(false)
   const [isPending, startTransition] = useTransition()
   const router = useRouter()
@@ -72,6 +74,12 @@ export function RecusarModal({ id, tipo, action, onOptimisticRemove, onOptimisti
               <input type="hidden" name="id" value={id} />
               <input type="hidden" name="tipo" value={tipo} />
               <input type="hidden" name="kind" value="recusa" />
+              {!!familyMembers && (
+                <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  <input type="checkbox" name="group_too" defaultChecked className="mt-0.5" />
+                  Recusar também os {familyMembers} familiar(es) desta inscrição de família
+                </label>
+              )}
 
               <div>
                 <label className="block text-xs font-medium text-gray-500 mb-1">

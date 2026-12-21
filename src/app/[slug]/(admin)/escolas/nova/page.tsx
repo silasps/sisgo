@@ -92,9 +92,15 @@ export default async function NovaEscolaPage({ params, searchParams }: Props) {
     }
     const { getDefaultTemplateForType } = await import('@/lib/school/formConfig')
     const defaultTemplate = await getDefaultTemplateForType(sb, orgRow.id, schoolType)
-    const formConfig = defaultTemplate
+    const baseFormConfig = defaultTemplate
       ? defaultTemplate.form_config
       : { hidden_fields: FALLBACK_HIDDEN[schoolType] ?? [] }
+    // Evento novo já nasce no formulário por blocos (lib/school/eventForm.ts);
+    // os eventos antigos continuam no de 16 seções até alguém ligar.
+    const { DEFAULT_EVENT_FORM } = await import('@/lib/school/eventForm')
+    const formConfig = schoolType === 'evento'
+      ? { ...baseFormConfig, event_form: baseFormConfig.event_form ?? DEFAULT_EVENT_FORM }
+      : baseFormConfig
 
     // Se veio de "Criar escola vinculada" (/ministerios/[id]), confirma que
     // o ministério é desta mesma organização antes de vincular — não confia

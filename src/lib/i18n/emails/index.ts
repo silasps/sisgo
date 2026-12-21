@@ -255,6 +255,7 @@ const applicationReceivedDict = {
     contact: 'Dúvidas? Entre em contato:',
     disclaimer: 'Este e-mail foi enviado automaticamente após o envio da sua inscrição.',
     subject: 'Recebemos sua inscrição — {school}',
+    participantsTitle: 'Pessoas inscritas',
   },
   en: {
     title: 'We received your application!',
@@ -265,6 +266,7 @@ const applicationReceivedDict = {
     contact: 'Questions? Contact us:',
     disclaimer: 'This email was sent automatically after your application was submitted.',
     subject: 'We received your application — {school}',
+    participantsTitle: 'Registered people',
   },
   es: {
     title: '¡Recibimos tu inscripción!',
@@ -275,6 +277,7 @@ const applicationReceivedDict = {
     contact: '¿Dudas? Contáctanos:',
     disclaimer: 'Este correo fue enviado automáticamente después del envío de tu inscripción.',
     subject: 'Recibimos tu inscripción — {school}',
+    participantsTitle: 'Personas inscritas',
   },
 }
 

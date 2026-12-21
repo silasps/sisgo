@@ -1,5 +1,6 @@
 import type { createAdminClient } from '@/lib/supabase/admin'
 import { isDirectEnrollmentType } from '@/lib/schools'
+import { readEventData } from '@/lib/school/eventForm'
 
 type Db = ReturnType<typeof createAdminClient>
 
@@ -19,23 +20,36 @@ export function isRegistrationOpen(turma: TurmaWindow): boolean {
   return turma.registrations_open && !isDeadlinePassed(turma.registration_deadline)
 }
 
-export type CategoriaVaga = 'homens' | 'mulheres' | 'casais'
+export type CategoriaVaga = 'homens' | 'mulheres' | 'casais' | 'familias'
 
 // Valores do campo "Categoria de hospedagem" (form_data.s4.categoria_hospedagem),
 // que aparece no formulário quando a turma de matrícula direta tem cota por
 // categoria. Nele o casal se inscreve UMA vez (com o nome do cônjuge) e ocupa
-// 2 vagas de pessoas.
-export type CategoriaHospedagem = 'masculina' | 'feminina' | 'casal'
-export const CATEGORIAS_HOSPEDAGEM: CategoriaHospedagem[] = ['masculina', 'feminina', 'casal']
+// 2 vagas de pessoas. 'familia' só vem do formulário de evento (responsável
+// com filhos/dependentes — ver eventLodgingCategory): ocupa 1 quarto de
+// família (quota_familias) e tantas vagas de pessoas quanto ev.pessoas.
+export type CategoriaHospedagem = 'masculina' | 'feminina' | 'casal' | 'familia'
+export const CATEGORIAS_HOSPEDAGEM: CategoriaHospedagem[] = ['masculina', 'feminina', 'casal', 'familia']
 const CATEGORIA_DA_HOSPEDAGEM: Record<CategoriaHospedagem, CategoriaVaga> = {
   masculina: 'homens',
   feminina: 'mulheres',
   casal: 'casais',
+  familia: 'familias',
 }
 
 function explicitCategory(formData: Record<string, unknown> | null | undefined): CategoriaHospedagem | null {
   const value = (formData?.s4 as Record<string, string> | undefined)?.categoria_hospedagem
   return CATEGORIAS_HOSPEDAGEM.includes(value as CategoriaHospedagem) ? value as CategoriaHospedagem : null
+}
+
+// Formulário de evento (form_data.ev): a inscrição do familiar não conta de
+// novo (já está no total da do responsável) e quem vem sem hospedagem não
+// ocupa cota de quarto — só a vaga de pessoa.
+function eventCategory(formData: Record<string, unknown> | null | undefined): CategoriaHospedagem | null | undefined {
+  const ev = readEventData(formData)
+  if (!ev) return undefined
+  if (ev.membro || ev.hospedagem !== 'com') return null
+  return explicitCategory(formData)
 }
 
 // Classifica um candidato numa das 3 categorias de cota. Com o campo
@@ -44,6 +58,8 @@ function explicitCategory(formData: Record<string, unknown> | null | undefined):
 // estado_civil + form_data.s7.tem_filhos, com "casal sem filhos" tendo
 // prioridade sobre sexo.
 export function classifyApplicationCategory(formData: Record<string, unknown> | null | undefined): CategoriaVaga | null {
+  const fromEvent = eventCategory(formData)
+  if (fromEvent !== undefined) return fromEvent ? CATEGORIA_DA_HOSPEDAGEM[fromEvent] : null
   const explicit = explicitCategory(formData)
   if (explicit) return CATEGORIA_DA_HOSPEDAGEM[explicit]
   const s5 = (formData?.s5 as Record<string, string> | undefined) ?? {}
@@ -58,6 +74,8 @@ export function classifyApplicationCategory(formData: Record<string, unknown> | 
 // campo explícito (uma inscrição pelos dois); 1 nos demais — inclusive o
 // casal derivado, em que cada cônjuge preenche uma inscrição separada.
 export function applicationPeople(formData: Record<string, unknown> | null | undefined): number {
+  const ev = readEventData(formData)
+  if (ev) return ev.membro ? 0 : Math.max(1, ev.pessoas ?? 1)
   return explicitCategory(formData) === 'casal' ? 2 : 1
 }
 
@@ -65,6 +83,7 @@ const NOME_CATEGORIA: Record<CategoriaVaga, string> = {
   homens: 'homens',
   mulheres: 'mulheres',
   casais: 'casais sem filhos',
+  familias: 'famílias',
 }
 
 type ClassLimits = {
@@ -72,28 +91,37 @@ type ClassLimits = {
   quota_homens: number | null
   quota_mulheres: number | null
   quota_casais: number | null
+  /** Opcional nos selects antigos que não pedem a coluna (migration 189). */
+  quota_familias?: number | null
 }
 
-export function hasCategoryQuota(turma: Pick<ClassLimits, 'quota_homens' | 'quota_mulheres' | 'quota_casais'>): boolean {
-  return turma.quota_homens != null || turma.quota_mulheres != null || turma.quota_casais != null
+export function hasCategoryQuota(turma: Pick<ClassLimits, 'quota_homens' | 'quota_mulheres' | 'quota_casais' | 'quota_familias'>): boolean {
+  return turma.quota_homens != null || turma.quota_mulheres != null || turma.quota_casais != null || turma.quota_familias != null
 }
 
-// Limite da categoria em pessoas (quota_casais é em número de casais).
+// Limite da categoria na unidade que byCategory conta: pessoas pra homens/
+// mulheres/casais (quota_casais é em número de casais), FAMÍLIAS pra
+// familias (cada família ocupa 1 quarto, seja qual for o tamanho).
 function categoryLimit(turma: ClassLimits, categoria: CategoriaVaga): number | null {
   if (categoria === 'homens') return turma.quota_homens
   if (categoria === 'mulheres') return turma.quota_mulheres
+  if (categoria === 'familias') return turma.quota_familias ?? null
   return turma.quota_casais == null ? null : turma.quota_casais * 2
+}
+
+function categoryUnits(categoria: CategoriaVaga, people: number): number {
+  return categoria === 'familias' ? 1 : people
 }
 
 export type Occupancy = { total: number; byCategory: Record<CategoriaVaga, number> }
 
 function countOccupancy(formDatas: (Record<string, unknown> | null)[]): Occupancy {
-  const occupancy: Occupancy = { total: 0, byCategory: { homens: 0, mulheres: 0, casais: 0 } }
+  const occupancy: Occupancy = { total: 0, byCategory: { homens: 0, mulheres: 0, casais: 0, familias: 0 } }
   for (const fd of formDatas) {
     const people = applicationPeople(fd)
     occupancy.total += people
     const categoria = classifyApplicationCategory(fd)
-    if (categoria) occupancy.byCategory[categoria] += people
+    if (categoria) occupancy.byCategory[categoria] += categoryUnits(categoria, people)
   }
   return occupancy
 }
@@ -121,11 +149,11 @@ export function fullCategories(turma: ClassLimits, occupancy: Occupancy): Record
   const totalLeft = turma.max_students == null ? Infinity : turma.max_students - occupancy.total
   const isFull = (cat: CategoriaHospedagem) => {
     const categoria = CATEGORIA_DA_HOSPEDAGEM[cat]
-    const people = cat === 'casal' ? 2 : 1
+    const people = cat === 'masculina' || cat === 'feminina' ? 1 : 2
     const limit = categoryLimit(turma, categoria)
-    return people > totalLeft || (limit != null && occupancy.byCategory[categoria] + people > limit)
+    return people > totalLeft || (limit != null && occupancy.byCategory[categoria] + categoryUnits(categoria, people) > limit)
   }
-  return { masculina: isFull('masculina'), feminina: isFull('feminina'), casal: isFull('casal') }
+  return { masculina: isFull('masculina'), feminina: isFull('feminina'), casal: isFull('casal'), familia: isFull('familia') }
 }
 
 // Checagem no ENVIO do formulário (e antes de anexar o comprovante, pra
@@ -139,7 +167,7 @@ export async function checkSubmissionCapacity(
   if (!app.class_id) return null
   const { data: turma } = await db
     .from('school_classes')
-    .select('max_students, quota_homens, quota_mulheres, quota_casais, schools(school_type)')
+    .select('max_students, quota_homens, quota_mulheres, quota_casais, quota_familias, schools(school_type)')
     .eq('id', app.class_id)
     .maybeSingle()
   if (!turma) return null
@@ -148,7 +176,10 @@ export async function checkSubmissionCapacity(
 
   const formData = (app.form_data as Record<string, unknown> | null) ?? null
   const withQuota = hasCategoryQuota(turma)
-  if (withQuota && !explicitCategory(formData)) {
+  // No formulário de evento a categoria é deduzida (eventLodgingCategory) e
+  // só existe com hospedagem — day use e familiar não têm.
+  const needsCategory = eventCategory(formData) === undefined || readEventData(formData)?.hospedagem === 'com'
+  if (withQuota && needsCategory && !explicitCategory(formData)) {
     return 'Escolha a categoria de hospedagem na seção de informações do evento antes de enviar.'
   }
   if (!withQuota && turma.max_students == null) return null
@@ -161,7 +192,7 @@ export async function checkSubmissionCapacity(
   const categoria = classifyApplicationCategory(formData)
   if (withQuota && categoria) {
     const limit = categoryLimit(turma, categoria)
-    if (limit != null && occupancy.byCategory[categoria] + people > limit) {
+    if (limit != null && occupancy.byCategory[categoria] + categoryUnits(categoria, people) > limit) {
       return `As vagas para "${NOME_CATEGORIA[categoria]}" estão esgotadas. Se houver vaga em outra categoria que se aplique a você, volte à seção de informações do evento e troque a categoria.`
     }
   }
@@ -181,7 +212,7 @@ export async function checkClassCategoryQuota(
 
   const { data: turma } = await db
     .from('school_classes')
-    .select('max_students, quota_homens, quota_mulheres, quota_casais')
+    .select('max_students, quota_homens, quota_mulheres, quota_casais, quota_familias')
     .eq('id', classId)
     .maybeSingle()
   if (!turma) return null
@@ -200,8 +231,10 @@ export async function checkClassCategoryQuota(
     return apps?.[0]?.form_data ?? null
   })).byCategory[categoria]
 
-  if (ocupadas + applicationPeople(candidateFormData) <= limiteEfetivo) return null
+  if (ocupadas + categoryUnits(categoria, applicationPeople(candidateFormData)) <= limiteEfetivo) return null
 
-  const unidade = categoria === 'casais' ? `${turma.quota_casais} casais (${limiteEfetivo} pessoas)` : `${limiteEfetivo} pessoas`
+  const unidade = categoria === 'casais' ? `${turma.quota_casais} casais (${limiteEfetivo} pessoas)`
+    : categoria === 'familias' ? `${limiteEfetivo} famílias`
+    : `${limiteEfetivo} pessoas`
   return `Vagas esgotadas para "${NOME_CATEGORIA[categoria]}" nessa turma — limite de ${unidade} já atingido. Pra matricular mesmo assim, aumente o limite em Configurações da turma.`
 }

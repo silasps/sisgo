@@ -1,4 +1,5 @@
 import type { createAdminClient } from '@/lib/supabase/admin'
+import type { EventFormConfig } from './eventForm'
 
 type Db = ReturnType<typeof createAdminClient>
 
@@ -23,6 +24,10 @@ export type FormConfig = {
   // já hardcoded no componente (ver requiredByDefault abaixo e
   // src/app/[slug]/formulario/[token]/FormularioInscricao.tsx).
   required_overrides?: Record<string, boolean>
+  // Formulário de evento por blocos (src/lib/school/eventForm.ts). Presente =
+  // o evento usa o formulário novo em vez das 16 seções. Da escola (ou da
+  // turma, que vence) — salvarConfig/salvarComoModelo preservam o valor.
+  event_form?: EventFormConfig | null
 }
 
 export type PixInfo = { key_type: string; key: string; beneficiary: string }

@@ -32,6 +32,15 @@ type Props = {
   searchParams: Promise<{ tab?: string; etapa?: string; q?: string; flash_success?: string }>
 }
 
+type FamilyGroupInfo = {
+  role: 'responsavel' | 'conjuge' | 'filho' | 'dependente'
+  responsavelNome: string
+  /** Total de pessoas na família (responsável + familiares). */
+  size: number
+  /** Nomes dos outros da família — pro pedido de hospedagem do responsável. */
+  otherNames: string[]
+}
+
 type InscricaoItem = {
   id: string
   tipo: 'pre_inscricao' | 'aluno' | 'obreiro' | 'pre_inscricao_obreiro'
@@ -75,6 +84,8 @@ type InscricaoItem = {
   candidateArrivalDate?: string | null
   candidateDepartureDate?: string | null
   lodgingSpouseName?: string | null
+  /** Inscrição de família do formulário de evento (school_applications.group_id). */
+  familyGroup?: FamilyGroupInfo | null
   financeSummary?: PersonFinanceSummary | null
   /** Pré-inscrição que veio do pedido de um aluno da ETED (migration 178), com o parecer do líder da escola. */
   studentRequest?: StudentRequestInfo | null
@@ -401,7 +412,14 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       // (se existir) ligada à candidatura desse aluno, mesmo padrão do obreiro.
       const { data: alunoApps } = await db.from('school_applications').select('id').eq('interest_form_id', id)
       const alunoAppIds = (alunoApps ?? []).map(a => a.id)
+      // Inscrição de família (formulário de evento): mesma decisão pros familiares.
+      if (formData.get('group_too') === 'on') {
+        const { refuseFamilyMembers } = await import('@/lib/students/approveFamily')
+        alunoAppIds.push(...await refuseFamilyMembers({ organizationId: orgId, responsibleInterestFormId: id, status, reason, reviewedBy: user?.id ?? null }))
+      }
       if (alunoAppIds.length > 0) {
+        const { revokeEventTickets } = await import('@/lib/events/tickets')
+        await revokeEventTickets(db, alunoAppIds, kind === 'exclusao' ? 'Inscrição excluída' : 'Inscrição recusada')
         await db.from('service_requests')
           .update({ status: 'rejeitado', reviewed_at: now, reviewed_by: user?.id ?? null })
           .in('school_application_id', alunoAppIds)
@@ -529,6 +547,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       personId = contact?.person_id ?? null
     }
     let spouseEnrolledName: string | null = null
+    let familyApproved: string[] = []
     if (personId && classId) {
       let candidateAppId: string | null = null
       if (tipo === 'pre_inscricao') {
@@ -546,6 +565,19 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       // ele vira participante junto (quem só vem se hospedar, não).
       if (candidateAppId) {
         spouseEnrolledName = await enrollLodgingSpouse({ organizationId: orgIdForm, classId, applicationId: candidateAppId, acceptedBy: actingUser?.id ?? null })
+      }
+      // Inscrição de família do formulário de evento: aceita os familiares junto.
+      let familyAppIds: string[] = []
+      if (candidateAppId && formData.get('approve_group') === 'on') {
+        const { approveFamilyMembers } = await import('@/lib/students/approveFamily')
+        const approved = await approveFamilyMembers({ organizationId: orgIdForm, classId, responsibleApplicationId: candidateAppId, acceptedBy: actingUser?.id ?? null })
+        familyApproved = approved.names
+        familyAppIds = approved.applicationIds
+      }
+      // Evento: ingresso com QR Code para cada pessoa aceita (e e-mail com os QRs).
+      if (candidateAppId && approvedClassRow?.schools?.school_type === 'evento') {
+        const { issueAndSendEventTickets } = await import('@/lib/events/tickets')
+        await issueAndSendEventTickets(db, { slug, classId, applicationIds: [candidateAppId, ...familyAppIds], onlyNotEmailed: true }).catch(() => {})
       }
 
       const notifyCandidate = formData.get('notify_candidate') === 'on'
@@ -626,7 +658,9 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
     }
 
     const { redirect: redir } = await import('next/navigation')
-    redir(`/${slug}/pessoas?tab=alunos&flash_success=${encodeURIComponent(spouseEnrolledName
+    redir(`/${slug}/pessoas?tab=alunos&flash_success=${encodeURIComponent(familyApproved.length
+      ? `Aprovado e adicionado à turma, junto com a família: ${familyApproved.join(', ')}`
+      : spouseEnrolledName
       ? `Aprovado e adicionado à turma, junto com o cônjuge ${spouseEnrolledName}`
       : 'Aluno aprovado e adicionado à turma')}`)
   }
@@ -1234,7 +1268,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
   const [schoolInterestRes, studentAppsRes, staffInterestRes] = await Promise.all([
     sb
       .from('school_interest_forms')
-      .select('id, class_id, full_name, email, phone, message, status, created_at, responded_at, refusal_reason, reviewed_by, schools(id, name, school_type), school_classes(name), school_applications(id, status, form_data)')
+      .select('id, class_id, full_name, email, phone, message, status, created_at, responded_at, refusal_reason, reviewed_by, schools(id, name, school_type), school_classes(name), school_applications(id, status, form_data, group_id, group_role)')
       .eq('organization_id', orgId)
       .order('created_at', { ascending: false }),
     sb
@@ -1256,7 +1290,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       message: string | null; status: string; created_at: string; responded_at: string | null; refusal_reason: string | null; reviewed_by: string | null
       class_id: string | null
       schools: { id: string; name: string; school_type: string | null } | null; school_classes: { name: string } | null
-      school_applications: { id: string; status: string; form_data: Record<string, unknown> | null }[] | null
+      school_applications: { id: string; status: string; form_data: Record<string, unknown> | null; group_id: string | null; group_role: string | null }[] | null
     }
     const result = schoolInterestRes
 
@@ -1269,6 +1303,31 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
         .eq('organization_id', orgId)
         .order('created_at', { ascending: false })
       rows = fallback.data ?? []
+    }
+
+    // Famílias do formulário de evento: cada pessoa é uma linha, ligadas pelo
+    // group_id (= id da inscrição do responsável). Recusados/excluídos saem
+    // da conta.
+    const familyMembersByGroup = new Map<string, { role: string; nome: string }[]>()
+    for (const r of (rows as IFRaw[])) {
+      if (isFinalizado(r.status) && r.refusal_reason) continue
+      for (const a of r.school_applications ?? []) {
+        if (!a.group_id || !['enviado', 'em_analise', 'aprovado'].includes(a.status)) continue
+        const list = familyMembersByGroup.get(a.group_id) ?? []
+        list.push({ role: a.group_role ?? 'dependente', nome: r.full_name })
+        familyMembersByGroup.set(a.group_id, list)
+      }
+    }
+    function familyInfo(appRow: { group_id: string | null; group_role: string | null } | undefined, nome: string): FamilyGroupInfo | null {
+      if (!appRow?.group_id) return null
+      const members = familyMembersByGroup.get(appRow.group_id) ?? []
+      const responsavel = members.find(m => m.role === 'responsavel')
+      return {
+        role: (appRow.group_role ?? 'dependente') as FamilyGroupInfo['role'],
+        responsavelNome: responsavel?.nome ?? nome,
+        size: members.length,
+        otherNames: members.filter(m => m.nome !== nome).map(m => m.nome),
+      }
     }
 
     for (const r of (rows as IFRaw[])) {
@@ -1304,9 +1363,10 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
           hasFormData: appRow ? (appRow.form_data !== null && Object.keys(appRow.form_data as object).length > 0) : false,
           candidateArrivalDate: (appRow?.form_data as Record<string, Record<string, string>> | undefined)?.s4?.data_chegada || null,
           candidateDepartureDate: (appRow?.form_data as Record<string, Record<string, string>> | undefined)?.s4?.data_saida || null,
-          lodgingSpouseName: (appRow?.form_data as Record<string, Record<string, string>> | undefined)?.s4?.categoria_hospedagem === 'casal'
+          lodgingSpouseName: !appRow?.group_id && (appRow?.form_data as Record<string, Record<string, string>> | undefined)?.s4?.categoria_hospedagem === 'casal'
             ? ((appRow?.form_data as Record<string, Record<string, string>>).s5?.conjuge_nome?.trim() || 'cônjuge')
             : null,
+          familyGroup: familyInfo(appRow, r.full_name),
         })
       }
     }

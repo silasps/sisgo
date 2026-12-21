@@ -4,15 +4,22 @@ import Link from 'next/link'
 import { AlertTriangle } from 'lucide-react'
 import { AtividadesExtrasSection } from './AtividadesExtrasSection'
 import { DirectEnrollLinkBox } from './DirectEnrollLinkBox'
+import { CheckinSection } from './CheckinSection'
 import { CurrencyField } from '@/components/ui/CurrencyField'
 import { IntegerField } from '@/components/ui/IntegerField'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import { isDirectEnrollmentType, participantNoun } from '@/lib/schools'
+import { resolveEventFormConfig } from '@/lib/school/eventForm'
+import type { FormConfig } from '@/lib/school/formConfig'
 
-type Props = { params: Promise<{ slug: string; id: string; classId: string }> }
+type Props = {
+  params: Promise<{ slug: string; id: string; classId: string }>
+  searchParams: Promise<{ checkin_msg?: string; checkin_err?: string }>
+}
 
-export default async function EditarTurmaPage({ params }: Props) {
+export default async function EditarTurmaPage({ params, searchParams }: Props) {
   const { slug, id, classId } = await params
+  const { checkin_msg, checkin_err } = await searchParams
   const supabase = await createClient()
 
   const { data: org } = await supabase.from('organizations').select('id').eq('slug', slug).single()
@@ -20,7 +27,7 @@ export default async function EditarTurmaPage({ params }: Props) {
 
   const { data: escola } = await supabase
     .from('schools')
-    .select('id, name, slug, school_type, is_public')
+    .select('id, name, slug, school_type, is_public, form_config')
     .eq('id', id)
     .eq('organization_id', org.id)
     .single()
@@ -50,6 +57,16 @@ export default async function EditarTurmaPage({ params }: Props) {
 
   const selectedProgramIds = new Set((classPrograms ?? []).map(cp => cp.program_id))
 
+  // Evento: link do formulário + link curto pra divulgar (reaproveita o
+  // mesmo código se já existir — ver lib/shortLinks).
+  const enrollPath = `/${slug}/escola/${escola.slug ?? escola.id}/turma/${classId}/matricula`
+  let shortUrl: string | null = null
+  if (escola.school_type === 'evento' && turma.registrations_open) {
+    const { data: { user } } = await supabase.auth.getUser()
+    const { getOrCreateShortLink } = await import('@/lib/shortLinks')
+    shortUrl = await getOrCreateShortLink({ organizationId: org.id, targetPath: enrollPath, createdBy: user?.id ?? null }).catch(() => null)
+  }
+
   async function updateTurma(formData: FormData) {
     'use server'
     const { createAdminClient } = await import('@/lib/supabase/admin')
@@ -71,6 +88,9 @@ export default async function EditarTurmaPage({ params }: Props) {
       quota_homens: formData.get('quota_homens') ? Number(formData.get('quota_homens')) : null,
       quota_mulheres: formData.get('quota_mulheres') ? Number(formData.get('quota_mulheres')) : null,
       quota_casais: formData.get('quota_casais') ? Number(formData.get('quota_casais')) : null,
+      ...(formData.has('quota_familias') ? {
+        quota_familias: formData.get('quota_familias') ? Number(formData.get('quota_familias')) : null,
+      } : {}),
       registrations_open: formData.get('registrations_open') === 'on',
       online_applications: formData.get('online_applications') === 'on',
       active: formData.get('active') === 'on',
@@ -131,6 +151,9 @@ export default async function EditarTurmaPage({ params }: Props) {
   const toDateInput = (v: string | null) => v ? v.slice(0, 10) : ''
   const schoolSlug = (escola as unknown as { slug: string | null }).slug
   const formConfigConfirmed = (turma as unknown as { form_config_confirmed: boolean }).form_config_confirmed
+  // Evento no formulário por blocos: a config é da escola (Formulário do evento), não da turma.
+  const usesEventForm = escola.school_type === 'evento'
+    && !!resolveEventFormConfig(escola.form_config as FormConfig | null, turma.form_config as FormConfig | null)
 
   return (
     <>
@@ -144,7 +167,7 @@ export default async function EditarTurmaPage({ params }: Props) {
           <span className="text-gray-600">{turma.name}</span>
         </nav>
 
-        {!formConfigConfirmed && (
+        {!formConfigConfirmed && !usesEventForm && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-amber-700 uppercase tracking-wide">
               <AlertTriangle size={14} className="flex-shrink-0" /> Cadastro incompleto
@@ -161,7 +184,7 @@ export default async function EditarTurmaPage({ params }: Props) {
 
         <div className="flex gap-2 flex-wrap">
           <Link
-            href={`/${slug}/escolas/${id}/turmas/${classId}/formulario`}
+            href={usesEventForm ? `/${slug}/escolas/${id}/formulario-evento` : `/${slug}/escolas/${id}/turmas/${classId}/formulario`}
             className="px-3 py-1.5 text-xs font-medium text-indigo-600 border border-indigo-200 rounded-lg hover:bg-indigo-50 transition-colors"
           >
             Formulário →
@@ -233,6 +256,13 @@ export default async function EditarTurmaPage({ params }: Props) {
                     defaultValue={(turma as unknown as { quota_casais: number | null }).quota_casais?.toString() ?? ''} />
                   <p className="text-xs text-gray-400 mt-1">Cada casal ocupa 2 vagas de pessoas.</p>
                 </div>
+                {escola.school_type === 'evento' && (
+                  <div>
+                    <IntegerField label="Quartos de família (nº de famílias)" name="quota_familias"
+                      defaultValue={(turma as unknown as { quota_familias: number | null }).quota_familias?.toString() ?? ''} />
+                    <p className="text-xs text-gray-400 mt-1">Família com filhos inscrita pelo formulário de evento: ocupa 1 quarto e uma vaga por pessoa.</p>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -338,7 +368,44 @@ export default async function EditarTurmaPage({ params }: Props) {
           </div>
         </form>
 
-        {isDirectEnrollmentType(escola.school_type) && (
+        {escola.school_type === 'evento' && (
+          <section className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
+            <div>
+              <h2 className="font-semibold text-gray-900">Link do formulário de inscrição</h2>
+              <p className="text-xs text-gray-500 mt-1">
+                Divulgue só este link (ou o QR Code) no WhatsApp, Instagram ou num cartaz — ele abre direto o
+                formulário do evento e funciona com ou sem a página pública da escola. A página pública é
+                opcional: ative em Configurações se quiser uma página com a descrição do evento. A imagem de
+                capa cadastrada lá também aparece no topo do formulário. Depois de enviada, a inscrição aparece
+                em Inscrições. Só funciona com &ldquo;Inscrições abertas&rdquo; ligado acima.
+              </p>
+            </div>
+            {turma.registrations_open ? (
+              <DirectEnrollLinkBox path={enrollPath} shortUrl={shortUrl} fileName={escola.slug ?? 'evento'} />
+            ) : (
+              <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                Ative &ldquo;Inscrições abertas&rdquo; acima pra esse link funcionar.
+              </p>
+            )}
+            <Link href={`/${slug}/escolas/${id}/configuracoes`} className="inline-block text-xs font-semibold text-brand-600 hover:text-brand-800">
+              Imagem de capa e página pública (opcional) →
+            </Link>
+          </section>
+        )}
+
+        {escola.school_type === 'evento' && (
+          <CheckinSection
+            slug={slug}
+            schoolId={id}
+            classId={classId}
+            schoolConfig={escola.form_config as FormConfig | null}
+            classConfig={turma.form_config as FormConfig | null}
+            message={checkin_msg}
+            error={checkin_err}
+          />
+        )}
+
+        {isDirectEnrollmentType(escola.school_type) && escola.school_type !== 'evento' && (
           <section className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
             <div>
               <h2 className="font-semibold text-gray-900">Link de matrícula direta</h2>

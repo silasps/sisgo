@@ -56,3 +56,22 @@ async function asaasRequest<T>(url: string, accessToken: string, init: RequestIn
 
   return payload as T
 }
+
+/** Consulta direta da cobrança (fallback do webhook; também é o que funciona em localhost). */
+export async function isAsaasPaymentPaid(
+  creds: { accessToken: string; environment: 'sandbox' | 'production' },
+  providerChargeId: string,
+): Promise<boolean> {
+  const baseUrl = creds.environment === 'production' ? 'https://api.asaas.com/v3' : 'https://api-sandbox.asaas.com/v3'
+  try {
+    const res = await fetch(`${baseUrl}/payments/${providerChargeId}`, {
+      headers: { accept: 'application/json', access_token: creds.accessToken, 'user-agent': 'SISGO/1.0' },
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!res.ok) return false
+    const payment = await res.json() as { status?: string }
+    return ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(String(payment.status ?? ''))
+  } catch {
+    return false
+  }
+}

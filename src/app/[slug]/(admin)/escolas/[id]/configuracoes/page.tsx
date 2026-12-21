@@ -714,10 +714,18 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
               <section>
                 <div className="flex items-center justify-between mb-3">
                   <h2 className="font-semibold text-gray-900">Formulário de inscrição</h2>
-                  <Link href={`/${slug}/escolas/${id}/formulario`}
-                    className="text-xs font-semibold text-brand-600 hover:text-brand-800 bg-brand-50 hover:bg-brand-100 px-3 py-1.5 rounded-lg transition-colors">
-                    <Settings className="size-3.5 inline -mt-0.5" /> Configurar campos
-                  </Link>
+                  <div className="flex flex-wrap gap-2">
+                    {escola.school_type === 'evento' && (
+                      <Link href={`/${slug}/escolas/${id}/formulario-evento`}
+                        className="text-xs font-semibold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition-colors">
+                        Formulário do evento (blocos)
+                      </Link>
+                    )}
+                    <Link href={`/${slug}/escolas/${id}/formulario`}
+                      className="text-xs font-semibold text-brand-600 hover:text-brand-800 bg-brand-50 hover:bg-brand-100 px-3 py-1.5 rounded-lg transition-colors">
+                      <Settings className="size-3.5 inline -mt-0.5" /> Configurar campos
+                    </Link>
+                  </div>
                 </div>
                 <p className="text-xs text-gray-400 mb-4">Ative ou desative campos do formulário que os candidatos preenchem.</p>
 
@@ -1083,10 +1091,18 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
           <div className="bg-white rounded-xl border border-gray-200 p-5">
             <div className="flex items-center justify-between mb-1">
               <h2 className="font-semibold text-gray-900">Formulário de inscrição</h2>
-              <Link href={`/${slug}/escolas/${id}/formulario`}
-                className="text-xs font-semibold text-brand-600 hover:text-brand-800 bg-brand-50 hover:bg-brand-100 px-3 py-1.5 rounded-lg transition-colors">
-                <Settings className="size-3.5 inline -mt-0.5" /> Configurar campos
-              </Link>
+              <div className="flex flex-wrap gap-2">
+                {escola.school_type === 'evento' && (
+                  <Link href={`/${slug}/escolas/${id}/formulario-evento`}
+                    className="text-xs font-semibold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition-colors">
+                    Formulário do evento (blocos)
+                  </Link>
+                )}
+                <Link href={`/${slug}/escolas/${id}/formulario`}
+                  className="text-xs font-semibold text-brand-600 hover:text-brand-800 bg-brand-50 hover:bg-brand-100 px-3 py-1.5 rounded-lg transition-colors">
+                  <Settings className="size-3.5 inline -mt-0.5" /> Configurar campos
+                </Link>
+              </div>
             </div>
             <p className="text-xs text-gray-400">Ative ou desative campos do formulário que os candidatos preenchem.</p>
           </div>

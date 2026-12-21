@@ -11,7 +11,7 @@ type Props = {
 
 let detectorClassPromise: Promise<any> | null = null
 
-function getDetectorClass(): Promise<any> {
+export function getDetectorClass(): Promise<any> {
   if (detectorClassPromise) return detectorClassPromise
 
   if (typeof globalThis !== 'undefined' && 'BarcodeDetector' in globalThis) {
