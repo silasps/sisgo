@@ -198,6 +198,33 @@ function ProcessCard({ item, finance, decideAction, roleOptions, todayStr }: {
   )
 }
 
+type ProcessDest = { type: 'school' | 'ministry'; id: string; personId: string }
+
+/** Destino e pessoa de um processo aberto (pedido de obreiro ou transferência). */
+async function getProcessDestination(kind: string, processId: string): Promise<ProcessDest | null> {
+  const sb = createAdminClient()
+  const { data } = kind === 'emprestimo'
+    ? await sb.from('staff_loans').select('person_id, to_unit_type, to_school_id, to_ministry_id').eq('id', processId).maybeSingle()
+    : await sb.from('ministry_transfers').select('person_id, to_unit_type, to_school_id, to_ministry_id').eq('id', processId).maybeSingle()
+  if (!data) return null
+  const row = data as { person_id: string; to_unit_type: string | null; to_school_id: string | null; to_ministry_id: string | null }
+  if (row.to_unit_type === 'school') return row.to_school_id ? { type: 'school', id: row.to_school_id, personId: row.person_id } : null
+  return row.to_ministry_id ? { type: 'ministry', id: row.to_ministry_id, personId: row.person_id } : null
+}
+
+/** Função do ministério com esse nome (sem diferenciar maiúsculas); `create` cria se não existir. */
+async function ministryRoleByName(ministryId: string, name: string | null, create: boolean): Promise<string | null> {
+  if (!name) return null
+  const sb = createAdminClient()
+  const { data: roles } = await sb.from('ministry_roles').select('id, name').eq('ministry_id', ministryId)
+  const norm = (v: string) => v.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const found = (roles ?? []).find(r => norm(r.name as string) === norm(name))
+  if (found) return found.id as string
+  if (!create) return null
+  const { data: created } = await sb.from('ministry_roles').insert({ ministry_id: ministryId, name }).select('id').single()
+  return (created?.id as string | undefined) ?? null
+}
+
 export default async function ProcessosPage({ params, searchParams }: Props) {
   const { slug } = await params
   const { msg, erro, concluido } = await searchParams
@@ -242,7 +269,16 @@ export default async function ProcessosPage({ params, searchParams }: Props) {
     const approve = formData.get('decision') === 'efetivar'
     const notes = (formData.get('notes') as string)?.trim() || null
     const moveType: MoveType = formData.get('move_type') === 'transferencia' ? 'transferencia' : 'acumulo'
-    const ministryRoleId = (formData.get('role_id') as string) || null
+    // Função no destino (UnitFunctionField): obreiro, líder, função do
+    // ministério da lista ou "outro" digitado.
+    const roleChoice = (formData.get('role_choice') as string) || 'obreiro'
+    const roleText = ((formData.get('role') as string) || '').trim() || null
+    const dest = approve ? await getProcessDestination(kind, processId) : null
+    let ministryRoleId = (formData.get('role_id') as string) || null
+    if (dest?.type === 'ministry' && roleChoice !== 'funcao') {
+      const name = roleChoice === 'outro' ? roleText : roleChoice === 'lider' ? 'Líder' : 'Obreiro'
+      ministryRoleId = await ministryRoleByName(dest.id, name, roleChoice === 'outro')
+    }
     try {
       if (kind === 'emprestimo') {
         const { decideStaffLoanAsDH } = await import('@/lib/staff-loans')
@@ -260,6 +296,25 @@ export default async function ProcessosPage({ params, searchParams }: Props) {
       }
     } catch (e) {
       redirect(`/${slug}/processos?erro=${encodeURIComponent(e instanceof Error ? e.message : 'Não foi possível concluir.')}`)
+    }
+    // "Líder": além de entrar na equipe, passa a liderar o destino junto com
+    // quem já lidera (colíder — lib/units/leadership).
+    if (approve && roleChoice === 'lider' && dest) {
+      const { addSchoolCoLeaderByPerson } = await import('../escolas/[id]/actions')
+      const { addMinistryCoLeaderByPerson } = await import('../ministerios/[id]/actions')
+      let leaderError: string | undefined
+      try {
+        const res = dest.type === 'school'
+          ? await addSchoolCoLeaderByPerson(orgId, dest.id, dest.personId)
+          : await addMinistryCoLeaderByPerson(orgId, dest.id, dest.personId)
+        leaderError = res.error
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : ''
+        if (!msg.includes('duplicate')) leaderError = msg || 'erro desconhecido'
+      }
+      if (leaderError) {
+        redirect(`/${slug}/processos?highlight=${processId}&erro=${encodeURIComponent(`A movimentação foi feita, mas não deu para colocar como líder: ${leaderError}`)}`)
+      }
     }
     if (approve) {
       await notifyFinanceAfterMove(orgId, kind, processId, formData.get('notify_candidate') === 'on', formData.get('notify_leader') === 'on')

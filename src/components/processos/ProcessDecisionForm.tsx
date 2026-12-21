@@ -4,14 +4,15 @@ import { FinancePendingConfirmButton } from '@/components/finance/FinancePending
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import type { PersonFinanceSummary } from '@/lib/finance/personFinanceStatus'
 import { MoveTypeFields, type MoveTypeValue } from './MoveTypeFields'
+import { UnitFunctionField } from './UnitFunctionField'
 
 const INPUT = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-300'
 
 // OK final do DH em /processos: o card de configuração já vem com o que foi
 // pedido (tipo, função, período) e o DH ajusta antes de efetivar. Encerrar não
 // valida esses campos (formNoValidate) — o servidor ignora a configuração ao
-// encerrar. Campos: kind, process_id, move_type, role_id|role, starts_on,
-// ends_on, notes, decision.
+// encerrar. Campos: kind, process_id, move_type, role_choice, role_id, role,
+// starts_on, ends_on, notes, decision (ver UnitFunctionField).
 export function ProcessDecisionForm(p: {
   action: (formData: FormData) => Promise<void>
   kind: 'emprestimo' | 'transferencia'
@@ -52,17 +53,14 @@ export function ProcessDecisionForm(p: {
           inputClassName={INPUT}
           showPeriod={p.showPeriod}
         />
-        <div>
-          <label className="block text-[11px] text-purple-800 mb-1">Função em {p.toName}</label>
-          {p.toUnitType === 'ministry' ? (
-            <select name="role_id" defaultValue={p.defaultRoleId ?? ''} className={INPUT}>
-              <option value="">Sem papel específico</option>
-              {p.roleOptions.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </select>
-          ) : (
-            <input name="role" defaultValue={p.defaultRoleText ?? 'Obreiro'} placeholder="Ex.: Obreiro, Monitor, Instrutor" className={INPUT} />
-          )}
-        </div>
+        <UnitFunctionField
+          toName={p.toName}
+          toUnitType={p.toUnitType}
+          roleOptions={p.roleOptions}
+          defaultRoleId={p.defaultRoleId}
+          defaultRoleText={p.defaultRoleText}
+          inputClassName={INPUT}
+        />
       </div>
 
       <input name="notes" placeholder="Observação do DH (opcional)" className={INPUT} />
