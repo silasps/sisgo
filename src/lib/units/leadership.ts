@@ -16,7 +16,12 @@ export type LeadershipUnit = { type: 'school' | 'ministry'; id: string }
 /** Papéis que viram "líder" ao assumir uma liderança; os demais (gestão, serviços) ficam como estão. */
 const PROMOTABLE_ROLES = ['obreiro_ministerio', 'pendente_alocacao', 'aluno', 'lider_eted', 'lider_ministerio']
 
-export async function promoteLeaderRole(sb: Admin, orgId: string, userId: string, roleName: 'lider_eted' | 'lider_ministerio') {
+/**
+ * Quem lidera o ministério do DH (`ministries.is_dh_unit`) tem o papel `dh`
+ * ("Líder de Ministério (DH)"): vê e faz exatamente o que o DH faz. Os
+ * membros desse ministério continuam obreiros comuns. Decidido em 2026-12-21.
+ */
+export async function promoteLeaderRole(sb: Admin, orgId: string, userId: string, roleName: 'lider_eted' | 'lider_ministerio' | 'dh') {
   const [{ data: role }, { data: orgUser }] = await Promise.all([
     sb.from('roles').select('id').eq('name', roleName).single(),
     sb.from('organization_users').select('id, roles(name)').eq('user_id', userId).eq('organization_id', orgId).maybeSingle(),
@@ -43,7 +48,27 @@ export async function ensureLeaderInTeam(sb: Admin, orgId: string, unit: Leaders
   }
 }
 
-export type UnitLeader = { userId: string; personId: string | null; name: string; email: string | null; photoUrl: string | null }
+/** Tudo o que cada login lidera na base (uma pessoa pode liderar vários ministérios e escolas). */
+async function leadershipsByUser(sb: Admin, orgId: string): Promise<Map<string, { key: string; name: string }[]>> {
+  const [{ data: sl }, { data: ml }] = await Promise.all([
+    sb.from('school_leaders').select('user_id, school_id, schools(name)').eq('organization_id', orgId),
+    sb.from('ministry_leaders').select('user_id, ministry_id, ministries(name)').eq('organization_id', orgId),
+  ])
+  const out = new Map<string, { key: string; name: string }[]>()
+  const add = (userId: string, key: string, name: string | undefined) => {
+    if (!name) return
+    out.set(userId, [...(out.get(userId) ?? []), { key, name }])
+  }
+  for (const r of (sl ?? []) as unknown as { user_id: string; school_id: string; schools: { name: string } | null }[]) add(r.user_id, `school:${r.school_id}`, r.schools?.name)
+  for (const r of (ml ?? []) as unknown as { user_id: string; ministry_id: string; ministries: { name: string } | null }[]) add(r.user_id, `ministry:${r.ministry_id}`, r.ministries?.name)
+  return out
+}
+
+export type UnitLeader = {
+  userId: string; personId: string | null; name: string; email: string | null; photoUrl: string | null
+  /** Outras escolas/ministérios que essa pessoa também lidera. */
+  alsoLeads: string[]
+}
 
 export async function getUnitLeaders(orgId: string, unit: LeadershipUnit): Promise<UnitLeader[]> {
   const sb = createAdminClient()
@@ -56,6 +81,8 @@ export async function getUnitLeaders(orgId: string, unit: LeadershipUnit): Promi
     .select('user_id, person_id, people(full_name, photo_url)').eq('organization_id', orgId).in('user_id', userIds)
   const byUser = new Map(((profiles ?? []) as unknown as { user_id: string; person_id: string; people: { full_name: string; photo_url: string | null } | null }[])
     .map(p => [p.user_id, p]))
+  const led = await leadershipsByUser(sb, orgId)
+  const thisKey = `${unit.type}:${unit.id}`
   return Promise.all(userIds.map(async userId => {
     const p = byUser.get(userId)
     const { data } = await sb.auth.admin.getUserById(userId)
@@ -66,6 +93,7 @@ export async function getUnitLeaders(orgId: string, unit: LeadershipUnit): Promi
       name: p?.people?.full_name ?? meta?.full_name ?? data.user?.email ?? 'Sem nome',
       email: data.user?.email ?? null,
       photoUrl: p?.people?.photo_url ?? null,
+      alsoLeads: (led.get(userId) ?? []).filter(l => l.key !== thisKey).map(l => l.name),
     }
   }))
 }
@@ -92,6 +120,7 @@ export async function getLeaderCandidates(orgId: string, unit: LeadershipUnit, l
     sb.from('person_contacts').select('person_id, people!inner(organization_id)').eq('type', 'email').eq('people.organization_id', orgId),
   ])
   const leaderSet = new Set(leaderUserIds)
+  const led = await leadershipsByUser(sb, orgId)
   const withEmail = new Set(((emails ?? []) as unknown as { person_id: string }[]).map(e => e.person_id))
   const userByPerson = new Map<string, string>()
   const activeStaff = new Set<string>()
@@ -114,10 +143,12 @@ export async function getLeaderCandidates(orgId: string, unit: LeadershipUnit, l
     .map(p => {
       const group: 0 | 1 | 2 = inTeam.has(p.id) ? 0 : activeStaff.has(p.id) ? 1 : 2
       const units = unitsByPerson.get(p.id)
+      const leads = (led.get(userByPerson.get(p.id) ?? '') ?? []).map(l => l.name)
+      const where = group === 0 ? 'Já está na equipe' : units?.length ? `Serve em: ${units.join(', ')}` : group === 1 ? 'Obreiro sem equipe' : 'Ainda não é obreiro'
       return {
         id: p.id,
         label: p.full_name,
-        sublabel: group === 0 ? 'Já está na equipe' : units?.length ? `Serve em: ${units.join(', ')}` : group === 1 ? 'Obreiro sem equipe' : 'Ainda não é obreiro',
+        sublabel: leads.length ? `Já lidera: ${leads.join(', ')} · ${where}` : where,
         group,
         needsEmail: !userByPerson.has(p.id) && !withEmail.has(p.id),
       }

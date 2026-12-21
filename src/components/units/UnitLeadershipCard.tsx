@@ -89,7 +89,7 @@ export function UnitLeadershipCard({ orgId, slug, unit, unitName, leaders, candi
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="flex items-center gap-1.5 text-sm font-semibold text-gray-900"><Crown className="size-4 text-amber-500" /> Liderança</h2>
-          <p className="mt-0.5 text-xs text-gray-500">Quem lidera {unitName}. Pode ser qualquer obreiro: ao virar líder, ganha o acesso de líder e entra na equipe.</p>
+          <p className="mt-0.5 text-xs text-gray-500">Quem lidera {unitName}. Pode ser qualquer obreiro, inclusive quem já lidera outro ministério ou escola: ao virar líder, ganha o acesso de líder e entra na equipe.</p>
         </div>
         {canAssign && leaders.length > 0 && (
           <div className="flex flex-wrap gap-2">
@@ -112,6 +112,7 @@ export function UnitLeadershipCard({ orgId, slug, unit, unitName, leaders, candi
               <Avatar name={l.name} photoUrl={l.photoUrl} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-gray-900">{l.name}</p>
+                {l.alsoLeads.length > 0 && <p className="truncate text-xs text-brand-700">Também lidera: {l.alsoLeads.join(', ')}</p>}
                 {l.email && <p className="truncate text-xs text-gray-400">{l.email}</p>}
               </div>
               {canAssign && (

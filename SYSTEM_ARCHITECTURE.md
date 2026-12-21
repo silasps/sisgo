@@ -1125,6 +1125,12 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
   (um ou vários por unidade: líder e colíderes). Não há passo antes:
   qualquer pessoa da base pode virar líder na hora. Quem ainda não tem login
   ganha um (`resolvePersonToUserId`, criado com o e-mail do cadastro).
+- **Uma pessoa pode liderar vários ministérios e escolas:** cada liderança
+  soma às outras, e o menu dela lista todas. O card do líder mostra
+  "Também lidera: …". A busca mostra "Já lidera: …". Na ficha da pessoa
+  (aba Acesso, card "Liderança", `SetAsLeaderCard`) ficam todas as
+  lideranças dela, com "+ Adicionar outra liderança", que não oferece o que
+  ela já lidera.
 - **Lugar principal:** o bloco "Liderança" no topo da aba Equipe de cada
   escola e ministério (`UnitLeadershipSection` / `UnitLeadershipCard` em
   `src/components/units`).

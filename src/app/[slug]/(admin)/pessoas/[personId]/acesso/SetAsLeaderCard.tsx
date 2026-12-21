@@ -16,7 +16,10 @@ export function SetAsLeaderCard({
   currentLeaderships: Leadership[]
 }) {
   const [unitType, setUnitType] = useState<'school' | 'ministry'>('school')
-  const options = unitType === 'school' ? schools : ministries
+  // Uma pessoa pode liderar vários ministérios e escolas — só não oferece o
+  // que ela já lidera (inserir de novo dava erro).
+  const ledKeys = new Set(currentLeaderships.map(l => `${l.type}:${l.id}`))
+  const options = (unitType === 'school' ? schools : ministries).filter(o => !ledKeys.has(`${unitType}:${o.id}`))
   const INPUT = 'border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400'
   const hasLeaderships = currentLeaderships.length > 0
 
@@ -24,8 +27,8 @@ export function SetAsLeaderCard({
     <div className="bg-white rounded-xl border border-gray-200 p-5">
       <h2 className="font-semibold text-gray-900 mb-1">Liderança</h2>
       <p className="text-xs text-gray-400 mb-3">
-        Torna esta pessoa líder (ou colíder, se já houver um) de uma escola ou ministério da base.
-        Quem ainda não tem login ganha um automaticamente.
+        Torna esta pessoa líder (ou colíder, se já houver um) de uma escola ou ministério da base. Ela pode
+        liderar mais de um: cada liderança soma às outras. Quem ainda não tem login ganha um automaticamente.
       </p>
 
       {hasLeaderships && (
