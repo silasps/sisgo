@@ -734,7 +734,10 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
             <div className="space-y-4">
               {/* Liderança da Escola */}
               <div id="lideranca" className="bg-white rounded-xl border border-gray-200 p-5">
-                <h2 className="text-sm font-semibold text-gray-700 mb-3">Liderança da Escola</h2>
+                <div className="mb-3 flex items-baseline justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-gray-700">Liderança da Escola</h2>
+                  <a href={`/${slug}/escolas/${id}/equipe#lideranca`} className="text-xs font-medium text-brand-600 hover:underline">Abrir na aba Equipe →</a>
+                </div>
                 {leaders.length > 0 ? (
                   <ul className="mb-3 space-y-2">
                     {leaders.map(l => (

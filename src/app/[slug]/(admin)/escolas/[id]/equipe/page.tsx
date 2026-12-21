@@ -4,7 +4,6 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { notFound, redirect } from 'next/navigation'
 import { Workflow } from 'lucide-react'
 import {
-  assignSchoolLeaderByPerson, addSchoolCoLeaderByPerson, removeSchoolLeader,
   addSchoolStaffBatch, removeSchoolStaff,
   approveSchoolObreiroRequest,
   rejectSchoolObreiroRequest, cancelSchoolObreiroRequest,
@@ -14,6 +13,7 @@ import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 import { getSchoolLink } from '@/lib/auth/unit-access'
 import { MultiSelectModal } from '@/components/ui/MultiSelectModal'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { UnitLeadershipSection } from '@/components/units/UnitLeadershipSection'
 import { EnviarFormularioObreiroDiretoButton } from '@/components/inscricoes/EnviarFormularioObreiroDiretoButton'
 import { getInviteLinkAction } from '@/lib/staff/inviteLinkActions'
 import { getActiveInviteLinks } from '@/lib/staff/inviteLinks'
@@ -127,37 +127,6 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
     .from('people').select('id, full_name').eq('organization_id', orgId).order('full_name')
   const availablePeople = (allPeople ?? []).filter(p => !staffPersonIds.has(p.id))
 
-  // Uma escola pode ter mais de um líder (colíderes) — school_leaders só tem
-  // unique(school_id, user_id), não um líder único por escola.
-  let leaders: Array<{ userId: string; email: string | null }> = []
-  // Busca entre TODAS as pessoas da base, não só quem já tem login — quem
-  // ainda não tem ganha um na hora (ver resolvePersonToUserId em ../actions).
-  let peopleForAssignment: Array<{ id: string; label: string }> = []
-
-  if (isManagement) {
-    const { data: leaderRows } = await supabase
-      .from('school_leaders').select('user_id').eq('school_id', id)
-    const leaderUserIds = (leaderRows ?? []).map(r => r.user_id)
-    if (leaderUserIds.length > 0) {
-      leaders = await Promise.all(leaderUserIds.map(async userId => {
-        const { data: { user: lu } } = await sbAdmin.auth.admin.getUserById(userId)
-        return { userId, email: lu?.email ?? null }
-      }))
-    }
-    if (canAssignLeader) {
-      const { data: staffRows } = await sbAdmin
-        .from('staff_profiles').select('person_id, user_id').eq('organization_id', orgId).not('user_id', 'is', null)
-      const leaderUserIdSet = new Set(leaderUserIds)
-      const userIdByPersonId = new Map((staffRows ?? []).map(s => [s.person_id, s.user_id as string]))
-      peopleForAssignment = (allPeople ?? [])
-        .filter(p => {
-          const uid = userIdByPersonId.get(p.id)
-          return !uid || !leaderUserIdSet.has(uid)
-        })
-        .map(p => ({ id: p.id, label: p.full_name }))
-    }
-  }
-
   // Processos em andamento que envolvem esta escola (ver lib/processes):
   //  • outgoingLoans — obreiros DAQUI pedidos em outra escola/ministério:
   //    o líder daqui responde e o pedido segue à vista até o OK do DH;
@@ -259,29 +228,6 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
     await cancelSchoolObreiroRequest(formData.get('request_id') as string)
     redirect(base)
   }
-  const handleAssignLeader = async (formData: FormData) => {
-    'use server'
-    const personId = formData.get('person_id') as string
-    if (!personId) return
-    const result = await assignSchoolLeaderByPerson(orgId, id, personId)
-    if (result.error) redirect(`${base}?erro=${encodeURIComponent(result.error)}`)
-    redirect(`${base}?msg=lider_atribuido`)
-  }
-  const handleAddCoLeader = async (formData: FormData) => {
-    'use server'
-    const personId = formData.get('person_id') as string
-    if (!personId) return
-    const result = await addSchoolCoLeaderByPerson(orgId, id, personId)
-    if (result.error) redirect(`${base}?erro=${encodeURIComponent(result.error)}`)
-    redirect(`${base}?msg=lider_atribuido`)
-  }
-  const handleRemoveLeader = async (formData: FormData) => {
-    'use server'
-    const userId = formData.get('user_id') as string
-    if (!userId) return
-    await removeSchoolLeader(id, userId, orgId)
-    redirect(base)
-  }
   const handleRespondTransfer = async (formData: FormData) => {
     'use server'
     if (!isLiderEted) return
@@ -379,6 +325,9 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
         </div>
       )}
 
+      {/* Liderança: lugar principal para definir o líder (lib/units/leadership) */}
+      <UnitLeadershipSection orgId={orgId} slug={slug} unit={{ type: 'school', id }} unitName={escola?.name ?? 'Esta escola'} canAssign={canAssignLeader} />
+
       {/* DH: não responde por aqui — vê que há processo andando e decide em /processos */}
       {canWrite && unitProcesses.length > 0 && (
         <Link
@@ -419,44 +368,6 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
         />
       )}
       {canSeeCandidates && <UnitTerminationsCard orgId={orgId} slug={slug} requests={terminations} people={unitPeople} />}
-
-      {/* Liderança */}
-      {isManagement && (
-        <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Liderança da Escola</h3>
-          {leaders.length > 0 ? (
-            <ul className="space-y-1">
-              {leaders.map(l => (
-                <li key={l.userId} className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-medium text-gray-900 truncate">{l.email}</p>
-                  <form action={handleRemoveLeader}>
-                    <input type="hidden" name="user_id" value={l.userId} />
-                    <SubmitButton className="text-[10px] text-red-400 hover:text-red-600 transition-colors flex-shrink-0">Remover</SubmitButton>
-                  </form>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-xs text-gray-400">Sem líder atribuído.</p>
-          )}
-          {canAssignLeader && peopleForAssignment.length > 0 && (
-            <details className="mt-2 border-t border-gray-100 pt-2">
-              <summary className="text-xs text-brand-600 cursor-pointer select-none font-medium">
-                {leaders.length > 0 ? '+ Adicionar colíder' : 'Atribuir'}
-              </summary>
-              <form action={leaders.length > 0 ? handleAddCoLeader : handleAssignLeader} className="mt-2 space-y-1.5">
-                <select name="person_id" required className={`${INPUT} text-xs`}>
-                  <option value="">Selecionar...</option>
-                  {peopleForAssignment.map(p => (
-                    <option key={p.id} value={p.id}>{p.label}</option>
-                  ))}
-                </select>
-                <SubmitButton className="w-full px-3 py-1.5 text-xs font-medium rounded-lg bg-brand-500 hover:bg-brand-600 text-white transition-colors">Confirmar</SubmitButton>
-              </form>
-            </details>
-          )}
-        </div>
-      )}
 
       {/* Pedidos de obreiro daqui feitos por outra unidade — o líder responde, o DH dá o OK final */}
       <OutgoingLoansCard loans={outgoingLoans} approveAction={handleApproveLoan} rejectAction={handleRejectLoan} />
@@ -539,6 +450,9 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
                         </span>
                       )}
                     </div>
+                    {canAssignLeader && (
+                      <Link href={`?lider=${s.person_id}#lideranca`} scroll={false} className="flex-shrink-0 text-xs font-medium text-brand-600 hover:underline">Tornar líder</Link>
+                    )}
                     {canWrite && (
                       <form action={handleRemoveStaff} className="flex-shrink-0">
                         <input type="hidden" name="staff_id" value={s.id} />

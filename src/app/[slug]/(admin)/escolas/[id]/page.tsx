@@ -134,7 +134,7 @@ export default async function EscolaOverviewPage({ params }: Props) {
 
   const base = `/${slug}/escolas/${id}`
   const missingItems = [
-    !leaderCount && { text: 'Esta escola ainda não tem um líder definido.', href: `${base}/configuracoes#lideranca`, cta: 'Atribuir líder →' },
+    !leaderCount && { text: 'Esta escola ainda não tem um líder definido.', href: `${base}/equipe#lideranca`, cta: 'Definir líder →' },
     !escola.duration_hours && { text: 'A carga horária total ainda não foi informada.', href: `${base}/configuracoes`, cta: 'Preencher →' },
   ].filter((item): item is { text: string; href: string; cta: string } => Boolean(item))
 

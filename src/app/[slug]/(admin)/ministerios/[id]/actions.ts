@@ -2,6 +2,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { resolvePersonToUserId } from '@/lib/staff/resolvePersonToUserId'
+import { promoteLeaderRole, ensureLeaderInTeam } from '@/lib/units/leadership'
 import { demoteIfNoLeaderships } from '@/lib/staff/demoteIfNoLeaderships'
 
 type AdminClient = ReturnType<typeof createAdminClient>
@@ -105,6 +106,8 @@ export async function assignLeader(orgId: string, ministryId: string, userId: st
   const sb = createAdminClient()
   await sb.from('ministry_leaders').delete().eq('ministry_id', ministryId)
   await sb.from('ministry_leaders').insert({ organization_id: orgId, ministry_id: ministryId, user_id: userId })
+  // Líder entra na equipe (lib/units/leadership) — em todos os caminhos.
+  await ensureLeaderInTeam(sb, orgId, { type: 'ministry', id: ministryId }, userId)
 }
 
 // ── DH: remove líder ─────────────────────────────────────────────────────────
@@ -123,12 +126,11 @@ export async function removeLeader(ministryId: string) {
 // igual grantSchoolLeaderRole faz pro lado das escolas. ─────────────────────
 
 async function grantMinistryLeaderRole(sb: AdminClient, orgId: string, ministryId: string, userId: string) {
-  const { data: role } = await sb.from('roles').select('id').eq('name', 'lider_ministerio').single()
-  if (role) {
-    await sb.from('organization_users')
-      .update({ role_id: role.id, updated_at: new Date().toISOString() })
-      .eq('user_id', userId).eq('organization_id', orgId)
-  }
+  // Papel principal vira lider_ministerio só para obreiro/aluno/pendente —
+  // gestão e serviços mantêm o papel (ver lib/units/leadership). E o líder
+  // entra na equipe do ministério.
+  await promoteLeaderRole(sb, orgId, userId, 'lider_ministerio')
+  await ensureLeaderInTeam(sb, orgId, { type: 'ministry', id: ministryId }, userId)
 
   const { data: ministry } = await sb.from('ministries').select('name').eq('id', ministryId).single()
   if (ministry) {

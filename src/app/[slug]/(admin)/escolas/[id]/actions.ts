@@ -3,16 +3,16 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { resolvePersonToUserId } from '@/lib/staff/resolvePersonToUserId'
 import { demoteIfNoLeaderships } from '@/lib/staff/demoteIfNoLeaderships'
+import { promoteLeaderRole, ensureLeaderInTeam } from '@/lib/units/leadership'
 
 type AdminClient = ReturnType<typeof createAdminClient>
 
 async function grantSchoolLeaderRole(sb: AdminClient, orgId: string, schoolId: string, userId: string) {
-  const { data: role } = await sb.from('roles').select('id').eq('name', 'lider_eted').single()
-  if (role) {
-    await sb.from('organization_users')
-      .update({ role_id: role.id, updated_at: new Date().toISOString() })
-      .eq('user_id', userId).eq('organization_id', orgId)
-  }
+  // Papel principal vira lider_eted só para obreiro/aluno/pendente — gestão e
+  // serviços mantêm o papel (ver lib/units/leadership). E o líder entra na
+  // equipe da escola.
+  await promoteLeaderRole(sb, orgId, userId, 'lider_eted')
+  await ensureLeaderInTeam(sb, orgId, { type: 'school', id: schoolId }, userId)
 
   // Preenche a área em staff_profiles (mesmo padrão já usado em
   // confirmTransferAsDH pra transferência entre ministérios) — sem isso o

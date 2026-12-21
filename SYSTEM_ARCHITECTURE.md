@@ -13,7 +13,9 @@ obreiro** no fim da fase teórica, com parecer do líder da escola (5-quater), e
 **balanço de fim de ano**: cada líder preenche o da sua unidade e a base vê os
 totais por período e imprime (5-quinquies). Em 18/12: **desligamento por
 link**: o DH manda um link pessoal (confirmado por CPF ou data de nascimento)
-para a pessoa preencher o formulário e a entrevista de saída (5-bis).
+para a pessoa preencher o formulário e a entrevista de saída (5-bis). Em
+21/12: **liderança definida no topo da aba Equipe**: qualquer obreiro vira
+líder na hora e entra na equipe (5-sexies).
 
 **Atualização anterior:** 10 de agosto de 2026 — sessão longa de correções de escopo/
 permissão (empurrar usuário sem base + `pendente_alocacao`; acúmulo de
@@ -1116,6 +1118,40 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
     ser excluída.
 - **Impressão:** `/[slug]/imprimir-balanco` tem capa "Nosso {ano}" e uma
   seção por página. Seção oculta ou vazia não sai.
+
+## 5-sexies. Liderança de escolas e ministérios
+
+- **Modelo:** líder é um login em `school_leaders` / `ministry_leaders`
+  (um ou vários por unidade: líder e colíderes). Não há passo antes:
+  qualquer pessoa da base pode virar líder na hora. Quem ainda não tem login
+  ganha um (`resolvePersonToUserId`, criado com o e-mail do cadastro).
+- **Lugar principal:** o bloco "Liderança" no topo da aba Equipe de cada
+  escola e ministério (`UnitLeadershipSection` / `UnitLeadershipCard` em
+  `src/components/units`).
+  - Mostra nome e foto de quem lidera.
+  - Para quem pode atribuir (`canAssignLeadership`): "Definir líder",
+    "Adicionar colíder", "Trocar líder" e "Remover" (por modal).
+  - Cada membro da lista tem "Tornar líder", que abre o mesmo modal pela URL
+    (`?lider=<personId>`).
+  - A busca mostra primeiro quem já está na equipe, depois os outros
+    obreiros e por último o resto da base.
+  - Para quem não tem login nem e-mail, o modal pede o e-mail na hora.
+  - Actions em `src/lib/units/leadershipActions.ts`, com checagem de
+    permissão.
+- **Regras, valem em todos os caminhos** (`src/lib/units/leadership.ts`):
+  - quem vira líder entra na equipe da unidade (`ensureLeaderInTeam`:
+    `school_staff` / `ministry_members`);
+  - o papel principal vira `lider_eted` / `lider_ministerio` só para quem é
+    obreiro, aluno, pendente ou já é líder (`promoteLeaderRole`). Gestão, DH
+    e serviços mantêm o papel e lideram pelo vínculo;
+  - ao sair da última liderança, `demoteIfNoLeaderships` devolve o papel.
+- **Caminhos antigos continuam** e levam ao bloco novo por um atalho:
+  - o card em Configurações da escola;
+  - o painel lateral do ministério;
+  - "Funções adicionais" em Obreiros.
+
+  O aviso "Esta escola ainda não tem um líder" na visão geral leva a
+  `equipe#lideranca`.
 
 ---
 

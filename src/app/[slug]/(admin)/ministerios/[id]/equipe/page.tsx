@@ -8,7 +8,8 @@ import {
   requestTransfer, respondTransferAsDestination, cancelTransfer, confirmTransferAsDH,
   inviteStaffMemberDirect,
 } from '../actions'
-import { isManagementRole, isOperationalManager } from '@/lib/auth/permissions'
+import { isManagementRole, isOperationalManager, canAssignLeadership } from '@/lib/auth/permissions'
+import { UnitLeadershipSection } from '@/components/units/UnitLeadershipSection'
 import { Suspense } from 'react'
 import { ScrollHighlight } from '@/components/ui/ScrollHighlight'
 import { getOrgAndUser, getWorkspaceClient, getWorkspaceRole, getWorkspaceMinistry, getWorkspaceMinistryLink } from '../_data'
@@ -98,6 +99,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
   const ministryName = ministry?.name ?? 'este ministério'
   const isManagement = isManagementRole(role)
   const canWrite = isOperationalManager(role)
+  const canAssignLeader = canAssignLeadership(role)
   const members = (membersRes.data ?? []) as unknown as MemberRaw[]
   const ministryRoles = ministryRolesRes.data ?? []
   const transfers = (transfersRes.data ?? []) as TransferRow[]
@@ -373,7 +375,9 @@ export default async function EquipePage({ params, searchParams }: Props) {
     'use server'
     const transferId = formData.get('transfer_id') as string
     if (!isLiderMinisterio || !isDhUnit) return
-    const { data: t } = await sbAdmin.from('ministry_transfers').select('to_ministry_id, status').eq('id', transferId).maybeSingle()
+    // Cliente criado aqui dentro: capturar o sbAdmin de fora faz o Next tentar
+    // serializar o objeto junto com a action (Maximum call stack size exceeded).
+    const { data: t } = await createAdminClient().from('ministry_transfers').select('to_ministry_id, status').eq('id', transferId).maybeSingle()
     if (t?.to_ministry_id !== id || t.status !== 'aceito_destino') {
       redirect(`/${slug}/ministerios/${id}/equipe?erro=${encodeURIComponent('Essa transferência já foi concluída ou mudou.')}`)
     }
@@ -475,6 +479,9 @@ export default async function EquipePage({ params, searchParams }: Props) {
           Essa pessoa já serve em outra escola/ministério — o pedido foi para o líder de lá. Acompanhe em Processos.
         </div>
       )}
+
+      {/* Liderança: lugar principal para definir o líder (lib/units/leadership) */}
+      <UnitLeadershipSection orgId={orgId} slug={slug} unit={{ type: 'ministry', id }} unitName={ministry?.name ?? 'Este ministério'} canAssign={canAssignLeader} />
 
       {/* DH: não responde por aqui — vê que há processo andando e decide em /processos */}
       {canWrite && unitProcesses.length > 0 && (
@@ -598,6 +605,9 @@ export default async function EquipePage({ params, searchParams }: Props) {
                       </span>
                     )}
                   </div>
+                  {canAssignLeader && (
+                    <Link href={`?lider=${m.person_id}#lideranca`} scroll={false} className="flex-shrink-0 mr-3 text-xs font-medium text-brand-600 hover:underline">Tornar líder</Link>
+                  )}
                   {/* DH: remove direto */}
                   {canWrite && (
                     <form action={handleRemoveMember} className="flex-shrink-0">
