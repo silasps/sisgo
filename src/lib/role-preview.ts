@@ -9,7 +9,7 @@ export const ROLE_PREVIEW_MINISTRY_COOKIE = 'sisgo_preview_ministry'
 export const ROLE_PREVIEW_OPTIONS = [
   { value: 'superadmin', label: 'Super admin' },
   { value: 'lider_base', label: 'Líder da Base' },
-  { value: 'dh', label: 'DH' },
+  { value: 'dh', label: 'Líder de Ministério (DH)' },
   { value: 'secretaria', label: 'Secretaria / Administrativo' },
   { value: 'hospitalidade', label: 'Hospitalidade' },
   { value: 'cozinha', label: 'Cozinha' },
@@ -29,6 +29,8 @@ export type RolePreview = {
   role: RolePreviewValue
   schoolId: string | null
   ministryId: string | null
+  /** "Líder de Ministério" com o ministério do DH escolhido: vira `dh` (mesma visão do DH), lidando esse ministério. */
+  asDhUnitLeader?: boolean
 }
 
 function safeRedirectTo(value: FormDataEntryValue | null) {
@@ -59,10 +61,18 @@ export async function getRolePreview(realRole: string): Promise<RolePreview | nu
   const role = cookieStore.get(ROLE_PREVIEW_COOKIE)?.value
   if (!role || !ROLE_VALUES.has(role as RolePreviewValue)) return null
 
+  const ministryId = cookieStore.get(ROLE_PREVIEW_MINISTRY_COOKIE)?.value ?? null
+  if (role === 'lider_ministerio' && ministryId) {
+    // Líder do ministério do DH tem o papel DH (lib/units/leadership).
+    const { createAdminClient } = await import('@/lib/supabase/admin')
+    const { data } = await createAdminClient().from('ministries').select('is_dh_unit').eq('id', ministryId).maybeSingle()
+    if (data?.is_dh_unit) return { role: 'dh', schoolId: null, ministryId, asDhUnitLeader: true }
+  }
+
   return {
     role: role as RolePreviewValue,
     schoolId: cookieStore.get(ROLE_PREVIEW_SCHOOL_COOKIE)?.value ?? null,
-    ministryId: cookieStore.get(ROLE_PREVIEW_MINISTRY_COOKIE)?.value ?? null,
+    ministryId,
   }
 }
 

@@ -7,7 +7,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton'
 const ROLE_OPTIONS: Array<{ value: RolePreviewValue; label: string }> = [
   { value: 'superadmin', label: 'Super admin' },
   { value: 'lider_base', label: 'Líder da Base' },
-  { value: 'dh', label: 'DH' },
+  { value: 'dh', label: 'Líder de Ministério (DH)' },
   { value: 'secretaria', label: 'Secretaria / Administrativo' },
   { value: 'hospitalidade', label: 'Hospitalidade' },
   { value: 'cozinha', label: 'Cozinha' },
@@ -28,7 +28,7 @@ type Props = {
 }
 
 export function RolePreviewForm({ action, preview, schools, ministries, redirectTo }: Props) {
-  const [role, setRole] = useState<RolePreviewValue>(preview?.role ?? 'superadmin')
+  const [role, setRole] = useState<RolePreviewValue>(preview?.asDhUnitLeader ? 'lider_ministerio' : preview?.role ?? 'superadmin')
 
   const scope = useMemo(() => {
     if (role === 'lider_eted' || role === 'obreiro_eted' || role === 'aluno') {

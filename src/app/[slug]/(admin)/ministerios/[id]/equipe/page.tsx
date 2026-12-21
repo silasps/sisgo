@@ -170,6 +170,10 @@ export default async function EquipePage({ params, searchParams }: Props) {
   // Este ministério é o DH (migration 186): transferência pra cá vale com o
   // aceite do líder daqui, sem o OK final do DH.
   const isDhUnit = ministry?.is_dh_unit === true
+  // Quem tem o papel DH é o líder do ministério do DH (lib/units/leadership):
+  // aqui ele continua transferindo, cancelando e recebendo gente pela equipe,
+  // como qualquer líder — o resto da tela é a visão de gestão do DH.
+  const handlesTransfers = isLiderMinisterio || (isDhUnit && role === 'dh')
   const goesToDhUnit = (t: TransferRow) => t.to_unit_type !== 'school' && dhUnitIds.has(t.to_ministry_id ?? '')
   const transferDestName = (t: TransferRow) => (t.to_unit_type === 'school'
     ? transferSchoolMap.get(t.to_school_id ?? '')
@@ -200,7 +204,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
     // Afastados continuam na equipe — selo "Afastado até…".
     getOpenLeavesByPerson(orgId, members.map(x => x.person_id)),
   ])
-  const outgoingLoans = isLiderMinisterio
+  const outgoingLoans = handlesTransfers
     ? unitProcesses.filter(p => p.kind === 'emprestimo' && isSameUnit(p.fromUnit, unitRef))
     : []
   const sentLoans = isLiderMinisterio
@@ -374,7 +378,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
   const handleConcludeTransfer = async (formData: FormData) => {
     'use server'
     const transferId = formData.get('transfer_id') as string
-    if (!isLiderMinisterio || !isDhUnit) return
+    if (!handlesTransfers || !isDhUnit) return
     // Cliente criado aqui dentro: capturar o sbAdmin de fora faz o Next tentar
     // serializar o objeto junto com a action (Maximum call stack size exceeded).
     const { data: t } = await createAdminClient().from('ministry_transfers').select('to_ministry_id, status').eq('id', transferId).maybeSingle()
@@ -388,7 +392,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
   // não decidiu (não só quem pediu).
   const handleCancelTransfer = async (formData: FormData) => {
     'use server'
-    if (!isLiderMinisterio) return
+    if (!handlesTransfers) return
     await cancelTransfer(formData.get('transfer_id') as string, user.id, id)
     redirect(`/${slug}/ministerios/${id}/equipe?msg=transfer_cancelada`)
   }
@@ -555,7 +559,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
                     dhNames={dhNames}
                     okHref={canWrite && !isDhUnit ? `/${slug}/processos?highlight=${t.id}` : null}
                     finalOnAccept={isDhUnit}
-                    action={isDhUnit && isLiderMinisterio && t.status === 'aceito_destino' ? (
+                    action={isDhUnit && handlesTransfers && t.status === 'aceito_destino' ? (
                       <form action={handleConcludeTransfer}>
                         <input type="hidden" name="transfer_id" value={t.id} />
                         <SubmitButton pendingText="Concluindo…" className="px-3 py-1.5 bg-green-600 text-white text-xs font-semibold rounded-lg hover:bg-green-700 disabled:opacity-60 transition-colors">
@@ -616,7 +620,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
                     </form>
                   )}
                   {/* Líder: desistir da transferência em andamento */}
-                  {isLiderMinisterio && outgoingTransfer && (
+                  {handlesTransfers && outgoingTransfer && (
                     <form action={handleCancelTransfer} className="flex-shrink-0">
                       <input type="hidden" name="transfer_id" value={outgoingTransfer.id} />
                       <ConfirmSubmitButton
@@ -630,14 +634,14 @@ export default async function EquipePage({ params, searchParams }: Props) {
                     </form>
                   )}
                   {/* Líder: transferir (ministério ou escola) / solicitar remoção */}
-                  {isLiderMinisterio && !hasPendingTransfer && (
+                  {handlesTransfers && !hasPendingTransfer && (
                     <MemberMoveActions
                       personId={m.person_id}
                       personName={m.people?.full_name ?? 'esta pessoa'}
                       ministries={otherMinistries}
                       schools={transferSchools}
                       transferAction={handleRequestTransfer}
-                      removeAction={handleRequestRemove}
+                      removeAction={isLiderMinisterio ? handleRequestRemove : undefined}
                     />
                   )}
                 </div>
@@ -739,7 +743,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
       )}
 
       {/* Líder: transferências recebidas */}
-      {isLiderMinisterio && (() => {
+      {handlesTransfers && (() => {
         const incoming = transfers.filter(t => t.to_ministry_id === id && t.status === 'pendente_destino')
         if (incoming.length === 0) return null
         return (

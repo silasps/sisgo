@@ -16,17 +16,36 @@ type AdminClient = ReturnType<typeof createAdminClient>
 // se perdeu a última) e (b) o papel principal ainda É literalmente
 // lider_eted/lider_ministerio (se alguém trocou o papel dela por outro
 // motivo depois, não mexe — não é essa função que decidiu aquele papel).
-export async function demoteIfNoLeaderships(sb: AdminClient, orgId: string, userId: string): Promise<void> {
-  const [{ count: schoolLeaderCount }, { count: ministryLeaderCount }] = await Promise.all([
+//
+// Papel `dh` vindo da liderança do ministério do DH (is_dh_unit, ver
+// promoteLeaderRole em lib/units/leadership): só sai quando a pessoa deixa de
+// liderar o ministério do DH (`leftDhUnit`) e não lidera nenhum outro —
+// quem já era DH antes e larga outra unidade não perde o papel.
+export async function demoteIfNoLeaderships(
+  sb: AdminClient, orgId: string, userId: string, opts: { leftDhUnit?: boolean } = {},
+): Promise<void> {
+  const [{ count: schoolLeaderCount }, { data: ministryLeaderRows }, { data: orgUser }] = await Promise.all([
     sb.from('school_leaders').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('user_id', userId),
-    sb.from('ministry_leaders').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('user_id', userId),
+    sb.from('ministry_leaders').select('ministries(is_dh_unit)').eq('organization_id', orgId).eq('user_id', userId),
+    sb.from('organization_users').select('id, roles(name)').eq('user_id', userId).eq('organization_id', orgId).maybeSingle(),
   ])
-  if ((schoolLeaderCount ?? 0) > 0 || (ministryLeaderCount ?? 0) > 0) return
-
-  const { data: orgUser } = await sb.from('organization_users')
-    .select('id, roles(name)').eq('user_id', userId).eq('organization_id', orgId).maybeSingle()
   const currentRoleName = (orgUser?.roles as unknown as { name: string } | null)?.name
-  if (currentRoleName !== 'lider_eted' && currentRoleName !== 'lider_ministerio') return
+  const ledMinistries = (ministryLeaderRows ?? []) as unknown as Array<{ ministries: { is_dh_unit: boolean } | null }>
+  const ministryLeaderCount = ledMinistries.length
+
+  if (currentRoleName === 'dh') {
+    if (!opts.leftDhUnit || ledMinistries.some(r => r.ministries?.is_dh_unit)) return
+    // Ainda lidera outra unidade: volta a ser líder dela.
+    const stillLeads = ministryLeaderCount > 0 ? 'lider_ministerio' : (schoolLeaderCount ?? 0) > 0 ? 'lider_eted' : null
+    if (stillLeads) {
+      const roleId = await resolveOrCreateRoleId(sb, stillLeads)
+      if (roleId) await sb.from('organization_users').update({ role_id: roleId, updated_at: new Date().toISOString() }).eq('id', orgUser!.id)
+      return
+    }
+  } else {
+    if ((schoolLeaderCount ?? 0) > 0 || ministryLeaderCount > 0) return
+    if (currentRoleName !== 'lider_eted' && currentRoleName !== 'lider_ministerio') return
+  }
 
   const { data: profile } = await sb.from('staff_profiles')
     .select('id, person_id').eq('organization_id', orgId).eq('user_id', userId).maybeSingle()

@@ -99,6 +99,15 @@ export async function updateMinistry(
     .from('ministries')
     .update({ ...data, updated_at: new Date().toISOString() })
     .eq('id', id)
+  // Virou o ministério do DH: quem já lidera passa a ter o papel DH (ver
+  // promoteLeaderRole em lib/units/leadership).
+  if (data.is_dh_unit) {
+    const { data: ministry } = await sb.from('ministries').select('organization_id').eq('id', id).single()
+    const { data: leaders } = await sb.from('ministry_leaders').select('user_id').eq('ministry_id', id)
+    if (ministry) {
+      for (const l of leaders ?? []) await promoteLeaderRole(sb, ministry.organization_id as string, l.user_id as string, 'dh')
+    }
+  }
 }
 
 // ── DH: atribui líder (remove anterior, insere novo) ─────────────────────────
@@ -129,7 +138,8 @@ async function grantMinistryLeaderRole(sb: AdminClient, orgId: string, ministryI
   // Papel principal vira lider_ministerio só para obreiro/aluno/pendente —
   // gestão e serviços mantêm o papel (ver lib/units/leadership). E o líder
   // entra na equipe do ministério.
-  await promoteLeaderRole(sb, orgId, userId, 'lider_ministerio')
+  // Líder do ministério do DH ganha o papel DH (vê tudo como o DH).
+  await promoteLeaderRole(sb, orgId, userId, (await isDhUnit(sb, ministryId)) ? 'dh' : 'lider_ministerio')
   await ensureLeaderInTeam(sb, orgId, { type: 'ministry', id: ministryId }, userId)
 
   const { data: ministry } = await sb.from('ministries').select('name').eq('id', ministryId).single()
@@ -147,8 +157,9 @@ export async function assignMinistryLeader(orgId: string, ministryId: string, us
   await sb.from('ministry_leaders').delete().eq('ministry_id', ministryId)
   await sb.from('ministry_leaders').insert({ organization_id: orgId, ministry_id: ministryId, user_id: userId })
   await grantMinistryLeaderRole(sb, orgId, ministryId, userId)
+  const leftDhUnit = await isDhUnit(sb, ministryId)
   for (const prev of previousLeaders ?? []) {
-    if (prev.user_id !== userId) await demoteIfNoLeaderships(sb, orgId, prev.user_id)
+    if (prev.user_id !== userId) await demoteIfNoLeaderships(sb, orgId, prev.user_id, { leftDhUnit })
   }
 }
 
@@ -163,7 +174,7 @@ export async function addMinistryCoLeader(orgId: string, ministryId: string, use
 export async function removeMinistryLeader(ministryId: string, userId: string, orgId: string) {
   const sb = createAdminClient()
   await sb.from('ministry_leaders').delete().eq('ministry_id', ministryId).eq('user_id', userId)
-  await demoteIfNoLeaderships(sb, orgId, userId)
+  await demoteIfNoLeaderships(sb, orgId, userId, { leftDhUnit: await isDhUnit(sb, ministryId) })
 }
 
 export async function assignMinistryLeaderByPerson(orgId: string, ministryId: string, personId: string): Promise<{ error?: string }> {

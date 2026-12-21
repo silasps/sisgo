@@ -139,7 +139,7 @@ export async function getMyMinistries(ctx: UnitAccessContext): Promise<LinkedMin
   const db = createAdminClient()
 
   if (previewPinsUnit(ctx.preview)) {
-    const link = PREVIEW_MINISTRY_LINK[ctx.role]
+    const link = ctx.preview?.asDhUnitLeader ? 'lider' : PREVIEW_MINISTRY_LINK[ctx.role]
     if (!ctx.preview?.ministryId || !link) return []
     const { data } = await db.from('ministries').select('id, name, long_name')
       .eq('id', ctx.preview.ministryId).eq('organization_id', ctx.orgId).maybeSingle()

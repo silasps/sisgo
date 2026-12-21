@@ -33,7 +33,8 @@ export function MemberMoveActions({ personId, personName, ministries, schools, t
   ministries: Option[]
   schools: Option[]
   transferAction: FormAction
-  removeAction: FormAction
+  /** Sem isso (ex.: DH no próprio ministério do DH, que já remove direto) só aparece "Transferir". */
+  removeAction?: FormAction
 }) {
   const [transferOpen, setTransferOpen] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
@@ -52,13 +53,15 @@ export function MemberMoveActions({ personId, personName, ministries, schools, t
             Transferir
           </button>
         )}
-        <button type="button" onClick={() => setRemoveOpen(o => !o)} aria-expanded={removeOpen}
-          className={`font-medium transition-colors ${removeOpen ? 'text-red-600' : 'text-red-400 hover:text-red-600'}`}>
-          Remover
-        </button>
+        {removeAction && (
+          <button type="button" onClick={() => setRemoveOpen(o => !o)} aria-expanded={removeOpen}
+            className={`font-medium transition-colors ${removeOpen ? 'text-red-600' : 'text-red-400 hover:text-red-600'}`}>
+            Remover
+          </button>
+        )}
       </div>
 
-      {removeOpen && (
+      {removeOpen && removeAction && (
         <form action={removeAction} className="mt-2 basis-full space-y-2 rounded-lg border border-red-100 bg-red-50/50 p-3">
           <input type="hidden" name="person_id" value={personId} />
           <p className="text-xs font-semibold text-red-900">Pedir ao DH para remover da equipe</p>
