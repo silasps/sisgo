@@ -7,6 +7,8 @@ import { getOpenTerminationForPerson } from '@/lib/staff/termination'
 import { MeuDesligamentoSection } from '@/components/staff/termination/MeuDesligamentoSection'
 import { MeuVinculoCard } from '@/components/staff/termination/MeuVinculoCard'
 import { getOpenLeave } from '@/lib/staff/leave'
+import { getPrimaryLeadership } from '@/lib/units/primaryLeadership'
+import { PrimaryLeadershipPicker } from '@/components/units/PrimaryLeadershipPicker'
 
 type Props = { params: Promise<{ slug: string }> }
 
@@ -44,6 +46,8 @@ export default async function ContaPage({ params }: Props) {
     ? await db.from('staff_profiles').select('person_id').eq('organization_id', org.id).eq('user_id', user.id).limit(1).maybeSingle()
     : { data: staff }
   const leave = org && anyStaff ? await getOpenLeave(org.id, anyStaff.person_id) : null
+  // Quem lidera mais de um ministério/escola marca a liderança principal.
+  const primaryLeadership = org ? await getPrimaryLeadership(org.id, user.id) : null
 
   return (
     <>
@@ -57,6 +61,9 @@ export default async function ContaPage({ params }: Props) {
           avatarUrl={avatarUrl}
           identities={identities}
         />
+        {org && primaryLeadership && primaryLeadership.leaderships.length > 1 && (
+          <PrimaryLeadershipPicker orgId={org.id} slug={slug} targetUserId={user.id} info={primaryLeadership} self firstName={displayName.split(' ')[0]} />
+        )}
         {leave
           ? <MeuVinculoCard leave={leave} />
           : org && staff && <MeuDesligamentoSection orgId={org.id} slug={slug} request={terminationRequest} />}

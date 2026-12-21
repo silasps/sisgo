@@ -8,6 +8,8 @@ import { ObreiroCard } from '../../../obreiros/ObreirosClientForms'
 import { criarAcessoComEmail, adicionarTelefonePessoa, marcarCredencialEnviada, removerAcesso, redefinirSenha, atualizarEmailLogin } from './actions'
 import { CriarAcessoForm } from './CriarAcessoForm'
 import { SetAsLeaderCard, type Leadership } from './SetAsLeaderCard'
+import { getPrimaryLeadership } from '@/lib/units/primaryLeadership'
+import { PrimaryLeadershipPicker } from '@/components/units/PrimaryLeadershipPicker'
 import { ResetPasswordCard } from './ResetPasswordCard'
 import { UpdateEmailCard } from './UpdateEmailCard'
 import { DesligarObreiroCard } from '../desligamento/DesligarObreiroCard'
@@ -276,11 +278,12 @@ export default async function PessoaAcessoPage({ params }: Props) {
       .map(r => ({ type: 'ministry' as const, id: r.ministry_id, name: r.ministries!.name })),
   ]
 
-  const [terminationRequest, terminationChecklist, leaderOptions, identityOptions] = await Promise.all([
+  const [terminationRequest, terminationChecklist, leaderOptions, identityOptions, primaryLeadership] = await Promise.all([
     getOpenTerminationForPerson(org.id, personId),
     getTerminationChecklist(org.id, personId),
     getLeaderOptions(org.id, personId),
     getIdentityOptions(personId),
+    getPrimaryLeadership(org.id, staffProfile.user_id),
   ])
 
   const handleRemoverAcesso = async () => {
@@ -321,7 +324,13 @@ export default async function PessoaAcessoPage({ params }: Props) {
           schools={schools}
           ministries={ministries}
           currentLeaderships={currentLeaderships}
+          primaryKey={primaryLeadership.explicit && primaryLeadership.primary ? `${primaryLeadership.primary.type}:${primaryLeadership.primary.id}` : null}
         />
+      )}
+      {/* Liderança principal: a gestão marca, e a pessoa vê em Minha conta quem mudou. */}
+      {canAssignLeader && primaryLeadership.leaderships.length > 1 && (
+        <PrimaryLeadershipPicker orgId={org.id} slug={slug} targetUserId={staffProfile.user_id} info={primaryLeadership}
+          self={staffProfile.user_id === user.id} firstName={person.full_name.split(' ')[0]} />
       )}
       {/* Recuperação de acesso — redefinir senha, trocar e-mail, ou (último
           caso) apagar e recriar do zero — liberado pras mesmas 4 funções que

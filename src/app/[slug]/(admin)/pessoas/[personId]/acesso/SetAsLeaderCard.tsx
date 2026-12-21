@@ -7,13 +7,15 @@ type OptionRow = { id: string; name: string }
 export type Leadership = { type: 'school' | 'ministry'; id: string; name: string }
 
 export function SetAsLeaderCard({
-  action, removeAction, schools, ministries, currentLeaderships,
+  action, removeAction, schools, ministries, currentLeaderships, primaryKey = null,
 }: {
   action: (formData: FormData) => void
   removeAction: (formData: FormData) => void
   schools: OptionRow[]
   ministries: OptionRow[]
   currentLeaderships: Leadership[]
+  /** Liderança principal marcada (lib/units/primaryLeadership), "school:<id>" ou "ministry:<id>". */
+  primaryKey?: string | null
 }) {
   const [unitType, setUnitType] = useState<'school' | 'ministry'>('school')
   // Uma pessoa pode liderar vários ministérios e escolas — só não oferece o
@@ -40,6 +42,9 @@ export function SetAsLeaderCard({
                   {l.type === 'school' ? 'Escola' : 'Ministério'}
                 </span>
                 {l.name}
+                {primaryKey === `${l.type}:${l.id}` && (
+                  <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">Principal</span>
+                )}
               </span>
               <form action={removeAction} className="shrink-0">
                 <input type="hidden" name="unit_type" value={l.type} />

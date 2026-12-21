@@ -112,7 +112,12 @@ export function UnitLeadershipCard({ orgId, slug, unit, unitName, leaders, candi
               <Avatar name={l.name} photoUrl={l.photoUrl} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-gray-900">{l.name}</p>
-                {l.alsoLeads.length > 0 && <p className="truncate text-xs text-brand-700">Também lidera: {l.alsoLeads.join(', ')}</p>}
+                {l.alsoLeads.length > 0 && (
+                  <p className="truncate text-xs text-brand-700">
+                    {l.isPrimaryHere ? 'Liderança principal aqui · ' : l.primaryElsewhere ? `Liderança principal: ${l.primaryElsewhere} · ` : ''}
+                    Também lidera: {l.alsoLeads.join(', ')}
+                  </p>
+                )}
                 {l.email && <p className="truncate text-xs text-gray-400">{l.email}</p>}
               </div>
               {canAssign && (

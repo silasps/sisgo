@@ -68,6 +68,10 @@ export type UnitLeader = {
   userId: string; personId: string | null; name: string; email: string | null; photoUrl: string | null
   /** Outras escolas/ministérios que essa pessoa também lidera. */
   alsoLeads: string[]
+  /** Liderança principal marcada (lib/units/primaryLeadership) é esta unidade. */
+  isPrimaryHere: boolean
+  /** Nome da liderança principal quando é outra unidade. */
+  primaryElsewhere: string | null
 }
 
 export async function getUnitLeaders(orgId: string, unit: LeadershipUnit): Promise<UnitLeader[]> {
@@ -81,7 +85,13 @@ export async function getUnitLeaders(orgId: string, unit: LeadershipUnit): Promi
     .select('user_id, person_id, people(full_name, photo_url)').eq('organization_id', orgId).in('user_id', userIds)
   const byUser = new Map(((profiles ?? []) as unknown as { user_id: string; person_id: string; people: { full_name: string; photo_url: string | null } | null }[])
     .map(p => [p.user_id, p]))
-  const led = await leadershipsByUser(sb, orgId)
+  const [led, { data: orgUsers }] = await Promise.all([
+    leadershipsByUser(sb, orgId),
+    sb.from('organization_users').select('user_id, primary_leadership_type, primary_leadership_id').eq('organization_id', orgId).in('user_id', userIds),
+  ])
+  const primaryByUser = new Map(((orgUsers ?? []) as { user_id: string; primary_leadership_type: string | null; primary_leadership_id: string | null }[])
+    .filter(o => o.primary_leadership_type && o.primary_leadership_id)
+    .map(o => [o.user_id, `${o.primary_leadership_type}:${o.primary_leadership_id}`]))
   const thisKey = `${unit.type}:${unit.id}`
   return Promise.all(userIds.map(async userId => {
     const p = byUser.get(userId)
@@ -94,6 +104,8 @@ export async function getUnitLeaders(orgId: string, unit: LeadershipUnit): Promi
       email: data.user?.email ?? null,
       photoUrl: p?.people?.photo_url ?? null,
       alsoLeads: (led.get(userId) ?? []).filter(l => l.key !== thisKey).map(l => l.name),
+      isPrimaryHere: primaryByUser.get(userId) === thisKey,
+      primaryElsewhere: (led.get(userId) ?? []).find(l => l.key !== thisKey && l.key === primaryByUser.get(userId))?.name ?? null,
     }
   }))
 }

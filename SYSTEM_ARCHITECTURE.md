@@ -1131,6 +1131,23 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
   (aba Acesso, card "Liderança", `SetAsLeaderCard`) ficam todas as
   lideranças dela, com "+ Adicionar outra liderança", que não oferece o que
   ela já lidera.
+- **Liderança principal (migration 188):** quem lidera mais de uma unidade
+  marca a principal, onde tem mais atuação. Fica em
+  `organization_users.primary_leadership_type/id`.
+  - Quem define: o próprio líder (Minha conta, "Minha liderança principal")
+    ou a gestão — superadmin, admin_base, lider_base e dh (ficha da pessoa,
+    aba Acesso).
+  - Cada mudança vai para `leadership_primary_changes`, com quem mudou, nome,
+    papel e data. O líder vê em Minha conta: "Comunicação: definida por
+    Maria (DH) em 21/12/2026 às 14:30".
+  - A principal vira a "área" do cadastro (`staff_profiles.area`).
+  - No bloco da Equipe aparece "Liderança principal aqui" ou "Liderança
+    principal: X".
+  - Com uma liderança só, ela já é a principal. Se a pessoa deixa de liderar
+    a principal, a marcação é ignorada até escolherem outra.
+  - Regras em `src/lib/units/primaryLeadership.ts` e
+    `primaryLeadershipActions.ts`; tela em
+    `components/units/PrimaryLeadershipPicker`.
 - **Lugar principal:** o bloco "Liderança" no topo da aba Equipe de cada
   escola e ministério (`UnitLeadershipSection` / `UnitLeadershipCard` em
   `src/components/units`).
