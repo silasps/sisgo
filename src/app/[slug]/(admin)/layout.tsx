@@ -101,7 +101,7 @@ function dropEmptySections(items: NavItem[]): NavItem[] {
   return out
 }
 
-function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPending: boolean, hasReservationsPending: boolean, hasOwnCashScope: boolean, laundryEnabled: boolean, hasChatUnread: boolean, idCardEnabled: boolean, hasSchoolLinks = false, hasMinistryLinks = false, hasInscricoesScope = false, ministryCount = 0, hasMinistryMessages = false, hasSchoolMessages = false, hasProcessesAwaitingDh = false, hasCheckinAccess = false): NavItem[] {
+function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPending: boolean, hasReservationsPending: boolean, hasOwnCashScope: boolean, laundryEnabled: boolean, hasChatUnread: boolean, idCardEnabled: boolean, hasSchoolLinks = false, hasMinistryLinks = false, hasInscricoesScope = false, ministryCount = 0, hasMinistryMessages = false, hasSchoolMessages = false, hasProcessesAwaitingDh = false, hasCheckinAccess = false, schoolCount = 0): NavItem[] {
   const allRoles = [role, ...accumulatedRoles]
   const is = (r: string) => allRoles.includes(r)
   const isManagement        = isManagementRole(role)
@@ -126,10 +126,11 @@ function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPen
   const canSeeCozinha       = userHasAnyRole(allRoles, KITCHEN_ROLES)
   const canBuyMeals         = true
   const canSeeReservas      = isManagement || isHospitalidade || is('lider_eted') || isObreiroEted || isAluno || isAssociado || isLiderMinisterio || isObreiroMinisterio
-  // Gestão vê a listagem geral (todos os ministérios da base) — plural fixo.
-  // Fora disso, `/ministerios` redireciona direto pro único ministério quando
-  // a pessoa só tem um vínculo (ver ministerios/page.tsx), daí o singular.
-  const ministeriosLabel = isManagement ? 'Ministérios' : (ministryCount === 1 ? 'Ministério' : 'Ministérios')
+  // Singular só quando a pessoa tem acesso a exatamente uma escola/um
+  // ministério; com mais de um (ou nenhum), plural. Para a gestão o acesso é
+  // a base toda, então a contagem é a de escolas/ministérios ativos da base.
+  const ministeriosLabel = ministryCount === 1 ? 'Ministério' : 'Ministérios'
+  const escolasLabel = schoolCount === 1 ? 'Escola' : 'Escolas'
 
   type AllItem = RegularNavItem & { show: boolean }
   const toItem = (i: AllItem): RegularNavItem => ({ href: i.href, label: i.label, icon: i.icon, alert: i.alert })
@@ -145,7 +146,7 @@ function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPen
     { href: `/${slug}/comunicacao`,  label: 'Comunicação',      icon: 'comunicacao',   show: role === 'lider_base' || role === 'superadmin' || is('comunicacao') },
     { href: `/${slug}/pessoas`,      label: 'Pessoas',          icon: 'pessoas',       show: canSeePessoas },
     { href: `/${slug}/presenca`,     label: 'Presença',         icon: 'presenca',      show: isManagement || is('secretaria') || is('hospitalidade') || isCozinha || is('lider_eted') || isObreiroEted || isLiderMinisterio || isObreiroMinisterio },
-    { href: `/${slug}/escolas`,      label: 'Escolas',          icon: 'escolas',       show: isManagement || is('lider_eted') || isObreiroEted || hasSchoolLinks, alert: hasSchoolMessages },
+    { href: `/${slug}/escolas`,      label: escolasLabel,       icon: 'escolas',       show: isManagement || is('lider_eted') || isObreiroEted || hasSchoolLinks, alert: hasSchoolMessages },
     { href: `/${slug}/inscricoes`,   label: 'Inscrições',       icon: 'inscricoes',    show: isManagement || hasInscricoesScope },
     { href: `/${slug}/checkin`,      label: 'Check-in',         icon: 'checkin',       show: hasCheckinAccess },
     { href: `/${slug}/ministerios`,  label: ministeriosLabel,   icon: 'ministerios',   show: isManagement || isLiderMinisterio || isObreiroMinisterio || isHospitalidade || isCozinha || isManutencao || is('secretaria') || hasMinistryLinks, alert: hasMinistryMessages },
@@ -771,10 +772,18 @@ export default async function SlugLayout({ children, params }: Props) {
   ])
   const hasSchoolLinks = mySchoolLinks.length > 0
   const hasMinistryLinks = myMinistryLinks.length > 0
-  const ministryCount = new Set([
+  const isManagementForLabels = isManagementRole(role)
+  const [orgSchoolCount, orgMinistryCount] = isManagementForLabels
+    ? await Promise.all([
+      sbAdmin.from('schools').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).eq('active', true).then(r => r.count ?? 0),
+      sbAdmin.from('ministries').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).eq('active', true).then(r => r.count ?? 0),
+    ])
+    : [0, 0]
+  const ministryCount = isManagementForLabels ? orgMinistryCount : new Set([
     ...(deptMinistryForLabel?.id ? [deptMinistryForLabel.id] : []),
     ...myMinistryLinks.map(m => m.id),
   ]).size
+  const schoolCount = isManagementForLabels ? orgSchoolCount : new Set(mySchoolLinks.map(s => s.id)).size
   // Inscrições no menu: gestão ou quem tem vínculo com escola (inscrições de
   // aluno). Quem só lidera ministério vê os mesmos candidatos no Quadro de
   // Obreiros do ministério (convidar + candidatos em andamento), então não
@@ -785,7 +794,7 @@ export default async function SlugLayout({ children, params }: Props) {
   // marcado na turma, com evento acontecendo ou nos próximos dias.
   const { listCheckinClasses } = await import('@/lib/events/checkinAccess')
   const hasCheckinAccess = (await listCheckinClasses(sbAdmin, unitCtx, mySchoolLinks.map(s => s.id)).catch(() => [])).length > 0
-  const navItems = buildNav(slug, role, [...accumulatedRoles, ...extraRoles, ...linkedRoles], hasPending, reservationsPending > 0, hasOwnCashScope, laundryEnabled, hasChatUnread, idCardEnabled, hasSchoolLinks, hasMinistryLinks, hasInscricoesScope, ministryCount, hasMinistryMessages, hasSchoolMessages, processesAwaitingDh > 0, hasCheckinAccess)
+  const navItems = buildNav(slug, role, [...accumulatedRoles, ...extraRoles, ...linkedRoles], hasPending, reservationsPending > 0, hasOwnCashScope, laundryEnabled, hasChatUnread, idCardEnabled, hasSchoolLinks, hasMinistryLinks, hasInscricoesScope, ministryCount, hasMinistryMessages, hasSchoolMessages, processesAwaitingDh > 0, hasCheckinAccess, schoolCount)
   const bottomItems = pickBottomBarItems(navItems, role)
 
   // ── Menu de conta: tudo somado, sem alternância entre Pessoal/Administração ──
