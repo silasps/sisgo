@@ -258,9 +258,13 @@ export default async function EditarTurmaPage({ params, searchParams }: Props) {
                 </div>
                 {escola.school_type === 'evento' && (
                   <div>
-                    <IntegerField label="Quartos de família (nº de famílias)" name="quota_familias"
+                    <IntegerField label="Quartos para famílias com filhos" name="quota_familias"
                       defaultValue={(turma as unknown as { quota_familias: number | null }).quota_familias?.toString() ?? ''} />
-                    <p className="text-xs text-gray-400 mt-1">Família com filhos inscrita pelo formulário de evento: ocupa 1 quarto e uma vaga por pessoa.</p>
+                    <p className="text-xs text-gray-400 mt-1">
+                      Cada número é 1 quarto para uma família inteira, não importa quantas pessoas ela tenha.
+                      Ex.: 4 = até 4 famílias. Cada pessoa da família também conta no total de vagas do evento.
+                      Em branco: sem limite de famílias (vale só o total de vagas).
+                    </p>
                   </div>
                 )}
               </div>
