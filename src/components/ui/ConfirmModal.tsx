@@ -13,6 +13,10 @@ type Props = {
   loadingLabel?: string
   variant?: 'danger' | 'warning'
   loading?: boolean
+  /** Trava o botão de confirmar (ex.: até digitar o nome do que vai ser excluído). */
+  confirmDisabled?: boolean
+  /** Esconde o botão de confirmar (ex.: quando a ação está bloqueada e o modal só explica). */
+  hideConfirm?: boolean
   onConfirm: () => void
   onCancel: () => void
   children?: React.ReactNode
@@ -30,6 +34,8 @@ export function ConfirmModal({
   loadingLabel = 'Aguarde…',
   variant = 'danger',
   loading = false,
+  confirmDisabled = false,
+  hideConfirm = false,
   onConfirm,
   onCancel,
   children,
@@ -75,14 +81,16 @@ export function ConfirmModal({
             >
               {cancelLabel}
             </button>
-            <button
-              type="button"
-              onClick={onConfirm}
-              disabled={loading}
-              className={`px-5 py-2 text-sm font-semibold rounded-lg transition-colors disabled:opacity-60 ${confirmBtnClass}`}
-            >
-              {loading ? loadingLabel : confirmLabel}
-            </button>
+            {!hideConfirm && (
+              <button
+                type="button"
+                onClick={onConfirm}
+                disabled={loading || confirmDisabled}
+                className={`px-5 py-2 text-sm font-semibold rounded-lg transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${confirmBtnClass}`}
+              >
+                {loading ? loadingLabel : confirmLabel}
+              </button>
+            )}
           </div>
         </div>
       </div>

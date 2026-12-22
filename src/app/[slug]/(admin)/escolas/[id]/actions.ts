@@ -172,14 +172,31 @@ export async function toggleTurmaActive(classId: string, active: boolean) {
   await sb.from('school_classes').update({ active: !active }).eq('id', classId)
 }
 
-export async function deleteTurma(classId: string) {
+// Exclusão só por quem é da gestão, com o nome da turma digitado igual (o
+// mesmo que o modal pede) e sem nada que a prenda — ver turmaDeleteBlockReason.
+export async function deleteTurma(classId: string, typedName: string): Promise<{ error?: string }> {
   const sb = createAdminClient()
-  const { count } = await sb
-    .from('school_class_enrollments')
-    .select('id', { count: 'exact', head: true })
-    .eq('class_id', classId)
-  if (count && count > 0) throw new Error('Turma possui alunos matriculados.')
-  await sb.from('school_classes').delete().eq('id', classId)
+  const { data: turma } = await sb.from('school_classes').select('name, schools(organization_id)').eq('id', classId).maybeSingle()
+  if (!turma) return { error: 'Turma não encontrada.' }
+
+  const { createClient } = await import('@/lib/supabase/server')
+  const { getCurrentOrganizationRole } = await import('@/lib/auth/org-role')
+  const { isManagementRole } = await import('@/lib/auth/permissions')
+  const userClient = await createClient()
+  const { data: { user } } = await userClient.auth.getUser()
+  const orgId = (turma.schools as unknown as { organization_id: string } | null)?.organization_id
+  if (!user || !orgId) return { error: 'Sem permissão para excluir turmas.' }
+  const { role } = await getCurrentOrganizationRole(userClient, user.id, orgId)
+  if (!isManagementRole(role)) return { error: 'Sem permissão para excluir turmas.' }
+
+  const { turmaDeleteBlockReason, sameTurmaName } = await import('@/lib/school/turmaDelete')
+  if (!sameTurmaName(typedName, turma.name)) {
+    return { error: 'Para excluir, digite o nome da turma exatamente como aparece.' }
+  }
+  const blocked = await turmaDeleteBlockReason(sb, classId)
+  if (blocked) return { error: `${blocked} Ela não pode ser excluída. Se não vai mais usar, desative a turma.` }
+  const { error } = await sb.from('school_classes').delete().eq('id', classId)
+  return error ? { error: 'Não foi possível excluir a turma.' } : {}
 }
 
 // Exclusão de escola cascateia turmas, inscrições e pré-inscrições (FKs "on

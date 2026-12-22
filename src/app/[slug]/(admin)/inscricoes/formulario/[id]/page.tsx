@@ -1,9 +1,11 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { notFound } from 'next/navigation'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { getRolePreview } from '@/lib/role-preview'
-import { canAccessSchool } from '@/lib/auth/unit-access'
+import { canAccessSchool, canLeadSchool } from '@/lib/auth/unit-access'
+import { EventTicketPanel } from './EventTicketPanel'
+import { ticketPageUrl } from '@/lib/events/tickets'
 import { ReferenceModal } from './ReferenceModal'
 import { IncompleteFormLinkCard } from '@/components/inscricoes/IncompleteFormLinkCard'
 import { DocumentPreviewGrid } from '@/components/inscricoes/DocumentPreviewGrid'
@@ -405,14 +407,11 @@ export default async function FormularioViewerPage({ params }: Props) {
   const supabase = await createClient()
   const sb = createAdminClient()
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const [{ data: { user } }, { data: org }] = await Promise.all([
+    supabase.auth.getUser(),
+    supabase.from('organizations').select('id').eq('slug', slug).single(),
+  ])
   if (!user) notFound()
-
-  const { data: org } = await supabase
-    .from('organizations')
-    .select('id')
-    .eq('slug', slug)
-    .single()
   if (!org) notFound()
 
   const { data: orgUsers } = await supabase
@@ -431,10 +430,10 @@ export default async function FormularioViewerPage({ params }: Props) {
     .from('school_applications')
     .select(`
       id, status, form_data, created_at, edited_by, edited_at,
-      organization_id, school_id, person_id, interest_form_id, group_id, group_role,
-      schools(name, form_config),
+      organization_id, school_id, class_id, person_id, interest_form_id, group_id, group_role,
+      schools(name, form_config, school_type),
       school_classes(name, form_config),
-      school_interest_forms(full_name, email, phone)
+      school_interest_forms(full_name, email, phone, status)
     `)
     .eq('id', id)
     .eq('organization_id', org.id)
@@ -449,23 +448,25 @@ export default async function FormularioViewerPage({ params }: Props) {
 
   // Passagens por outras instituições do SISGO + CPF duplicado aqui: só a
   // gestão (quem decide a entrada). Ver lib/people/crossOrgHistory.ts.
-  let crossOrg: Awaited<ReturnType<typeof loadCrossOrgForApplication>> = { places: [], sameOrgPeople: [] }
-  if (['superadmin', 'admin_base', 'lider_base', 'dh'].includes(userRole)) {
+  // Disparado agora e esperado só mais abaixo, junto com o resto.
+  const crossOrgPromise: Promise<Awaited<ReturnType<typeof loadCrossOrgForApplication>>> = (async () => {
+    if (!['superadmin', 'admin_base', 'lider_base', 'dh'].includes(userRole)) return { places: [], sameOrgPeople: [] }
     let personId = (app as { person_id?: string | null }).person_id ?? null
     const interestFormId = (app as { interest_form_id?: string | null }).interest_form_id ?? null
     if (!personId && interestFormId) {
       personId = (await sb.from('school_interest_forms').select('person_id').eq('id', interestFormId).maybeSingle()).data?.person_id ?? null
     }
-    crossOrg = await loadCrossOrgForApplication({
+    return loadCrossOrgForApplication({
       organizationId: app.organization_id, applicationType: 'aluno', applicationId: app.id,
       personId, formData: app.form_data, submitted: app.status !== 'rascunho', slug,
     })
-  }
+  })()
 
   const formData = (app.form_data as Record<string, unknown>) ?? {}
   const isExterno = (formData as Record<string, unknown>).source === 'externo'
     || (Object.keys(formData).every(k => ['source', 'prefill'].includes(k)))
-  const escola = app.schools as unknown as { name: string; form_config: FormConfig | null } | null
+  const escola = app.schools as unknown as { name: string; form_config: FormConfig | null; school_type: string | null } | null
+  const isEventSchool = escola?.school_type === 'evento'
   const turmaRow = app.school_classes as unknown as { name: string; form_config: FormConfig | null } | null
   const { hiddenFields, paymentInfo: schoolPaymentInfo, pix: schoolPix } = resolveFormConfig(escola?.form_config, turmaRow?.form_config)
   const hiddenFieldsSet = new Set(hiddenFields)
@@ -475,14 +476,52 @@ export default async function FormularioViewerPage({ params }: Props) {
   const showPastorRef = !eventData && !hiddenFieldsSet.has('s8.pastor_bloco')
   const showAmigoRef = !eventData && !hiddenFieldsSet.has('s9.oculto')
   const groupId = (app as { group_id?: string | null }).group_id ?? null
-  const { data: familyRows } = groupId
-    ? await sb.from('school_applications').select('id, group_role, status, form_data').eq('group_id', groupId).order('created_at')
-    : { data: null }
+  const [{ data: familyRows }, { data: ticketRow }] = await Promise.all([
+    groupId
+      ? sb.from('school_applications').select('id, group_role, status, form_data').eq('group_id', groupId).order('created_at')
+      : Promise.resolve({ data: null }),
+    isEventSchool
+      ? sb.from('event_tickets').select('token, revoked_at, emailed_at').eq('application_id', app.id).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ])
+  // Ingresso do evento (qualquer formato de inscrição de evento, novo ou antigo).
+  const ticketInfo = await (async () => {
+    if (!isEventSchool || app.status === 'rascunho') return null
+    const classId = (app as { class_id?: string | null }).class_id ?? null
+    const personId = (app as { person_id?: string | null }).person_id ?? null
+    const s5 = (formData.s5 as Record<string, string> | undefined) ?? {}
+    const email = (s5.email ?? '').trim().toLowerCase()
+    const isLeaderOrMgmt = ['superadmin', 'admin_base', 'lider_base', 'dh'].includes(userRole)
+      || await canLeadSchool({ userId: user.id, orgId: org.id, role: userRole, preview }, app.school_id)
+    const [accepted, lastLog] = await Promise.all([
+      (async () => {
+        if ((app.school_interest_forms as unknown as { status?: string } | null)?.status === 'convertido') return true
+        if (!classId || !personId) return false
+        const { count } = await sb.from('class_students').select('id', { count: 'exact', head: true })
+          .eq('class_id', classId).eq('person_id', personId).eq('status', 'ativo')
+        return !!count
+      })(),
+      email
+        ? sb.from('email_logs').select('sent_at, status, error').eq('to_email', email).eq('school_id', app.school_id).order('sent_at', { ascending: false }).limit(1).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ])
+    const log = lastLog.data as { sent_at: string; status: string; error: string | null } | null
+    const ticket = ticketRow as { token: string; revoked_at: string | null; emailed_at: string | null } | null
+    return {
+      ticketUrl: ticket ? ticketPageUrl(slug, ticket.token) : null,
+      revoked: !!ticket?.revoked_at,
+      emailedAt: ticket?.emailed_at ?? null,
+      email,
+      phone: s5.celular ?? (app.school_interest_forms as unknown as { phone?: string } | null)?.phone ?? '',
+      holderName: (formData.s1 as Record<string, string> | undefined)?.nome ?? '',
+      accepted,
+      canManage: isLeaderOrMgmt,
+      lastFailure: log && log.status !== 'sent' ? { at: log.sent_at, error: log.error } : null,
+      isFamilyMember: !!groupId && (app as { group_role?: string | null }).group_role !== 'responsavel',
+    }
+  })()
   const family = ((familyRows ?? []) as { id: string; group_role: string | null; status: string; form_data: Record<string, unknown> | null }[])
     .map(r => ({ id: r.id, role: r.group_role ?? 'dependente', nome: (r.form_data?.s1 as Record<string, string> | undefined)?.nome ?? '—', current: r.id === app.id }))
-  const { data: ticketRow } = eventData
-    ? await sb.from('event_tickets').select('token, revoked_at').eq('application_id', app.id).maybeSingle()
-    : { data: null }
 
   // Formulário "incompleto": ou nunca chegou a ser enviado (ainda rascunho —
   // inclui os casos criados manualmente pra recuperar candidatos presos na
@@ -508,11 +547,6 @@ export default async function FormularioViewerPage({ params }: Props) {
     path?: string; name?: string; uploaded_at?: string; payer_name?: string
     expected?: { daily_rate: number; nights: number; people: number; total: number } | null
   } | undefined
-  let paymentReceiptUrl: string | null = null
-  if (paymentReceipt?.path) {
-    const { data } = await sb.storage.from('payment-receipts').createSignedUrl(paymentReceipt.path, 60 * 60)
-    paymentReceiptUrl = data?.signedUrl ?? null
-  }
 
   const DOCUMENT_LABELS: Record<string, string> = {
     doc_foto: 'Foto do rosto',
@@ -525,36 +559,37 @@ export default async function FormularioViewerPage({ params }: Props) {
     doc_passaporte: 'Passaporte',
   }
   const s15Docs = (formData.s15 as Record<string, { path?: string; name?: string; type?: string; uploaded_at?: string }> | undefined) ?? {}
-  const documentEntries = await Promise.all(
-    Object.entries(s15Docs)
-      .filter(([, doc]) => !!doc?.path)
-      .map(async ([key, doc]) => {
-        const { data } = await sb.storage.from('application-documents').createSignedUrl(doc.path!, 60 * 60)
-        return { key, label: DOCUMENT_LABELS[key] ?? key, doc, url: data?.signedUrl ?? null }
-      })
-  )
-
-  let editedByName: string | null = null
-  if (app.edited_by) {
-    const { data: editUser } = await sb.auth.admin.getUserById(app.edited_by)
-    editedByName = (editUser.user?.user_metadata?.full_name as string | undefined) ?? editUser.user?.email ?? null
-  }
+  const [paymentReceiptUrl, documentEntries, editedByName, [stageAdvances, advancerNames], { data: refs }, crossOrg] = await Promise.all([
+    paymentReceipt?.path
+      ? sb.storage.from('payment-receipts').createSignedUrl(paymentReceipt.path, 60 * 60).then(r => r.data?.signedUrl ?? null)
+      : Promise.resolve(null),
+    Promise.all(
+      Object.entries(s15Docs)
+        .filter(([, doc]) => !!doc?.path)
+        .map(async ([key, doc]) => {
+          const { data } = await sb.storage.from('application-documents').createSignedUrl(doc.path!, 60 * 60)
+          return { key, label: DOCUMENT_LABELS[key] ?? key, doc, url: data?.signedUrl ?? null }
+        })
+    ),
+    app.edited_by
+      ? sb.auth.admin.getUserById(app.edited_by).then(({ data: editUser }) =>
+        (editUser.user?.user_metadata?.full_name as string | undefined) ?? editUser.user?.email ?? null)
+      : Promise.resolve(null),
+    getStageAdvances(sb, 'aluno', id).then(async advances => [advances, await resolveAdvancerNames(sb, advances)] as const),
+    // Formulários de referência
+    sb.from('reference_forms')
+      .select('type, status, form_data')
+      .eq('school_application_id', id)
+      .order('created_at', { ascending: true }),
+    crossOrgPromise,
+  ])
 
   const canAdvanceStage = ['superadmin', 'admin_base', 'dh'].includes(userRole)
-  const stageAdvances = await getStageAdvances(sb, 'aluno', id)
-  const advancerNames = await resolveAdvancerNames(sb, stageAdvances)
   const advancedLabels = new Set(stageAdvances.map(a => a.to_stage))
   const ALUNO_STAGE_LABELS = ['Pré-inscrição', 'Formulário enviado', 'Em análise', 'Aprovado']
   const alunoNaturalFlags = [true, ['enviado', 'em_analise', 'aprovado'].includes(app.status), ['em_analise', 'aprovado'].includes(app.status), app.status === 'aprovado']
   const stages = stagesFromFlags(ALUNO_STAGE_LABELS, alunoNaturalFlags.map((f, i) => f || advancedLabels.has(ALUNO_STAGE_LABELS[i])))
   const currentStageLabel = stages.find(s => s.status === 'current')?.label ?? null
-
-  // Busca formulários de referência
-  const { data: refs } = await sb
-    .from('reference_forms')
-    .select('type, status, form_data')
-    .eq('school_application_id', id)
-    .order('created_at', { ascending: true })
 
   const pastorRef = refs?.find(r => r.type === 'pastor')
   const amigoRef = refs?.find(r => r.type === 'amigo')
@@ -696,7 +731,16 @@ export default async function FormularioViewerPage({ params }: Props) {
             )}
 
             {eventData && (
-              <EventApplicationCard slug={slug} eventData={eventData} formData={formData} family={family} ticket={ticketRow} />
+              <EventApplicationCard slug={slug} eventData={eventData} formData={formData} family={family} />
+            )}
+
+            {ticketInfo && (
+              <SectionCard title="Ingresso do evento">
+                <div className="mt-2">
+                  <EventTicketPanel slug={slug} organizationId={org.id} applicationId={app.id}
+                    eventName={turma?.name ?? escola?.name ?? 'o evento'} {...ticketInfo} />
+                </div>
+              </SectionCard>
             )}
 
             {/* Autoavaliação */}
@@ -787,12 +831,11 @@ export default async function FormularioViewerPage({ params }: Props) {
 const FAMILY_ROLE_LABEL: Record<string, string> = { responsavel: 'Responsável', conjuge: 'Cônjuge', filho: 'Filho(a)', dependente: 'Dependente' }
 const CATEGORY_LABEL: Record<string, string> = { masculina: 'Quarto masculino', feminina: 'Quarto feminino', casal: 'Quarto de casal', familia: 'Quarto de família' }
 
-function EventApplicationCard({ slug, eventData, formData, family, ticket }: {
+function EventApplicationCard({ slug, eventData, formData, family }: {
   slug: string
   eventData: EventFormData
   formData: Record<string, unknown>
   family: { id: string; role: string; nome: string; current: boolean }[]
-  ticket: { token: string; revoked_at: string | null } | null
 }) {
   const s4 = (formData.s4 as Record<string, string> | undefined) ?? {}
   const members = eventMembers(eventData)
@@ -858,14 +901,6 @@ function EventApplicationCard({ slug, eventData, formData, family, ticket }: {
         )}
         {eventData.membro && (
           <p className="text-xs text-gray-500">O pagamento é feito na inscrição do responsável.</p>
-        )}
-        {ticket && (
-          <p className="text-sm">
-            <span className="text-gray-500">Ingresso: </span>
-            {ticket.revoked_at
-              ? <span className="font-medium text-red-600">cancelado</span>
-              : <a href={`/${slug}/ingresso/${ticket.token}`} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">abrir QR Code →</a>}
-          </p>
         )}
         {(eventData.aceite_termos === 'sim' || eventData.aceite_menores === 'sim' || eventData.aceite_orientacoes === 'sim') && (
           <p className="text-xs text-gray-500">

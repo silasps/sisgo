@@ -163,11 +163,11 @@ export function eventDatesLabel(startsAt: string | null, endsAt: string | null):
 export async function issueAndSendEventTickets(
   db: AdminClient,
   params: { slug: string; classId: string; applicationIds: string[]; onlyNotEmailed?: boolean },
-): Promise<{ issued: number; emailed: number }> {
+): Promise<{ issued: number; emailed: number; recipients: string[]; failed: string[] }> {
   const tickets = await issueEventTickets(db, params)
-  if (tickets.length === 0) return { issued: 0, emailed: 0 }
+  if (tickets.length === 0) return { issued: 0, emailed: 0, recipients: [], failed: [] }
   const turma = await loadEventClass(db, params.classId)
-  if (!turma?.school.contact_email) return { issued: tickets.length, emailed: 0 }
+  if (!turma) return { issued: tickets.length, emailed: 0, recipients: [], failed: [] }
 
   const { data: apps } = await db.from('school_applications')
     .select('id, person_id, status, group_id, group_role, form_data').in('id', tickets.map(t => t.application_id))
@@ -175,7 +175,7 @@ export async function issueAndSendEventTickets(
   const { data: emailedRows } = await db.from('event_tickets').select('id, emailed_at').in('id', tickets.map(t => t.id))
   const emailed = new Set((emailedRows ?? []).filter(r => r.emailed_at).map(r => r.id))
   const pending = tickets.filter(t => !t.revoked_at && (!params.onlyNotEmailed || !emailed.has(t.id)))
-  if (pending.length === 0) return { issued: tickets.length, emailed: 0 }
+  if (pending.length === 0) return { issued: tickets.length, emailed: 0, recipients: [], failed: [] }
 
   // Agrupa: e-mail → ingressos. Familiar sem e-mail próprio vai para o do responsável do grupo.
   const responsibleEmail = new Map<string, string>()
@@ -206,10 +206,15 @@ export async function issueAndSendEventTickets(
     if (own && own !== main) add(own, t.holder_name, lang, t)
   }
 
-  const { data: org } = await db.from('organizations').select('name').eq('id', turma.school.organization_id).maybeSingle()
+  const { data: org } = await db.from('organizations').select('name, email').eq('id', turma.school.organization_id).maybeSingle()
+  // Responder para: e-mail do evento; sem ele, o da base. O ingresso sai de
+  // qualquer jeito (antes, sem e-mail do evento, nada era enviado).
+  const replyTo = turma.school.contact_email || org?.email || null
   const { sendEventTicketEmail } = await import('@/lib/email/sendEventTicketEmail')
   let sentCount = 0
   const sentTicketIds = new Set<string>()
+  const recipients: string[] = []
+  const failed: string[] = []
   for (const [email, g] of groups) {
     // O nome do destinatário é o do responsável (primeiro ingresso dele) quando houver.
     const ok = await sendEventTicketEmail({
@@ -220,16 +225,16 @@ export async function issueAndSendEventTickets(
       className: turma.name,
       dates: eventDatesLabel(turma.starts_at, turma.ends_at),
       location: turma.location,
-      replyTo: turma.school.contact_email,
+      replyTo,
       organizationId: turma.school.organization_id,
       schoolId: turma.school.id,
       tickets: g.tickets.map(t => ({ holderName: t.holder_name, pageUrl: ticketPageUrl(params.slug, t.token), qrImageUrl: ticketQrImageUrl(t.token) })),
       language: g.lang,
     })
-    if (ok) { sentCount++; g.tickets.forEach(t => sentTicketIds.add(t.id)) }
+    if (ok) { sentCount++; recipients.push(email); g.tickets.forEach(t => sentTicketIds.add(t.id)) } else failed.push(email)
   }
   if (sentTicketIds.size) await db.from('event_tickets').update({ emailed_at: new Date().toISOString() }).in('id', [...sentTicketIds])
-  return { issued: tickets.length, emailed: sentCount }
+  return { issued: tickets.length, emailed: sentCount, recipients, failed }
 }
 
 // ── Check-in ────────────────────────────────────────────────────────────────

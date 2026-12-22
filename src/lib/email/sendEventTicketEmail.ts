@@ -14,7 +14,8 @@ type Params = {
   className: string
   dates: string | null
   location: string | null
-  replyTo: string
+  /** E-mail do evento (ou da base) para resposta; sem ele, o e-mail sai sem "responder para". */
+  replyTo: string | null
   organizationId: string
   schoolId: string
   tickets: TicketEmailItem[]
@@ -105,7 +106,7 @@ function buildHtml(p: Params, lang: Lang): string {
             ${info ? `<div style="background:#f4f4f5;border-radius:10px;padding:14px 18px;margin-bottom:24px;">${info}</div>` : ''}
             ${tickets}
             <p style="margin:8px 0 0;font-size:13px;color:#71717a;line-height:1.6;">${d.tip}</p>
-            <p style="margin:16px 0 0;font-size:13px;color:#71717a;">${d.contact} <a href="mailto:${p.replyTo}" style="color:#4f46e5;">${p.replyTo}</a></p>
+            ${p.replyTo ? `<p style="margin:16px 0 0;font-size:13px;color:#71717a;">${d.contact} <a href="mailto:${p.replyTo}" style="color:#4f46e5;">${p.replyTo}</a></p>` : ''}
           </td>
         </tr>
       </table>
@@ -143,7 +144,7 @@ export async function sendEventTicketEmail(params: Params): Promise<boolean> {
       body: JSON.stringify({
         sender: { name: params.schoolName, email: fromEmail },
         to: [{ email: params.to, name: params.recipientName }],
-        replyTo: { email: params.replyTo },
+        ...(params.replyTo ? { replyTo: { email: params.replyTo } } : {}),
         subject,
         htmlContent: buildHtml(params, DICT[lang] ? lang : 'pt'),
         attachment,

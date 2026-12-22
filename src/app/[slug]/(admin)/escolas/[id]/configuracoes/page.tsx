@@ -141,11 +141,18 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
       .eq('school_id', id),
   ])
 
-  const { data: enrollmentsData } = await supabase
-    .from('school_class_enrollments')
-    .select('class_id')
-    .in('class_id', (turmas ?? []).map(t => t.id))
-  const enrolledClassIds = new Set((enrollmentsData ?? []).map(e => e.class_id))
+  // Motivo que impede excluir cada turma (aluno, inscrição enviada ou
+  // pré-inscrição) e quantos rascunhos ela tem — vão pro modal da lixeira.
+  const { turmaDeleteBlockReason } = await import('@/lib/school/turmaDelete')
+  const { createAdminClient: mkAdminForDelete } = await import('@/lib/supabase/admin')
+  const sbDelete = mkAdminForDelete()
+  const turmaDeleteInfo = new Map(await Promise.all((turmas ?? []).map(async t => {
+    const [blockReason, { count: drafts }] = await Promise.all([
+      turmaDeleteBlockReason(sbDelete, t.id),
+      sbDelete.from('school_applications').select('id', { count: 'exact', head: true }).eq('class_id', t.id).eq('status', 'rascunho'),
+    ])
+    return [t.id, { blockReason, drafts: drafts ?? 0 }] as const
+  })))
 
   // ── Obreiros da escola ───────────────────────────────────────────────────────
   type StaffRow = { id: string; person_id: string; role: string; people: { full_name: string } | null }
@@ -469,7 +476,8 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
 
   const handleDeleteTurma = async (formData: FormData) => {
     'use server'
-    await deleteTurma(formData.get('class_id') as string)
+    const result = await deleteTurma(formData.get('class_id') as string, (formData.get('confirm_name') as string) ?? '')
+    if (result.error) redirect(`/${slug}/escolas/${id}/configuracoes?tab=turmas&erro=${encodeURIComponent(result.error)}`)
     await triggerSiteRevalidation(org.id, 'events')
     redirect(`/${slug}/escolas/${id}/configuracoes?tab=turmas`)
   }
@@ -512,7 +520,7 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
                 {turmas && turmas.length > 0 ? (
                   <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
                     {turmas.map(t => {
-                      const hasEnrollments = enrolledClassIds.has(t.id)
+                      const deleteInfo = turmaDeleteInfo.get(t.id)
                       return (
                         <div key={t.id} className="group relative flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-brand-50 transition-colors">
                           <Link href={`/${slug}/escolas/${id}/turmas/${t.id}`} className="absolute inset-0" aria-label={`Abrir turma ${t.name}`} />
@@ -534,11 +542,12 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
                             >
                               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                             </Link>
-                            {/* Lixeira — excluir (só se sem alunos) */}
+                            {/* Lixeira — excluir (só sem alunos/inscrições, digitando o nome) */}
                             <DeleteTurmaButton
                               classId={t.id}
                               className={t.name}
-                              disabled={hasEnrollments}
+                              blockReason={deleteInfo?.blockReason ?? null}
+                              draftCount={deleteInfo?.drafts ?? 0}
                               action={handleDeleteTurma}
                             />
                           </div>
