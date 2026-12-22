@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { redirect } from 'next/navigation'
 import { ArrowDown, ArrowUp, CheckCircle2, Clock, Eye, EyeOff, Lock, Printer } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'

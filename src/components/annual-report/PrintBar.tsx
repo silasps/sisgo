@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 
 export function PrintBar({ backHref }: { backHref: string }) {
   return (

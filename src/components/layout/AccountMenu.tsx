@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { usePathname } from 'next/navigation'
 import { Building2, LogOut, Settings, User } from 'lucide-react'
 import { useAccount, type AccountInfo } from './account-context'

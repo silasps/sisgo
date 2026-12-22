@@ -1,6 +1,6 @@
 import { Header } from '@/components/layout/Header'
 import { redirect, notFound } from 'next/navigation'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { SCHOOL_TYPES } from '@/lib/schools'
 import { createClient } from '@/lib/supabase/server'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'

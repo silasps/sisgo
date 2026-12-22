@@ -1,7 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { notFound } from 'next/navigation'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { getRolePreview } from '@/lib/role-preview'
 import { canReviewStaffApplication } from '@/lib/auth/unit-access'
 import { Pencil, KeyRound } from 'lucide-react'

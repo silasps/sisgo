@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { Building2, Phone, Mail, Users } from 'lucide-react'
 import { formatLinkPeriod, type CrossOrgPlace } from '@/lib/people/crossOrgHistory'
 

@@ -7,7 +7,7 @@ import { isManagementRole, userHasAnyRole, HOSPEDAGEM_ROLES } from '@/lib/auth/p
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 import { getMySchools } from '@/lib/auth/unit-access'
 import { respondHospedagemTeacherVisit } from '@/lib/school/teacherVisitRequests'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 
 type Props = {

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { useRouter } from 'next/navigation'
 import { usePendingAction } from '@/hooks/usePendingAction'
 import { getAvailableRooms, getHospedagemKpis, type AvailableRoom, type HospedagemKpis } from '../hospedagem/actions'

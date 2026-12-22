@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { Header } from '@/components/layout/Header'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { redirect } from 'next/navigation'
 import type { Database } from '@/types/database'
 import { schoolTypeGroup, schoolDisplayType } from '@/lib/schools'

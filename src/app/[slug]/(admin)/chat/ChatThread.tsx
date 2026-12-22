@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Send, ChevronLeft, SmilePlus, Pencil, Trash2, Check, CheckCheck, X, Clock, AlertCircle, Users, MoreVertical, Bell, BellOff } from 'lucide-react'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
@@ -153,6 +153,10 @@ export function ChatThread({
   // atualização da página — não pode derrubar e refazer a assinatura.
   const markReadRef = useRef(markReadAction)
   useEffect(() => { markReadRef.current = markReadAction }, [markReadAction])
+  // "Lido" = abriu a conversa. Marcado aqui (tela aberta de verdade), não na
+  // renderização do servidor: o pré-carregamento do link no hover renderiza a
+  // conversa sem ela ser aberta, e a outra pessoa veria ✓✓ à toa.
+  useEffect(() => { markReadRef.current(conversationId).catch(() => {}) }, [conversationId])
   // Chegou mensagem da outra pessoa com a aba escondida: só conta como lida
   // quando a pessoa voltar pra aba (senão quem mandou veria ✓✓ sem ter sido visto).
   const unseenWhileHiddenRef = useRef(false)

@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import type { ReactNode } from 'react'
 import type { createClient } from '@/lib/supabase/server'
 import type { createAdminClient } from '@/lib/supabase/admin'

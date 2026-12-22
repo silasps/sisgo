@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { notFound, redirect } from 'next/navigation'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { AlertTriangle } from 'lucide-react'
 import { AtividadesExtrasSection } from './AtividadesExtrasSection'
 import { DirectEnrollLinkBox } from './DirectEnrollLinkBox'

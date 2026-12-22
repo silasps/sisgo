@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { RolePreview } from '@/lib/role-preview'
 import { isManagementRole } from '@/lib/auth/permissions'
@@ -31,7 +32,6 @@ export type UnitAccessContext = {
   preview: RolePreview | null
 }
 
-type Admin = ReturnType<typeof createAdminClient>
 
 // Superadmin simulando um papel preso a uma unidade (cookie de escola/
 // ministério): só aquela unidade vale, com o nível do papel simulado — os
@@ -44,20 +44,20 @@ const previewPinsUnit = (preview: RolePreview | null) => !!(preview?.schoolId ||
 // base (cadastros importados/refeitos) — com maybeSingle() a consulta falha e
 // os vínculos de membro/obreiro somem. Registros nunca são apagados, então
 // considera todos os perfis da pessoa.
-async function staffPersonIds(db: Admin, orgId: string, userId: string): Promise<string[]> {
-  const { data } = await db
+const staffPersonIdsCached = cache(async (orgId: string, userId: string): Promise<string[]> => {
+  const { data } = await createAdminClient()
     .from('staff_profiles')
     .select('person_id')
     .eq('organization_id', orgId)
     .eq('user_id', userId)
   return [...new Set((data ?? []).map(r => r.person_id).filter((id): id is string => !!id))]
-}
+})
 
 const leadersFirstThenName = <T extends { name: string; link: string }>(a: T, b: T) =>
   Number(a.link !== 'lider') - Number(b.link !== 'lider') || a.name.localeCompare(b.name, 'pt-BR')
 
 /** Escolas que a pessoa lidera (school_leaders) ou em que serve (school_staff ativo). */
-export async function getMySchools(ctx: UnitAccessContext): Promise<LinkedSchool[]> {
+async function loadMySchools(ctx: UnitAccessContext): Promise<LinkedSchool[]> {
   const db = createAdminClient()
 
   if (previewPinsUnit(ctx.preview)) {
@@ -79,7 +79,7 @@ export async function getMySchools(ctx: UnitAccessContext): Promise<LinkedSchool
     return []
   }
 
-  const personIds = await staffPersonIds(db, ctx.orgId, ctx.userId)
+  const personIds = await staffPersonIdsCached(ctx.orgId, ctx.userId)
   type Row = { school_id: string; schools: { name: string; organization_id: string } | null }
   const [{ data: leaderRows }, { data: staffRows }, { data: createdRows }, { data: ledMinistryRows }] = await Promise.all([
     db.from('school_leaders')
@@ -135,7 +135,7 @@ export async function getMySchools(ctx: UnitAccessContext): Promise<LinkedSchool
 }
 
 /** Ministérios que a pessoa lidera (ministry_leaders) ou de que é membro ativo (ministry_members). */
-export async function getMyMinistries(ctx: UnitAccessContext): Promise<LinkedMinistry[]> {
+async function loadMyMinistries(ctx: UnitAccessContext): Promise<LinkedMinistry[]> {
   const db = createAdminClient()
 
   if (previewPinsUnit(ctx.preview)) {
@@ -146,7 +146,7 @@ export async function getMyMinistries(ctx: UnitAccessContext): Promise<LinkedMin
     return data ? [{ id: data.id, name: data.name, longName: data.long_name, link }] : []
   }
 
-  const personIds = await staffPersonIds(db, ctx.orgId, ctx.userId)
+  const personIds = await staffPersonIdsCached(ctx.orgId, ctx.userId)
   type Row = { ministry_id: string; ministries: { name: string; long_name: string | null; organization_id: string } | null }
   const [{ data: leaderRows }, { data: memberRows }] = await Promise.all([
     db.from('ministry_leaders')
@@ -172,6 +172,31 @@ export async function getMyMinistries(ctx: UnitAccessContext): Promise<LinkedMin
   add(leaderRows, 'lider')
   add(memberRows, 'membro')
   return [...ministries.values()].sort(leadersFirstThenName)
+}
+
+// Vínculos memoizados por requisição (React cache): o layout e a página
+// pedem os mesmos vínculos várias vezes por tela (menu, avisos, escopo,
+// permissão) — antes cada chamada ia de novo ao banco. A chave são só valores
+// primitivos (o cache do React compara objeto por referência).
+type CtxArgs = [string, string, string, string | null, string | null, string | null, boolean]
+const ctxArgs = (ctx: UnitAccessContext): CtxArgs => [
+  ctx.userId, ctx.orgId, ctx.role,
+  ctx.preview?.role ?? null, ctx.preview?.schoolId ?? null, ctx.preview?.ministryId ?? null, !!ctx.preview?.asDhUnitLeader,
+]
+const ctxFromArgs = (...[userId, orgId, role, pRole, pSchool, pMinistry, pAsDh]: CtxArgs): UnitAccessContext => ({
+  userId, orgId, role,
+  preview: pRole ? { role: pRole as RolePreview['role'], schoolId: pSchool, ministryId: pMinistry, ...(pAsDh ? { asDhUnitLeader: true } : {}) } : null,
+})
+const mySchoolsCached = cache((...args: CtxArgs) => loadMySchools(ctxFromArgs(...args)))
+const myMinistriesCached = cache((...args: CtxArgs) => loadMyMinistries(ctxFromArgs(...args)))
+
+/** Cópia a cada chamada: quem recebe pode ordenar/alterar sem afetar o cache. */
+export async function getMySchools(ctx: UnitAccessContext): Promise<LinkedSchool[]> {
+  return [...await mySchoolsCached(...ctxArgs(ctx))]
+}
+
+export async function getMyMinistries(ctx: UnitAccessContext): Promise<LinkedMinistry[]> {
+  return [...await myMinistriesCached(...ctxArgs(ctx))]
 }
 
 export async function getSchoolLink(ctx: UnitAccessContext, schoolId: string): Promise<SchoolLink | null> {

@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { SearchableSelectModal } from '@/components/ui/SearchableSelectModal'

@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { BellRing } from 'lucide-react'
 
 const DEST_LABEL: Record<string, string> = { visita: 'Visitantes', aluno: 'Alunos', obreiro: 'Obreiros' }

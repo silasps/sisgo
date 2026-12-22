@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { UtensilsCrossed, Wallet, Shirt, IdCard, type LucideIcon } from 'lucide-react'
 import { SectionCard } from './ui'

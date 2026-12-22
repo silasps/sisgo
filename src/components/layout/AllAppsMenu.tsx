@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { usePathname } from 'next/navigation'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { Search, X } from 'lucide-react'
 import { useAllApps, type NavItem } from './all-apps-context'
 import { useAccount } from './account-context'

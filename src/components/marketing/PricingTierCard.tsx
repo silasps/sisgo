@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { Check } from 'lucide-react'
 import { moduleLabel } from '@/lib/pricing-content'
 

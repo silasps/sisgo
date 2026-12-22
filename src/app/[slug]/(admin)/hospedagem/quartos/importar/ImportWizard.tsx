@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { toast } from 'sonner'
 import { AlertTriangle, CheckCircle2, Upload, XCircle } from 'lucide-react'
 import { parseImportRows, type ParsedRow } from './parse'

@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { Workflow } from 'lucide-react'
 import { MOVE_TYPE_LABEL, type ProcessItem } from '@/lib/processes'
 

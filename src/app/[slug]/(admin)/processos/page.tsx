@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { Suspense } from 'react'
 import { notFound, redirect } from 'next/navigation'
 import { CheckCircle2, Workflow } from 'lucide-react'

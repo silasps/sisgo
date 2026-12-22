@@ -10,7 +10,7 @@ import { WashingMachine, Power, PowerOff, Plus, Settings, History, Pencil, Trash
 import { DeviceSelect } from './DeviceSelect'
 import { ConnectionFields } from './ConnectionFields'
 import { SessionCountdown } from './SessionCountdown'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 
 type Props = {

@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { Header } from '@/components/layout/Header'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { redirect } from 'next/navigation'
 import { getRolePreview } from '@/lib/role-preview'
 import { Suspense } from 'react'
@@ -497,12 +497,27 @@ async function PessoasTabContent({
   if (tab === 'inscricoes') {
     // Pré-inscrições públicas
     type IFRaw = { id: string; full_name: string; email: string; status: string; created_at: string; schools: { name: string } | null }
-    const { data: iforms } = await sbAdmin
-      .from('school_interest_forms')
-      .select('id, full_name, email, status, created_at, schools(name)')
-      .eq('organization_id', orgId)
-      .not('status', 'in', '("convertido","descartado")')
-      .order('created_at', { ascending: false })
+    // As três listas saem juntas (antes, uma esperava a outra).
+    const [{ data: iforms }, { data: sapps }, { data: staffapps }] = await Promise.all([
+      sbAdmin
+        .from('school_interest_forms')
+        .select('id, full_name, email, status, created_at, schools(name)')
+        .eq('organization_id', orgId)
+        .not('status', 'in', '("convertido","descartado")')
+        .order('created_at', { ascending: false }),
+      sbAdmin
+        .from('student_applications')
+        .select('id, status, applied_at, people(full_name), schools(name)')
+        .eq('organization_id', orgId)
+        .not('status', 'in', '("aprovado","reprovado","cancelado")')
+        .order('applied_at', { ascending: false }),
+      sbAdmin
+        .from('staff_applications')
+        .select('id, status, applied_at, people(full_name)')
+        .eq('organization_id', orgId)
+        .not('status', 'in', '("aprovado","reprovado","cancelado")')
+        .order('applied_at', { ascending: false }),
+    ])
     for (const r of ((iforms ?? []) as unknown as IFRaw[])) {
       inscritoItems.push({
         id: r.id, tipo: 'Pré-inscrição', tipoColor: 'bg-indigo-50 text-indigo-700',
@@ -514,12 +529,6 @@ async function PessoasTabContent({
 
     // Candidatos a Aluno
     type SAraw = { id: string; status: string; applied_at: string; people: { full_name: string } | null; schools: { name: string } | null }
-    const { data: sapps } = await sbAdmin
-      .from('student_applications')
-      .select('id, status, applied_at, people(full_name), schools(name)')
-      .eq('organization_id', orgId)
-      .not('status', 'in', '("aprovado","reprovado","cancelado")')
-      .order('applied_at', { ascending: false })
     for (const r of ((sapps ?? []) as unknown as SAraw[])) {
       inscritoItems.push({
         id: r.id, tipo: 'Candidato a Aluno', tipoColor: 'bg-sky-50 text-sky-700',
@@ -531,12 +540,6 @@ async function PessoasTabContent({
 
     // Candidatos a Obreiro
     type StaffRaw = { id: string; status: string; applied_at: string; people: { full_name: string } | null }
-    const { data: staffapps } = await sbAdmin
-      .from('staff_applications')
-      .select('id, status, applied_at, people(full_name)')
-      .eq('organization_id', orgId)
-      .not('status', 'in', '("aprovado","reprovado","cancelado")')
-      .order('applied_at', { ascending: false })
     for (const r of ((staffapps ?? []) as unknown as StaffRaw[])) {
       inscritoItems.push({
         id: r.id, tipo: 'Candidato a Obreiro', tipoColor: 'bg-amber-50 text-amber-700',
@@ -656,14 +659,21 @@ async function PessoasTabContent({
     }
 
     const obreiroPersonIds = staffProfiles.map(s => s.people?.id).filter((id): id is string => Boolean(id))
+    const obreiroUserIds = staffProfiles.map(s => s.user_id).filter((id): id is string => Boolean(id))
+    // Ministérios, papéis e situação de vínculo só dependem da lista acima:
+    // as três consultas saem juntas.
+    const [{ data: ministryLinks }, { data: orgUsersRaw }, link] = await Promise.all([
+      obreiroPersonIds.length > 0
+        ? supabase.from('ministry_members').select('person_id, ministries(name)').in('person_id', obreiroPersonIds).eq('active', true)
+        : Promise.resolve({ data: [] }),
+      obreiroUserIds.length > 0
+        ? supabase.from('organization_users').select('user_id, roles(label)').eq('organization_id', orgId).in('user_id', obreiroUserIds)
+        : Promise.resolve({ data: [] }),
+      loadLinkSituations(orgId, obreiroPersonIds),
+    ])
     const ministryNameByPersonId = new Map<string, string>()
     if (obreiroPersonIds.length > 0) {
       type MinistryMemberRaw = { person_id: string; ministries: { name: string } | null }
-      const { data: ministryLinks } = await supabase
-        .from('ministry_members')
-        .select('person_id, ministries(name)')
-        .in('person_id', obreiroPersonIds)
-        .eq('active', true)
       for (const link of ((ministryLinks ?? []) as unknown) as MinistryMemberRaw[]) {
         if (!link.ministries) continue
         const existing = ministryNameByPersonId.get(link.person_id)
@@ -675,21 +685,14 @@ async function PessoasTabContent({
     // organization_users.roles) — antes mostrava staff_profiles.role_title
     // (texto livre, tipo "Responsável por organizar os momentos de
     // intercessão..."), que é uma descrição complementar, não o cargo.
-    const obreiroUserIds = staffProfiles.map(s => s.user_id).filter((id): id is string => Boolean(id))
     const roleLabelByUserId = new Map<string, string>()
     if (obreiroUserIds.length > 0) {
       type OrgUserRoleRaw = { user_id: string; roles: { label: string } | null }
-      const { data: orgUsersRaw } = await supabase
-        .from('organization_users')
-        .select('user_id, roles(label)')
-        .eq('organization_id', orgId)
-        .in('user_id', obreiroUserIds)
       for (const row of ((orgUsersRaw ?? []) as unknown) as OrgUserRoleRaw[]) {
         if (row.roles?.label) roleLabelByUserId.set(row.user_id, row.roles.label)
       }
     }
 
-    const link = await loadLinkSituations(orgId, obreiroPersonIds)
     const obreiroBadge = (s: ObreiroRaw): PessoaRow['badge'] => {
       const personId = s.people?.id
       const leaveKind = personId ? link.leaveKind.get(personId) : undefined
@@ -741,30 +744,41 @@ async function PessoasTabContent({
       if (personId && student.accepted_by) acceptedByByPerson.set(personId, student.accepted_by)
     }
 
+    // Quem aceitou (2 fontes) e a matrícula de cada aluno só dependem da lista
+    // de alunos: as três consultas saem juntas.
+    const [{ data: acceptedApps }, convertedFormsResult, { data: enrollments }] = personIds.length > 0
+      ? await Promise.all([
+        sbAdmin
+          .from('student_applications')
+          .select('person_id, reviewed_by, reviewed_at')
+          .eq('organization_id', orgId)
+          .eq('status', 'aprovado')
+          .in('person_id', personIds)
+          .not('reviewed_by', 'is', null)
+          .order('reviewed_at', { ascending: false }),
+        sbAdmin
+          .from('school_interest_forms')
+          .select('person_id, reviewed_by, reviewed_at, responded_at')
+          .eq('organization_id', orgId)
+          .eq('status', 'convertido')
+          .in('person_id', personIds)
+          .not('reviewed_by', 'is', null)
+          .order('reviewed_at', { ascending: false }),
+        supabase
+          .from('class_students')
+          .select('id, person_id, class_id, status, enrolled_at, school_classes(name, starts_at, ends_at, schools(name))')
+          .in('person_id', personIds)
+          .order('enrolled_at', { ascending: false }),
+      ])
+      : [{ data: [] }, { data: [], error: null }, { data: [] }]
+
     if (personIds.length > 0) {
-      const { data: acceptedApps } = await sbAdmin
-        .from('student_applications')
-        .select('person_id, reviewed_by, reviewed_at')
-        .eq('organization_id', orgId)
-        .eq('status', 'aprovado')
-        .in('person_id', personIds)
-        .not('reviewed_by', 'is', null)
-        .order('reviewed_at', { ascending: false })
 
       for (const app of (acceptedApps ?? []) as Array<{ person_id: string; reviewed_by: string | null }>) {
         if (app.reviewed_by && !acceptedByByPerson.has(app.person_id)) {
           acceptedByByPerson.set(app.person_id, app.reviewed_by)
         }
       }
-
-      const convertedFormsResult = await sbAdmin
-        .from('school_interest_forms')
-        .select('person_id, reviewed_by, reviewed_at, responded_at')
-        .eq('organization_id', orgId)
-        .eq('status', 'convertido')
-        .in('person_id', personIds)
-        .not('reviewed_by', 'is', null)
-        .order('reviewed_at', { ascending: false })
 
       if (!convertedFormsResult.error) {
         for (const form of (convertedFormsResult.data ?? []) as Array<{ person_id: string | null; reviewed_by: string | null }>) {
@@ -779,15 +793,9 @@ async function PessoasTabContent({
     const accepterNames = new Map<string, string>()
 
     if (accepterIds.length > 0) {
-      const { data: usersData } = await sbAdmin.auth.admin.listUsers({ perPage: 1000 })
-      for (const authUser of usersData.users) {
-        if (!accepterIds.includes(authUser.id)) continue
-        const displayName = getUserDisplayName(authUser)
-        if (displayName) accepterNames.set(authUser.id, displayName)
-      }
-
+      // Busca só quem aceitou (costumam ser poucas pessoas), todos juntos —
+      // antes baixava até 1000 usuários do Auth pra achar esses poucos nomes.
       await Promise.all(accepterIds
-        .filter(id => !accepterNames.has(id))
         .map(async (id) => {
           const { data } = await sbAdmin.auth.admin.getUserById(id)
           const displayName = getUserDisplayName(data.user)
@@ -798,12 +806,6 @@ async function PessoasTabContent({
     let enrollmentsByPerson = new Map<string, StudentEnrollment>()
 
     if (personIds.length > 0) {
-      const { data: enrollments } = await supabase
-        .from('class_students')
-        .select('id, person_id, class_id, status, enrolled_at, school_classes(name, starts_at, ends_at, schools(name))')
-        .in('person_id', personIds)
-        .order('enrolled_at', { ascending: false })
-
       enrollmentsByPerson = ((enrollments ?? []) as unknown as StudentEnrollment[])
         .reduce((map, enrollment) => {
           const current = map.get(enrollment.person_id)

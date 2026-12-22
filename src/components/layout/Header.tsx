@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { useEffect } from 'react'
 import { ArrowLeft, Menu } from 'lucide-react'
 import { AccountMenu } from './AccountMenu'

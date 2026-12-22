@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { PipelineStepper } from '@/components/inscricoes/PipelineStepper'
 import type { UnitCandidate } from '@/lib/staff/unitCandidates'
 

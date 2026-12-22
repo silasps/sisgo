@@ -1,5 +1,6 @@
+import { MarkMuralRead } from '@/components/units/MarkMuralRead'
 import { createAdminClient } from '@/lib/supabase/admin'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { redirect, notFound } from 'next/navigation'
 import { Suspense } from 'react'
 import { updateMinistry } from './actions'
@@ -85,10 +86,7 @@ export default async function MinisterioOverviewPage({ params, searchParams }: P
   let nextColor = 0
   if (messages.length > 0) nextColor = (messages[messages.length - 1].color + 1) % 6
 
-  await sbAdmin.from('ministry_message_reads').upsert(
-    { user_id: user.id, ministry_id: id, last_read_at: new Date().toISOString() },
-    { onConflict: 'user_id,ministry_id' },
-  )
+  // "Lido" agora é marcado no navegador, depois que a tela aparece (<MarkMuralRead />).
 
   const handleUpdate = async (formData: FormData) => {
     'use server'
@@ -171,6 +169,7 @@ export default async function MinisterioOverviewPage({ params, searchParams }: P
 
   return (
     <main className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+      <MarkMuralRead kind="ministry" unitId={id} />
       {/* Coluna lateral — mobile: faixa com os números no topo / desktop: coluna à direita */}
       <aside className="order-first lg:order-last w-full lg:w-72 shrink-0 border-b lg:border-b-0 lg:border-l border-gray-200 bg-gray-50/50 overflow-y-auto p-3 lg:p-4 space-y-2 lg:space-y-3">
         <div className="flex lg:grid lg:grid-cols-2 gap-2">

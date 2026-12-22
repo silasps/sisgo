@@ -8,7 +8,7 @@ import { ProcessMoveTypeTag, ProcessStatusBadge, processPeriodText } from '@/com
 import { getPersonTimeline, fmtTimelineDate, type TimelineEntry, type TimelineTone } from '@/lib/staff/movementHistory'
 import { getCrossOrgPlacesForPerson } from '@/lib/people/crossOrgHistory'
 import { CrossOrgHistoryCard } from '@/components/people/CrossOrgHistoryCard'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 
 type Props = { params: Promise<{ slug: string; personId: string }> }
 

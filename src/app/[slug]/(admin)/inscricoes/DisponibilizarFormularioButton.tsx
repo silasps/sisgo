@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useTransition, useEffect, type ReactNode } from 'react'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { useRouter } from 'next/navigation'
 import { AlertTriangle, Link as LinkIcon, ClipboardList, Loader2, Mail, CheckCircle2 } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'

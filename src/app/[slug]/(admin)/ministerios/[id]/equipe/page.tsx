@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect, notFound } from 'next/navigation'
 import { Workflow } from 'lucide-react'
@@ -78,7 +78,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
   // de outra) — rodar em paralelo em vez de uma cadeia de awaits sequenciais
   // foi o que mais reduziu o tempo de troca de aba nesta tela: cada await
   // sequencial é uma ida a mais ao banco antes da próxima começar.
-  const [ministry, { role, preview }, membersRes, ministryRolesRes, transfersRes] = await Promise.all([
+  const [ministry, { role, preview }, membersRes, ministryRolesRes, transfersRes, { data: linkedSchool }] = await Promise.all([
     getWorkspaceMinistry(orgId, id),
     getWorkspaceRole(user.id, orgId),
     supabase
@@ -94,6 +94,9 @@ export default async function EquipePage({ params, searchParams }: Props) {
       .or(`from_ministry_id.eq.${id},to_ministry_id.eq.${id}`)
       .order('created_at', { ascending: false })
       .limit(30),
+    // Ministério "é" uma escola (schools.linked_ministry_id, migration 147) —
+    // só nesse caso existe hospedagem de professor pra controlar visibilidade.
+    sbAdmin.from('schools').select('id').eq('linked_ministry_id', id).eq('organization_id', orgId).maybeSingle(),
   ])
 
   const ministryName = ministry?.name ?? 'este ministério'
@@ -103,10 +106,6 @@ export default async function EquipePage({ params, searchParams }: Props) {
   const members = (membersRes.data ?? []) as unknown as MemberRaw[]
   const ministryRoles = ministryRolesRes.data ?? []
   const transfers = (transfersRes.data ?? []) as TransferRow[]
-
-  // Ministério "é" uma escola (schools.linked_ministry_id, migration 147) —
-  // só nesse caso existe hospedagem de professor pra controlar visibilidade.
-  const { data: linkedSchool } = await sbAdmin.from('schools').select('id').eq('linked_ministry_id', id).eq('organization_id', orgId).maybeSingle()
 
   const transferPersonIds = [...new Set(transfers.map(t => t.person_id))]
   const transferMinistryIds = [...new Set(transfers.flatMap(t => [t.from_ministry_id, t.to_ministry_id]).filter((v): v is string => !!v))]
@@ -180,9 +179,6 @@ export default async function EquipePage({ params, searchParams }: Props) {
     : transferMinistryMap.get(t.to_ministry_id ?? '')) ?? '?'
 
   const canManageLodgingAccess = Boolean(linkedSchool) && (canWrite || role === 'lider_base' || isLiderMinisterio)
-  const lodgingAccessMap = canManageLodgingAccess
-    ? await getTeacherLodgingAccessMap(linkedSchool!.id, members.map(m => m.person_id))
-    : new Map<string, boolean>()
 
   // Processos em andamento que envolvem este ministério (ver lib/processes):
   //  • outgoingLoans — obreiros DAQUI pedidos em outra escola/ministério:
@@ -195,14 +191,68 @@ export default async function EquipePage({ params, searchParams }: Props) {
   // link de inscrição daqui e ainda está no processo seletivo — mesma
   // visibilidade de /inscricoes (gestão, incl. lider_base, e líder do ministério).
   const canSeeCandidates = isManagement || isLiderMinisterio
-  const [unitProcesses, servingUnitNames, candidates, terminations, unitPeople, leaveByPerson] = await Promise.all([
-    canWrite || isLiderMinisterio ? getOpenProcessesForUnit(orgId, slug, unitRef) : Promise.resolve([]),
-    canWrite || isLiderMinisterio ? getServingUnitNames(orgId, unitRef) : Promise.resolve(new Map<string, string>()),
-    canSeeCandidates ? getOpenStaffCandidatesForUnit(orgId, slug, unitRef) : Promise.resolve([]),
-    canSeeCandidates ? getOpenTerminationsForUnit(orgId, unitRef) : Promise.resolve([]),
-    canSeeCandidates ? getUnitPeople(unitRef) : Promise.resolve([]),
-    // Afastados continuam na equipe — selo "Afastado até…".
-    getOpenLeavesByPerson(orgId, members.map(x => x.person_id)),
+
+  type PendingRaw = {
+    id: string; request_type: string; notes: string | null; created_at: string
+    person_id: string | null
+    people: { full_name: string } | null
+    ministry_roles: { name: string } | null
+  }
+  type OpenReqRaw = {
+    id: string; request_type: string; notes: string | null
+    created_at: string; status: string; person_id: string | null
+    people: { full_name: string } | null
+    ministry_roles: { name: string } | null
+  }
+
+  // Daqui em diante tudo depende só do papel/vínculo já resolvidos: uma ida só.
+  const [
+    lodgingAccessMap,
+    [unitProcesses, servingUnitNames, candidates, terminations, unitPeople, leaveByPerson],
+    transferDests,
+    managementData,
+    leaderData,
+  ] = await Promise.all([
+    canManageLodgingAccess
+      ? getTeacherLodgingAccessMap(linkedSchool!.id, members.map(m => m.person_id))
+      : Promise.resolve(new Map<string, boolean>()),
+    Promise.all([
+      canWrite || isLiderMinisterio ? getOpenProcessesForUnit(orgId, slug, unitRef) : Promise.resolve([]),
+      canWrite || isLiderMinisterio ? getServingUnitNames(orgId, unitRef) : Promise.resolve(new Map<string, string>()),
+      canSeeCandidates ? getOpenStaffCandidatesForUnit(orgId, slug, unitRef) : Promise.resolve([]),
+      canSeeCandidates ? getOpenTerminationsForUnit(orgId, unitRef) : Promise.resolve([]),
+      canSeeCandidates ? getUnitPeople(unitRef) : Promise.resolve([]),
+      // Afastados continuam na equipe — selo "Afastado até…".
+      getOpenLeavesByPerson(orgId, members.map(x => x.person_id)),
+    ]),
+    // Destinos do "Transferir": outros ministérios e as escolas (menos a
+    // escola ligada a este ministério — é o mesmo time).
+    isLiderMinisterio || isManagement
+      ? Promise.all([
+          supabase.from('ministries')
+            .select('id, name').eq('organization_id', orgId).eq('active', true).neq('id', id).order('name'),
+          sbAdmin.from('schools')
+            .select('id, name').eq('organization_id', orgId).eq('active', true).order('name'),
+        ])
+      : Promise.resolve(null),
+    isManagement
+      ? Promise.all([
+          supabase.from('people').select('id, full_name').eq('organization_id', orgId).order('full_name'),
+          supabase.from('ministry_pending_requests')
+            .select('id, request_type, notes, created_at, person_id, people(full_name), ministry_roles(name)')
+            .eq('ministry_id', id).eq('status', 'pendente').order('created_at', { ascending: true }),
+        ])
+      : Promise.resolve(null),
+    isLiderMinisterio
+      ? Promise.all([
+          // Admin: a RLS exige o papel lider_ministerio; o vínculo já foi validado acima.
+          sbAdmin.from('ministry_pending_requests')
+            .select('id, request_type, notes, created_at, status, person_id, people(full_name), ministry_roles(name)')
+            .eq('ministry_id', id).eq('requested_by', user.id).eq('status', 'pendente')
+            .order('created_at', { ascending: false }),
+          supabase.from('people').select('id, full_name').eq('organization_id', orgId).order('full_name'),
+        ])
+      : Promise.resolve(null),
   ])
   const outgoingLoans = handlesTransfers
     ? unitProcesses.filter(p => p.kind === 'emprestimo' && isSameUnit(p.fromUnit, unitRef))
@@ -211,64 +261,14 @@ export default async function EquipePage({ params, searchParams }: Props) {
     ? unitProcesses.filter(p => p.kind === 'emprestimo' && isSameUnit(p.toUnit, unitRef))
     : []
 
-  // Destinos do "Transferir": outros ministérios e as escolas (menos a
-  // escola ligada a este ministério — é o mesmo time).
-  let otherMinistries: Array<{ id: string; name: string }> = []
-  let transferSchools: Array<{ id: string; name: string }> = []
-  if (isLiderMinisterio || isManagement) {
-    const [{ data: mData }, { data: sData }] = await Promise.all([
-      supabase.from('ministries')
-        .select('id, name').eq('organization_id', orgId).eq('active', true).neq('id', id).order('name'),
-      sbAdmin.from('schools')
-        .select('id, name').eq('organization_id', orgId).eq('active', true).order('name'),
-    ])
-    otherMinistries = mData ?? []
-    transferSchools = (sData ?? []).filter(sc => sc.id !== linkedSchool?.id)
-  }
+  const otherMinistries: Array<{ id: string; name: string }> = transferDests?.[0].data ?? []
+  const transferSchools: Array<{ id: string; name: string }> = (transferDests?.[1].data ?? []).filter(sc => sc.id !== linkedSchool?.id)
 
   const activeMemberPersonIds = new Set(members.map(m => m.person_id))
-
-  let availablePeople: Array<{ id: string; full_name: string }> = []
-  type PendingRaw = {
-    id: string; request_type: string; notes: string | null; created_at: string
-    person_id: string | null
-    people: { full_name: string } | null
-    ministry_roles: { name: string } | null
-  }
-  let pendingRequests: PendingRaw[] = []
-
-  if (isManagement) {
-    const [{ data: peopleData }, { data: pendingData }] = await Promise.all([
-      supabase.from('people').select('id, full_name').eq('organization_id', orgId).order('full_name'),
-      supabase.from('ministry_pending_requests')
-        .select('id, request_type, notes, created_at, person_id, people(full_name), ministry_roles(name)')
-        .eq('ministry_id', id).eq('status', 'pendente').order('created_at', { ascending: true }),
-    ])
-    availablePeople = (peopleData ?? []).filter(p => !activeMemberPersonIds.has(p.id))
-    pendingRequests = (pendingData ?? []) as unknown as PendingRaw[]
-  }
-
-  type OpenReqRaw = {
-    id: string; request_type: string; notes: string | null
-    created_at: string; status: string; person_id: string | null
-    people: { full_name: string } | null
-    ministry_roles: { name: string } | null
-  }
-  let myOpenRequests: OpenReqRaw[] = []
-  let leaderPeopleList: Array<{ id: string; full_name: string }> = []
-
-  if (isLiderMinisterio) {
-    const [{ data: myReqData }, { data: pData }] = await Promise.all([
-      // Admin: a RLS exige o papel lider_ministerio; o vínculo já foi validado acima.
-      sbAdmin.from('ministry_pending_requests')
-        .select('id, request_type, notes, created_at, status, person_id, people(full_name), ministry_roles(name)')
-        .eq('ministry_id', id).eq('requested_by', user.id).eq('status', 'pendente')
-        .order('created_at', { ascending: false }),
-      supabase.from('people').select('id, full_name').eq('organization_id', orgId).order('full_name'),
-    ])
-    myOpenRequests = (myReqData ?? []) as unknown as OpenReqRaw[]
-    leaderPeopleList = (pData ?? []).filter(p => !activeMemberPersonIds.has(p.id))
-  }
+  const availablePeople: Array<{ id: string; full_name: string }> = (managementData?.[0].data ?? []).filter(p => !activeMemberPersonIds.has(p.id))
+  const pendingRequests = (managementData?.[1].data ?? []) as unknown as PendingRaw[]
+  const myOpenRequests = (leaderData?.[0].data ?? []) as unknown as OpenReqRaw[]
+  const leaderPeopleList: Array<{ id: string; full_name: string }> = (leaderData?.[1].data ?? []).filter(p => !activeMemberPersonIds.has(p.id))
 
   const handleAddMember = async (formData: FormData) => {
     'use server'

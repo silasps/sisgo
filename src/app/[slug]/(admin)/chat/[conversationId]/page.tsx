@@ -77,9 +77,8 @@ export default async function ChatThreadPage({ params }: Props) {
     reactions: [...(reactionsByMessage.get(m.id)?.entries() ?? [])].map(([emoji, userIds]) => ({ emoji, userIds })),
   }))
 
-  // "Lido" = abriu a conversa — mesmo critério que o mural já usa
-  // (ministerios/[id]/page.tsx), sem exigir scroll até o fim.
-  await markConversationRead(conversationId)
+  // "Lido" = abriu a conversa: marcado pelo ChatThread ao montar (não aqui na
+  // renderização, que também roda no pré-carregamento do link).
 
   const path = `/${slug}/chat/${conversationId}`
 

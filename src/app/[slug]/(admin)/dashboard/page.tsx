@@ -1,9 +1,9 @@
-import { Fragment } from 'react'
+import { Fragment, Suspense } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { Header } from '@/components/layout/Header'
 import { FinancialMiniChart } from '@/components/ui/FinancialMiniChart'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { getRolePreview } from '@/lib/role-preview'
 import { isManagementRole } from '@/lib/auth/permissions'
 import { getStudentSchoolIds } from '@/lib/school-scope'
@@ -53,23 +53,27 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
   const { area: initialArea } = await searchParams
   const supabase = await createClient()
 
-  const { data: org } = await supabase
-    .from('organizations')
-    .select('id, name, department_assignments, laundry_enabled')
-    .eq('slug', slug)
-    .single()
+  // Organização, usuário e versículo do dia não dependem um do outro.
+  const [{ data: org }, { data: { user } }, verse] = await Promise.all([
+    supabase
+      .from('organizations')
+      .select('id, name, department_assignments, laundry_enabled')
+      .eq('slug', slug)
+      .single(),
+    supabase.auth.getUser(),
+    getVerseOfDay(),
+  ])
 
   const orgId = org?.id ?? ''
   const deptAssignments = (org?.department_assignments as Record<string, string> | null)
     ?? { hospitalidade: 'hospitalidade', secretaria: 'secretaria' }
   const laundryEnabled = (org as { laundry_enabled?: boolean } | null)?.laundry_enabled ?? false
   const today = new Date().toISOString()
-  // Versículo do dia — mesmo card pra qualquer papel, sempre logo abaixo dos
-  // anúncios (ver renderHome e os blocos de aluno/associado abaixo).
-  const verse = await getVerseOfDay()
+  // Versículo do dia (buscado acima, em paralelo) — mesmo card pra qualquer
+  // papel, sempre logo abaixo dos anúncios (ver renderHome e os blocos de
+  // aluno/associado abaixo).
 
   // ── Discover current user role ──────────────────────────────
-  const { data: { user } } = await supabase.auth.getUser()
 
   const { data: orgUsers } = await supabase
     .from('organization_users')
@@ -620,6 +624,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
     { data: activeClasses },
     { data: financeiro },
     openProcesses,
+    { data: presenceRows },
   ] = await Promise.all([
     supabase.from('people').select('*', { count: 'exact', head: true }).eq('organization_id', orgId),
     supabase.from('staff_profiles').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('active', true),
@@ -649,173 +654,21 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
         .gte('date', new Date(d.getFullYear(), d.getMonth(), 1).toISOString().split('T')[0])
     })(),
     getOpenProcesses(orgId, slug),
-  ])
-
-  const pendingMeals = new Set((pendingMealRows ?? []).map((r: { purchase_group_id: string }) => r.purchase_group_id)).size
-
-  // ── Presença atual ─────────────────────────────────────────
-  type PresenceRow = { people: unknown }
-  let presentNow: PresenceRow[] = []
-  try {
-    const { data: pData } = await sbAdmin
+    // Presença atual (tabela pode não existir em base sem a migration).
+    sbAdmin
       .from('person_presence')
       .select('people(full_name)')
       .eq('organization_id', orgId)
       .is('checked_out_at', null)
       .order('checked_in_at', { ascending: false })
       .limit(12)
-    presentNow = (pData ?? []) as PresenceRow[]
-  } catch { /* tabela ainda não existe — migration pendente */ }
+      .then(r => r, () => ({ data: null })),
+  ])
 
-  // ── Donut chart: interest forms (role-scoped) ───────────────
-  const interestQuery = sbAdmin
-    .from('school_interest_forms')
-    .select('status')
-    .eq('organization_id', orgId)
-    .not('status', 'in', FINALIZED_INSCRICAO_FILTER)
+  type PresenceRow = { people: unknown }
+  const presentNow = (presenceRows ?? []) as PresenceRow[]
 
-  const scopedInterestQuery = isEtedLeader
-    ? interestQuery.in('school_id', etedSchoolIds.length > 0 ? etedSchoolIds : ['no-match'])
-    : interestQuery
-
-  const { data: interestRaw } = await scopedInterestQuery
-
-  const interestCounts: Record<string, number> = {}
-  for (const row of interestRaw ?? []) {
-    interestCounts[row.status] = (interestCounts[row.status] ?? 0) + 1
-  }
-
-  // Only pre-conversion statuses (converted people are already in person_status_history)
-  const PRE_REGISTRATION_STATUSES = [
-    { key: 'pendente',            label: 'Pré-inscrição pendente', color: '#F59E0B' },
-    { key: 'formulario_enviado',  label: 'Formulário enviado',     color: '#3B82F6' },
-    { key: 'em_contato',          label: 'Em contato',             color: '#8B5CF6' },
-  ] as const
-
-  const interestSegments = PRE_REGISTRATION_STATUSES.map(s => ({
-    key: `pre_${s.key}`,
-    label: s.label,
-    value: interestCounts[s.key] ?? 0,
-    color: s.color,
-    group: 'Pré-inscrições',
-  }))
-
-  // ── Donut chart: person statuses (role-scoped) ──────────────
-  // For lider_eted: only people enrolled in their school's classes
-  // For others: all people in the org (latest status per person)
-  const personStatusCounts: Record<string, number> = {}
-
-  if (isEtedLeader && etedSchoolIds.length > 0) {
-    // Get class_ids for their schools
-    const { data: classes } = await supabase
-      .from('school_classes')
-      .select('id')
-      .in('school_id', etedSchoolIds)
-
-    const classIds = classes?.map(c => c.id) ?? []
-
-    if (classIds.length > 0) {
-      // Get person_ids enrolled in those classes
-      const { data: enrolled } = await supabase
-        .from('class_students')
-        .select('person_id')
-        .in('class_id', classIds)
-        .eq('status', 'ativo')
-
-      const personIds = [...new Set(enrolled?.map(e => e.person_id) ?? [])]
-
-      if (personIds.length > 0) {
-        const effectiveStatusByPerson = new Map<string, string>()
-
-        // Latest status for each enrolled person
-        const { data: statusRows } = await supabase
-          .from('person_status_history')
-          .select('person_id, status, started_at')
-          .in('person_id', personIds)
-          .order('started_at', { ascending: false })
-
-        for (const row of statusRows ?? []) {
-          if (!effectiveStatusByPerson.has(row.person_id)) {
-            effectiveStatusByPerson.set(row.person_id, row.status)
-          }
-        }
-
-        for (const personId of personIds) {
-          const status = effectiveStatusByPerson.get(personId) ?? 'aluno'
-          personStatusCounts[status] = (personStatusCounts[status] ?? 0) + 1
-        }
-      }
-    }
-  } else if (!isEtedLeader) {
-    const { data: peopleRows } = await supabase
-      .from('people')
-      .select('id, source')
-      .eq('organization_id', orgId)
-
-    const personIds = (peopleRows ?? [])
-      .filter(person => person.source !== 'pre_inscricao_publica')
-      .map(person => person.id)
-
-    const [studentProfilesResult, staffProfilesResult] = await Promise.all([
-      supabase
-        .from('student_profiles')
-        .select('person_id')
-        .eq('organization_id', orgId)
-        .eq('active', true),
-      supabase
-        .from('staff_profiles')
-        .select('person_id')
-        .eq('organization_id', orgId)
-        .eq('active', true),
-    ])
-
-    const studentPersonIds = new Set((studentProfilesResult.data ?? []).map(row => row.person_id))
-    const staffPersonIds = new Set((staffProfilesResult.data ?? []).map(row => row.person_id))
-    const effectiveStatusByPerson = new Map<string, string>()
-
-    // All people in the org — latest status per person
-    const { data: statusRows } = await supabase
-      .from('person_status_history')
-      .select('person_id, status, started_at')
-      .in('person_id', personIds.length > 0 ? personIds : ['no-match'])
-      .order('started_at', { ascending: false })
-
-    for (const row of statusRows ?? []) {
-      if (!effectiveStatusByPerson.has(row.person_id)) {
-        effectiveStatusByPerson.set(row.person_id, row.status)
-      }
-    }
-
-    for (const personId of personIds) {
-      const status = staffPersonIds.has(personId)
-        ? 'obreiro'
-        : studentPersonIds.has(personId)
-          ? 'aluno'
-          : effectiveStatusByPerson.get(personId) ?? 'sem_status'
-
-      personStatusCounts[status] = (personStatusCounts[status] ?? 0) + 1
-    }
-  }
-
-  const personSegments = PERSON_STATUSES.map(s => ({
-    key: s.key as string,
-    label: s.label,
-    value: personStatusCounts[s.key] ?? 0,
-    color: s.color,
-    group: 'Cadastrados',
-  }))
-
-  // Pré-inscrição (ainda não convertida) + pessoas cadastradas, na ordem de
-  // importância pra liderança: quem está na base (obreiro, aluno…) primeiro,
-  // depois o funil de inscrição, e "sem status"/"inativo" por último. O
-  // gráfico começa às 12h nessa ordem, então obreiros abrem a rosca.
-  const PEOPLE_CHART_ORDER = [
-    'obreiro', 'aluno', 'voluntario', 'associado', 'candidato', 'visitante',
-    'pre_formulario_enviado', 'pre_em_contato', 'pre_pendente',
-    'sem_status', 'inativo',
-  ]
-  const combinedSegments = [...personSegments, ...interestSegments]
-    .sort((a, b) => PEOPLE_CHART_ORDER.indexOf(a.key) - PEOPLE_CHART_ORDER.indexOf(b.key))
+  const pendingMeals = new Set((pendingMealRows ?? []).map((r: { purchase_group_id: string }) => r.purchase_group_id)).size
 
   // ── Financial summary ───────────────────────────────────────
   type Lancamento = { amount: number; type: string; date: string }
@@ -1026,21 +879,14 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
 
         {/* ── Gráficos ────────────────────────────────── */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <SectionCard
-            title="Gerenciamento de pessoas"
-            href={`/${slug}/pessoas`}
-            linkLabel="Ver pessoas"
-          >
-            <p className="text-xs text-gray-400 mb-4">
-              Escopo: <span className="font-medium text-gray-600">{chartScope}</span>
-              {' · '}inclui pré-inscrições e cadastrados
-            </p>
-            {combinedSegments.every(s => s.value === 0) ? (
-              <EmptyState icon={Users} label="Nenhuma pessoa registrada" />
-            ) : (
-              <CalloutDonutChart segments={combinedSegments} />
-            )}
-          </SectionCard>
+          {/* Gráfico pesado (todas as pessoas + histórico de status): chega por
+              streaming depois do resto do painel, que já aparece na hora. */}
+          <Suspense fallback={<PeopleChartSkeleton />}>
+            <PeopleChartCard
+              slug={slug} orgId={orgId} chartScope={chartScope}
+              isEtedLeader={isEtedLeader} etedSchoolIds={etedSchoolIds}
+            />
+          </Suspense>
 
           <SectionCard
             title="Financeiro — últimos 6 meses"
@@ -1070,5 +916,190 @@ function PendingRow({ icon: Icon, label, count, href }: { icon: LucideIcon; labe
       </div>
       <span className="text-xs font-bold bg-red-100 text-red-700 px-2 py-0.5 rounded-full">{count}</span>
     </Link>
+  )
+}
+
+
+// ── Gráfico "Gerenciamento de pessoas" (streaming) ─────────────────────────
+function PeopleChartSkeleton() {
+  return <div className="h-[360px] rounded-xl border border-gray-200 bg-white shimmer" />
+}
+
+async function PeopleChartCard({ slug, orgId, chartScope, isEtedLeader, etedSchoolIds }: {
+  slug: string
+  orgId: string
+  chartScope: string
+  isEtedLeader: boolean
+  etedSchoolIds: string[]
+}) {
+  const supabase = await createClient()
+  const sbAdmin = createAdminClient()
+
+  // ── Donut chart: interest forms (role-scoped) ───────────────
+  const interestQuery = sbAdmin
+    .from('school_interest_forms')
+    .select('status')
+    .eq('organization_id', orgId)
+    .not('status', 'in', FINALIZED_INSCRICAO_FILTER)
+
+  const scopedInterestQuery = isEtedLeader
+    ? interestQuery.in('school_id', etedSchoolIds.length > 0 ? etedSchoolIds : ['no-match'])
+    : interestQuery
+
+  const { data: interestRaw } = await scopedInterestQuery
+
+  const interestCounts: Record<string, number> = {}
+  for (const row of interestRaw ?? []) {
+    interestCounts[row.status] = (interestCounts[row.status] ?? 0) + 1
+  }
+
+  // Only pre-conversion statuses (converted people are already in person_status_history)
+  const PRE_REGISTRATION_STATUSES = [
+    { key: 'pendente',            label: 'Pré-inscrição pendente', color: '#F59E0B' },
+    { key: 'formulario_enviado',  label: 'Formulário enviado',     color: '#3B82F6' },
+    { key: 'em_contato',          label: 'Em contato',             color: '#8B5CF6' },
+  ] as const
+
+  const interestSegments = PRE_REGISTRATION_STATUSES.map(s => ({
+    key: `pre_${s.key}`,
+    label: s.label,
+    value: interestCounts[s.key] ?? 0,
+    color: s.color,
+    group: 'Pré-inscrições',
+  }))
+
+  // ── Donut chart: person statuses (role-scoped) ──────────────
+  // For lider_eted: only people enrolled in their school's classes
+  // For others: all people in the org (latest status per person)
+  const personStatusCounts: Record<string, number> = {}
+
+  if (isEtedLeader && etedSchoolIds.length > 0) {
+    // Get class_ids for their schools
+    const { data: classes } = await supabase
+      .from('school_classes')
+      .select('id')
+      .in('school_id', etedSchoolIds)
+
+    const classIds = classes?.map(c => c.id) ?? []
+
+    if (classIds.length > 0) {
+      // Get person_ids enrolled in those classes
+      const { data: enrolled } = await supabase
+        .from('class_students')
+        .select('person_id')
+        .in('class_id', classIds)
+        .eq('status', 'ativo')
+
+      const personIds = [...new Set(enrolled?.map(e => e.person_id) ?? [])]
+
+      if (personIds.length > 0) {
+        const effectiveStatusByPerson = new Map<string, string>()
+
+        // Latest status for each enrolled person
+        const { data: statusRows } = await supabase
+          .from('person_status_history')
+          .select('person_id, status, started_at')
+          .in('person_id', personIds)
+          .order('started_at', { ascending: false })
+
+        for (const row of statusRows ?? []) {
+          if (!effectiveStatusByPerson.has(row.person_id)) {
+            effectiveStatusByPerson.set(row.person_id, row.status)
+          }
+        }
+
+        for (const personId of personIds) {
+          const status = effectiveStatusByPerson.get(personId) ?? 'aluno'
+          personStatusCounts[status] = (personStatusCounts[status] ?? 0) + 1
+        }
+      }
+    }
+  } else if (!isEtedLeader) {
+    const { data: peopleRows } = await supabase
+      .from('people')
+      .select('id, source')
+      .eq('organization_id', orgId)
+
+    const personIds = (peopleRows ?? [])
+      .filter(person => person.source !== 'pre_inscricao_publica')
+      .map(person => person.id)
+
+    const [studentProfilesResult, staffProfilesResult] = await Promise.all([
+      supabase
+        .from('student_profiles')
+        .select('person_id')
+        .eq('organization_id', orgId)
+        .eq('active', true),
+      supabase
+        .from('staff_profiles')
+        .select('person_id')
+        .eq('organization_id', orgId)
+        .eq('active', true),
+    ])
+
+    const studentPersonIds = new Set((studentProfilesResult.data ?? []).map(row => row.person_id))
+    const staffPersonIds = new Set((staffProfilesResult.data ?? []).map(row => row.person_id))
+    const effectiveStatusByPerson = new Map<string, string>()
+
+    // All people in the org — latest status per person
+    const { data: statusRows } = await supabase
+      .from('person_status_history')
+      .select('person_id, status, started_at')
+      .in('person_id', personIds.length > 0 ? personIds : ['no-match'])
+      .order('started_at', { ascending: false })
+
+    for (const row of statusRows ?? []) {
+      if (!effectiveStatusByPerson.has(row.person_id)) {
+        effectiveStatusByPerson.set(row.person_id, row.status)
+      }
+    }
+
+    for (const personId of personIds) {
+      const status = staffPersonIds.has(personId)
+        ? 'obreiro'
+        : studentPersonIds.has(personId)
+          ? 'aluno'
+          : effectiveStatusByPerson.get(personId) ?? 'sem_status'
+
+      personStatusCounts[status] = (personStatusCounts[status] ?? 0) + 1
+    }
+  }
+
+  const personSegments = PERSON_STATUSES.map(s => ({
+    key: s.key as string,
+    label: s.label,
+    value: personStatusCounts[s.key] ?? 0,
+    color: s.color,
+    group: 'Cadastrados',
+  }))
+
+  // Pré-inscrição (ainda não convertida) + pessoas cadastradas, na ordem de
+  // importância pra liderança: quem está na base (obreiro, aluno…) primeiro,
+  // depois o funil de inscrição, e "sem status"/"inativo" por último. O
+  // gráfico começa às 12h nessa ordem, então obreiros abrem a rosca.
+  const PEOPLE_CHART_ORDER = [
+    'obreiro', 'aluno', 'voluntario', 'associado', 'candidato', 'visitante',
+    'pre_formulario_enviado', 'pre_em_contato', 'pre_pendente',
+    'sem_status', 'inativo',
+  ]
+  const combinedSegments = [...personSegments, ...interestSegments]
+    .sort((a, b) => PEOPLE_CHART_ORDER.indexOf(a.key) - PEOPLE_CHART_ORDER.indexOf(b.key))
+
+  return (
+    <SectionCard
+      title="Gerenciamento de pessoas"
+      href={`/${slug}/pessoas`}
+      linkLabel="Ver pessoas"
+    >
+      <p className="text-xs text-gray-400 mb-4">
+        Escopo: <span className="font-medium text-gray-600">{chartScope}</span>
+        {' · '}inclui pré-inscrições e cadastrados
+      </p>
+      {combinedSegments.every(s => s.value === 0) ? (
+        <EmptyState icon={Users} label="Nenhuma pessoa registrada" />
+      ) : (
+        <CalloutDonutChart segments={combinedSegments} />
+      )}
+    </SectionCard>
   )
 }

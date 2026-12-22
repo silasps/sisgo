@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { Pin, Pencil, Trash2 } from 'lucide-react'
 import { AnnouncementDetailModal } from './AnnouncementDetailModal'
 import { ConfirmSubmitButton } from './ConfirmSubmitButton'

@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { notFound } from 'next/navigation'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import type { Database } from '@/types/database'
 
 type Props = { params: Promise<{ slug: string; id: string }> }

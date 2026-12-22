@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { notFound, redirect } from 'next/navigation'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import {
   assignSchoolLeaderByPerson, addSchoolCoLeaderByPerson, removeSchoolLeader,
   removeSchoolStaff,
@@ -80,32 +80,66 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
   const canWrite        = isOperationalManager(role)
   const canAssignLeader = canAssignLeadership(role)
 
-  const { data: escola } = await supabase
-    .from('schools')
-    .select('*')
-    .eq('id', id)
-    .eq('organization_id', org.id)
-    .single()
+  // Escola, nomes de tipo já usados (sugestão no campo abaixo, pra não perder
+  // o nome digitado numa escola anterior) e vínculo com a escola: juntos.
+  // Uma das três visões abaixo (gestão / líder / obreiro): gestão prevalece;
+  // fora dela, o vínculo com ESTA escola decide — ver lib/auth/unit-access.
+  const [{ data: escola }, { data: typeNameRows }, link] = await Promise.all([
+    supabase.from('schools').select('*').eq('id', id).eq('organization_id', org.id).single(),
+    supabase.from('schools').select('type_name').eq('organization_id', org.id),
+    isManagement ? Promise.resolve(null) : getSchoolLink({ userId: user.id, orgId: org.id, role, preview }, id),
+  ])
   if (!escola) notFound()
-
-  // Nomes de tipo já usados nessa organização — vira sugestão (datalist) no
-  // campo abaixo, pra não perder o nome digitado numa escola anterior.
-  const { data: typeNameRows } = await supabase.from('schools').select('type_name').eq('organization_id', org.id)
   const existingTypeNames = [...new Set((typeNameRows ?? []).map(r => r.type_name).filter(Boolean))].sort()
   const todayStr = new Date().toISOString().slice(0, 10)
 
-  // Uma das três visões abaixo (gestão / líder / obreiro): gestão prevalece;
-  // fora dela, o vínculo com ESTA escola decide — ver lib/auth/unit-access.
-  const link = isManagement ? null : await getSchoolLink({ userId: user.id, orgId: org.id, role, preview }, id)
   if (!isManagement && !link) redirect(`/${slug}/escolas`)
   const isLiderEted   = link === 'lider'
   const isObreiroEted = link === 'obreiro'
 
-  const { data: turmas } = await supabase
-    .from('school_classes')
-    .select('id, name, year, semester, starts_at, active')
-    .eq('school_id', id)
-    .order('starts_at', { ascending: false })
+  // Daqui em diante só se depende da escola/vínculo: tudo junto.
+  const [
+    { data: turmas },
+    { data: staffData },
+    { data: allPeople },
+    servingUnitNames,
+    { data: pendingReqData },
+    { data: myReqData },
+    { data: leaderRows },
+  ] = await Promise.all([
+    supabase
+      .from('school_classes')
+      .select('id, name, year, semester, starts_at, active')
+      .eq('school_id', id)
+      .order('starts_at', { ascending: false }),
+    supabase
+      .from('school_staff').select('id, person_id, role, people(full_name)')
+      .eq('school_id', id).eq('active', true).order('joined_at', { ascending: true }),
+    supabase
+      .from('people').select('id, full_name').eq('organization_id', org.id).order('full_name'),
+    // Pro "Solicitar adição" do líder e o "Adicionar diretamente" do DH: avisa
+    // quem já serve em outro lugar (aí vira pedido pro líder de lá).
+    (isLiderEted || canWrite) ? getServingUnitNames(org.id, { type: 'school', id }) : Promise.resolve(new Map<string, string>()),
+    // Solicitações pendentes (DH/admin vê para aprovar — lider_base só visualiza)
+    canWrite
+      ? supabase
+        .from('school_pending_requests')
+        .select('id, role, notes, status, requested_by, person_id, created_at, review_notes, people(full_name)')
+        .eq('school_id', id).eq('status', 'pendente').order('created_at', { ascending: true })
+      : Promise.resolve({ data: [] }),
+    // Minhas solicitações (líder vê status + motivo de recusa)
+    isLiderEted
+      ? supabase
+        .from('school_pending_requests')
+        .select('id, role, notes, status, requested_by, person_id, created_at, review_notes, people(full_name)')
+        .eq('school_id', id).eq('requested_by', user.id)
+        .not('status', 'in', '("cancelado")').order('created_at', { ascending: false }).limit(10)
+      : Promise.resolve({ data: [] }),
+    supabase
+      .from('school_leaders')
+      .select('user_id')
+      .eq('school_id', id),
+  ])
 
   const { data: enrollmentsData } = await supabase
     .from('school_class_enrollments')
@@ -121,39 +155,12 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
     people: { full_name: string } | null
   }
 
-  const { data: staffData } = await supabase
-    .from('school_staff').select('id, person_id, role, people(full_name)')
-    .eq('school_id', id).eq('active', true).order('joined_at', { ascending: true })
   const staffMembers = (staffData ?? []) as unknown as StaffRow[]
   const staffPersonIds = new Set(staffMembers.map(s => s.person_id))
 
-  const { data: allPeople } = await supabase
-    .from('people').select('id, full_name').eq('organization_id', org.id).order('full_name')
   const availablePeople = (allPeople ?? []).filter(p => !staffPersonIds.has(p.id))
-  // Pro "Solicitar adição" do líder e o "Adicionar diretamente" do DH: avisa
-  // quem já serve em outro lugar (aí vira pedido pro líder de lá).
-  const servingUnitNames = (isLiderEted || canWrite) ? await getServingUnitNames(org.id, { type: 'school', id }) : new Map<string, string>()
-
-  // Solicitações pendentes (DH/admin vê para aprovar — lider_base só visualiza)
-  let pendingObreiroRequests: ObreiroReqRow[] = []
-  if (canWrite) {
-    const { data } = await supabase
-      .from('school_pending_requests')
-      .select('id, role, notes, status, requested_by, person_id, created_at, review_notes, people(full_name)')
-      .eq('school_id', id).eq('status', 'pendente').order('created_at', { ascending: true })
-    pendingObreiroRequests = (data ?? []) as unknown as ObreiroReqRow[]
-  }
-
-  // Minhas solicitações (líder vê status + motivo de recusa)
-  let myObreiroRequests: ObreiroReqRow[] = []
-  if (isLiderEted) {
-    const { data } = await supabase
-      .from('school_pending_requests')
-      .select('id, role, notes, status, requested_by, person_id, created_at, review_notes, people(full_name)')
-      .eq('school_id', id).eq('requested_by', user.id)
-      .not('status', 'in', '("cancelado")').order('created_at', { ascending: false }).limit(10)
-    myObreiroRequests = (data ?? []) as unknown as ObreiroReqRow[]
-  }
+  const pendingObreiroRequests = (pendingReqData ?? []) as unknown as ObreiroReqRow[]
+  const myObreiroRequests = (myReqData ?? []) as unknown as ObreiroReqRow[]
 
   const requestUserIds = [...new Set(pendingObreiroRequests.map(req => req.requested_by).filter(Boolean))]
   const requestPhoneByUser = new Map<string, string | null>()
@@ -194,11 +201,6 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
   // ── Dados de liderança (management) — uma escola pode ter vários líderes
   // (colíderes): school_leaders só tem unique(school_id, user_id), não um
   // líder único por escola. ─────────────────────────────────────────────────
-  const { data: leaderRows } = await supabase
-    .from('school_leaders')
-    .select('user_id')
-    .eq('school_id', id)
-
   let leaders: Array<{ userId: string; email: string | null }> = []
   // Busca entre TODAS as pessoas da base, não só quem já tem login — quem
   // ainda não tem login ganha um na hora de virar líder (ver

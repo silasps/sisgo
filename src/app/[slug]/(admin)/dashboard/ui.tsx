@@ -1,5 +1,5 @@
 import { Children } from 'react'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import type { LucideIcon } from 'lucide-react'
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber'
 

@@ -5,7 +5,7 @@ import { notFound } from 'next/navigation'
 import { isManagementRole, userHasAnyRole, HOSPEDAGEM_ROLES } from '@/lib/auth/permissions'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 import { WashingMachine, ArrowLeft, Timer, DollarSign } from 'lucide-react'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 
 type Props = {
   params: Promise<{ slug: string }>

@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import type { ReactNode } from 'react'
 import { Check, Hourglass, X } from 'lucide-react'
 

@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { usePathname } from 'next/navigation'
 import { MessageCircle, Users, LayoutDashboard, Settings, Smile, Kanban, GraduationCap, ChartPie } from 'lucide-react'
 

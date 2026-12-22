@@ -361,13 +361,27 @@ export default async function SlugLayout({ children, params }: Props) {
   // O link do aviso renova o prazo do token (renewDraftFormTokens): quem voltou
   // depois de 30 dias caía em "link expirado" mesmo logado.
   let pendingProfileCompletion: { tipo: 'aluno' | 'obreiro'; table: 'school_applications' | 'staff_applications'; id: string; token: string; skipsUsed: number } | null = null
+  // Rascunho de aluno e de obreiro: as duas consultas juntas (antes, a de
+  // obreiro esperava a de aluno terminar).
+  const [{ data: rascunhoAluno }, { data: rascunhoObreiroRow }] = await Promise.all([
+    studentPersonId
+      ? sbAdmin
+        .from('school_applications')
+        .select('id, token, reminder_skips, token_expires_at')
+        .eq('person_id', studentPersonId)
+        .eq('status', 'rascunho')
+        .maybeSingle()
+      : Promise.resolve({ data: null }),
+    personIdForLinked
+      ? sbAdmin
+        .from('staff_applications')
+        .select('id, token, reminder_skips, token_expires_at')
+        .eq('person_id', personIdForLinked)
+        .eq('status', 'rascunho')
+        .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ])
   if (studentPersonId) {
-    const { data: rascunhoAluno } = await sbAdmin
-      .from('school_applications')
-      .select('id, token, reminder_skips, token_expires_at')
-      .eq('person_id', studentPersonId)
-      .eq('status', 'rascunho')
-      .maybeSingle()
     if (rascunhoAluno?.token) {
       await renewDraftFormTokens(sbAdmin, 'school_applications', [rascunhoAluno])
       pendingProfileCompletion = {
@@ -377,12 +391,7 @@ export default async function SlugLayout({ children, params }: Props) {
     }
   }
   if (!pendingProfileCompletion && personIdForLinked) {
-    const { data: rascunhoObreiro } = await sbAdmin
-      .from('staff_applications')
-      .select('id, token, reminder_skips, token_expires_at')
-      .eq('person_id', personIdForLinked)
-      .eq('status', 'rascunho')
-      .maybeSingle()
+    const rascunhoObreiro = rascunhoObreiroRow
     if (rascunhoObreiro?.token) {
       await renewDraftFormTokens(sbAdmin, 'staff_applications', [rascunhoObreiro])
       pendingProfileCompletion = {
@@ -467,6 +476,38 @@ export default async function SlugLayout({ children, params }: Props) {
   const isSecretaria       = allRoles.includes('secretaria')
   const isManutencaoUser   = allRoles.includes('manutencao')
   const canBuyMeals        = true
+
+  // Vínculos com escola/ministério, contagens pro singular/plural do menu e
+  // acesso ao check-in: disparados aqui, rodam junto com os avisos abaixo.
+  // Papel de departamento (hospitalidade/secretaria/cozinha/manutenção) tem
+  // um ministério implícito via `linked_role` (no máx. 1 por organização)
+  // que não passa por ministry_leaders/ministry_members — precisa entrar na
+  // contagem pro singular/plural do item "Ministério(s)" bater com o mesmo
+  // critério que `/ministerios` usa pra decidir se redireciona direto (só 1)
+  // ou lista (2+).
+  const unitCtx = { userId: user.id, orgId: org.id, role, preview }
+  const DEPT_ROLES_FOR_MINISTRY_LABEL = ['hospitalidade', 'secretaria', 'cozinha', 'manutencao']
+  const isDeptRoleForMinistryLabel = DEPT_ROLES_FOR_MINISTRY_LABEL.includes(role)
+  const isManagementForLabels = isManagementRole(role)
+  const unitLinksPromise = Promise.all([
+    getMySchools(unitCtx),
+    getMyMinistries(unitCtx),
+    isDeptRoleForMinistryLabel
+      ? sbAdmin.from('ministries').select('id').eq('organization_id', org.id).eq('linked_role', role).maybeSingle().then(r => r.data)
+      : Promise.resolve(null),
+  ])
+  const orgUnitCountsPromise: Promise<[number, number]> = isManagementForLabels
+    ? Promise.all([
+      sbAdmin.from('schools').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).eq('active', true).then(r => r.count ?? 0),
+      sbAdmin.from('ministries').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).eq('active', true).then(r => r.count ?? 0),
+    ])
+    : Promise.resolve([0, 0])
+  // Check-in de evento: gestão, equipe da escola do evento ou credenciador
+  // marcado na turma, com evento acontecendo ou nos próximos dias.
+  const checkinAccessPromise = unitLinksPromise.then(async ([schools]) => {
+    const { listCheckinClasses } = await import('@/lib/events/checkinAccess')
+    return (await listCheckinClasses(sbAdmin, unitCtx, schools.map(sc => sc.id)).catch(() => [])).length > 0
+  })
 
   // Cada aviso do menu é uma conta independente: vão todas juntas
   // (Promise.all) em vez de uma esperando a outra. Esse layout roda de novo a
@@ -776,32 +817,11 @@ export default async function SlugLayout({ children, params }: Props) {
   const idCardEnabled = (org as { id_card_enabled?: boolean }).id_card_enabled ?? false
   // Quem lidera/serve numa escola ou ministério por vínculo (não pelo papel
   // principal) também precisa do item no menu — ver lib/auth/unit-access.
-  const unitCtx = { userId: user.id, orgId: org.id, role, preview }
-  // Papel de departamento (hospitalidade/secretaria/cozinha/manutenção) tem
-  // um ministério implícito via `linked_role` (no máx. 1 por organização)
-  // que não passa por ministry_leaders/ministry_members — precisa entrar na
-  // contagem pro singular/plural do item "Ministério(s)" bater com o mesmo
-  // critério que `/ministerios` usa pra decidir se redireciona direto (só 1)
-  // ou lista (2+). Roda junto no mesmo Promise.all pra não somar mais uma
-  // ida sequencial ao banco.
-  const DEPT_ROLES_FOR_MINISTRY_LABEL = ['hospitalidade', 'secretaria', 'cozinha', 'manutencao']
-  const isDeptRoleForMinistryLabel = DEPT_ROLES_FOR_MINISTRY_LABEL.includes(role)
-  const [mySchoolLinks, myMinistryLinks, deptMinistryForLabel] = await Promise.all([
-    getMySchools(unitCtx),
-    getMyMinistries(unitCtx),
-    isDeptRoleForMinistryLabel
-      ? sbAdmin.from('ministries').select('id').eq('organization_id', org.id).eq('linked_role', role).maybeSingle().then(r => r.data)
-      : Promise.resolve(null),
+  const [[mySchoolLinks, myMinistryLinks, deptMinistryForLabel], [orgSchoolCount, orgMinistryCount], hasCheckinAccess] = await Promise.all([
+    unitLinksPromise, orgUnitCountsPromise, checkinAccessPromise,
   ])
   const hasSchoolLinks = mySchoolLinks.length > 0
   const hasMinistryLinks = myMinistryLinks.length > 0
-  const isManagementForLabels = isManagementRole(role)
-  const [orgSchoolCount, orgMinistryCount] = isManagementForLabels
-    ? await Promise.all([
-      sbAdmin.from('schools').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).eq('active', true).then(r => r.count ?? 0),
-      sbAdmin.from('ministries').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).eq('active', true).then(r => r.count ?? 0),
-    ])
-    : [0, 0]
   const ministryCount = isManagementForLabels ? orgMinistryCount : new Set([
     ...(deptMinistryForLabel?.id ? [deptMinistryForLabel.id] : []),
     ...myMinistryLinks.map(m => m.id),
@@ -813,10 +833,6 @@ export default async function SlugLayout({ children, params }: Props) {
   // tem o item — decidido em 2026-12-18. A página /inscricoes continua
   // aberta pra ele pelos links de lá (detalhe do candidato, "Abrir Inscrições").
   const hasInscricoesScope = hasSchoolLinks
-  // Check-in de evento: gestão, equipe da escola do evento ou credenciador
-  // marcado na turma, com evento acontecendo ou nos próximos dias.
-  const { listCheckinClasses } = await import('@/lib/events/checkinAccess')
-  const hasCheckinAccess = (await listCheckinClasses(sbAdmin, unitCtx, mySchoolLinks.map(s => s.id)).catch(() => [])).length > 0
   const navItems = buildNav(slug, role, [...accumulatedRoles, ...extraRoles, ...linkedRoles], hasPending, reservationsPending > 0, hasOwnCashScope, laundryEnabled, hasChatUnread, idCardEnabled, hasSchoolLinks, hasMinistryLinks, hasInscricoesScope, ministryCount, hasMinistryMessages, hasSchoolMessages, processesAwaitingDh > 0, hasCheckinAccess, schoolCount)
   const bottomItems = pickBottomBarItems(navItems, role)
 

@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { Building2, BellRing } from 'lucide-react'
 
 type Props = {

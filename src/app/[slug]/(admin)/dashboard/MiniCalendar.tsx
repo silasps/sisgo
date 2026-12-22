@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { ChevronLeft, ChevronRight, CalendarDays, ArrowUpRight } from 'lucide-react'
 import type { CalendarEventRow } from './areas'
 

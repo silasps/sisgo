@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { Header } from '@/components/layout/Header'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { redirect, notFound } from 'next/navigation'
 import { createMinistry } from '../[id]/actions'
 import { MinistryNameField } from './MinistryNameField'

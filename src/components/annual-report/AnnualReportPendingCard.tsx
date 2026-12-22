@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { ClipboardList } from 'lucide-react'
 import { getMySchools, getMyMinistries } from '@/lib/auth/unit-access'
 import type { RolePreview } from '@/lib/role-preview'

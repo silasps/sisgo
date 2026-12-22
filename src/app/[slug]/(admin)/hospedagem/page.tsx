@@ -25,7 +25,7 @@ import { FloorForm } from './quartos/FloorForm'
 import { CascadeDeleteDialog } from '@/components/ui/CascadeDeleteDialog'
 import { StopClickPropagation } from '@/components/ui/StopClickPropagation'
 import { Hotel, BedDouble, DoorOpen, LogIn, LogOut, Pencil, Trash2 } from 'lucide-react'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 
 type Props = {

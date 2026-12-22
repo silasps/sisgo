@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { notFound, redirect } from 'next/navigation'
@@ -46,14 +46,37 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
   const supabase = await createClient()
   const sbAdmin = createAdminClient()
 
-  const [{ data: { user } }, { data: org }, { data: escola }] = await Promise.all([
+  type StaffRaw = { id: string; person_id: string; role: string; people: { full_name: string; birth_date: string | null } | null }
+  const [{ data: { user } }, { data: org }, { data: escola }, { data: staffData }] = await Promise.all([
     supabase.auth.getUser(),
     supabase.from('organizations').select('id').eq('slug', slug).single(),
     supabase.from('schools').select('name').eq('id', id).single(),
+    supabase
+      .from('school_staff').select('id, person_id, role, people(full_name, birth_date)')
+      .eq('school_id', id).eq('active', true).order('joined_at', { ascending: true }),
   ])
   if (!user || !org) notFound()
   const orgId = org.id
+  const staffMembers = (staffData ?? []) as unknown as StaffRaw[]
+  const staffPersonIdList = staffMembers.map(s => s.person_id)
 
+  // Consultas que não dependem do papel já saem agora, junto com o papel.
+  const pAllPeople = Promise.resolve(
+    supabase.from('people').select('id, full_name').eq('organization_id', orgId).order('full_name'),
+  )
+  // Quem também serve ativamente em outra escola/ministério — mostra como
+  // tag "também em" (sem bloquear nada, só pra ficar visível pro DH onde
+  // essa pessoa está "emprestada"). Independe do fluxo de aprovação de
+  // staff_loans: cobre também quem entrou via "Solicitar adição" (líder
+  // pede → DH aprova), que não passa pela checagem de empréstimo.
+  const pOtherUnits = staffPersonIdList.length > 0
+    ? Promise.all([
+        sbAdmin.from('school_staff').select('person_id, schools(name)').in('person_id', staffPersonIdList).eq('active', true).neq('school_id', id),
+        sbAdmin.from('ministry_members').select('person_id, ministries(name)').in('person_id', staffPersonIdList).eq('active', true),
+      ])
+    : Promise.resolve(null)
+  // Afastados continuam na equipe — selo "Afastado até…".
+  const pLeaves = getOpenLeavesByPerson(orgId, staffPersonIdList)
 
   const { role, preview } = await getCurrentOrganizationRole(supabase, user.id, orgId)
   const isManagement = isManagementRole(role)
@@ -67,65 +90,11 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
   // Quem pode ver/editar a permissão de hospedagem do professor por obreiro.
   const canManageLodgingAccess = canWrite || role === 'lider_base' || isLiderEted
 
-  type StaffRaw = { id: string; person_id: string; role: string; people: { full_name: string; birth_date: string | null } | null }
-  const { data: staffData } = await supabase
-    .from('school_staff').select('id, person_id, role, people(full_name, birth_date)')
-    .eq('school_id', id).eq('active', true).order('joined_at', { ascending: true })
-  const staffMembers = (staffData ?? []) as unknown as StaffRaw[]
-
-  const lodgingAccessMap = canManageLodgingAccess
-    ? await getTeacherLodgingAccessMap(id, staffMembers.map(s => s.person_id))
-    : new Map<string, boolean>()
-
-  // Quem também serve ativamente em outra escola/ministério — mostra como
-  // tag "também em" (sem bloquear nada, só pra ficar visível pro DH onde
-  // essa pessoa está "emprestada"). Independe do fluxo de aprovação de
-  // staff_loans: cobre também quem entrou via "Solicitar adição" (líder
-  // pede → DH aprova), que não passa pela checagem de empréstimo.
-  const otherUnitByPerson = new Map<string, string>()
-  if (staffMembers.length > 0) {
-    const personIds = staffMembers.map(s => s.person_id)
-    const [{ data: otherSchoolRows }, { data: otherMinistryRows }] = await Promise.all([
-      sbAdmin.from('school_staff').select('person_id, schools(name)').in('person_id', personIds).eq('active', true).neq('school_id', id),
-      sbAdmin.from('ministry_members').select('person_id, ministries(name)').in('person_id', personIds).eq('active', true),
-    ])
-    for (const r of (otherSchoolRows ?? []) as unknown as Array<{ person_id: string; schools: { name: string } | null }>) {
-      if (r.schools?.name) otherUnitByPerson.set(r.person_id, r.schools.name)
-    }
-    for (const r of (otherMinistryRows ?? []) as unknown as Array<{ person_id: string; ministries: { name: string } | null }>) {
-      if (r.ministries?.name && !otherUnitByPerson.has(r.person_id)) otherUnitByPerson.set(r.person_id, r.ministries.name)
-    }
-  }
-
   type ObreiroReqRow = {
     id: string; role: string; notes: string | null; status: string
     requested_by: string; person_id: string | null; created_at: string; review_notes: string | null
     people: { full_name: string } | null
   }
-
-  let pendingRequests: ObreiroReqRow[] = []
-  if (canWrite) {
-    const { data } = await supabase
-      .from('school_pending_requests')
-      .select('id, role, notes, status, requested_by, person_id, created_at, review_notes, people(full_name)')
-      .eq('school_id', id).eq('status', 'pendente').order('created_at', { ascending: true })
-    pendingRequests = (data ?? []) as unknown as ObreiroReqRow[]
-  }
-
-  let myRequests: ObreiroReqRow[] = []
-  if (isLiderEted) {
-    const { data } = await supabase
-      .from('school_pending_requests')
-      .select('id, role, notes, status, requested_by, person_id, created_at, review_notes, people(full_name)')
-      .eq('school_id', id).eq('requested_by', user.id)
-      .not('status', 'in', '("cancelado")').order('created_at', { ascending: false }).limit(10)
-    myRequests = (data ?? []) as unknown as ObreiroReqRow[]
-  }
-
-  const staffPersonIds = new Set(staffMembers.map(s => s.person_id))
-  const { data: allPeople } = await supabase
-    .from('people').select('id, full_name').eq('organization_id', orgId).order('full_name')
-  const availablePeople = (allPeople ?? []).filter(p => !staffPersonIds.has(p.id))
 
   // Processos em andamento que envolvem esta escola (ver lib/processes):
   //  • outgoingLoans — obreiros DAQUI pedidos em outra escola/ministério:
@@ -138,15 +107,51 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
   // link de inscrição daqui e ainda está no processo seletivo — mesma
   // visibilidade de /inscricoes (gestão, incl. lider_base, e líder da escola).
   const canSeeCandidates = isManagement || isLiderEted
-  const [unitProcesses, servingUnitNames, candidates, terminations, unitPeople, leaveByPerson] = await Promise.all([
+  const [
+    lodgingAccessMap, otherUnitsRes, pendingRes, myReqRes, { data: allPeople },
+    unitProcesses, servingUnitNames, candidates, terminations, unitPeople, leaveByPerson,
+  ] = await Promise.all([
+    canManageLodgingAccess
+      ? getTeacherLodgingAccessMap(id, staffPersonIdList)
+      : Promise.resolve(new Map<string, boolean>()),
+    pOtherUnits,
+    canWrite
+      ? Promise.resolve(supabase
+          .from('school_pending_requests')
+          .select('id, role, notes, status, requested_by, person_id, created_at, review_notes, people(full_name)')
+          .eq('school_id', id).eq('status', 'pendente').order('created_at', { ascending: true }))
+      : Promise.resolve(null),
+    isLiderEted
+      ? Promise.resolve(supabase
+          .from('school_pending_requests')
+          .select('id, role, notes, status, requested_by, person_id, created_at, review_notes, people(full_name)')
+          .eq('school_id', id).eq('requested_by', user.id)
+          .not('status', 'in', '("cancelado")').order('created_at', { ascending: false }).limit(10))
+      : Promise.resolve(null),
+    pAllPeople,
     canWrite || isLiderEted ? getOpenProcessesForUnit(orgId, slug, unitRef) : Promise.resolve([]),
     canWrite || isLiderEted ? getServingUnitNames(orgId, unitRef) : Promise.resolve(new Map<string, string>()),
     canSeeCandidates ? getOpenStaffCandidatesForUnit(orgId, slug, unitRef) : Promise.resolve([]),
     canSeeCandidates ? getOpenTerminationsForUnit(orgId, unitRef) : Promise.resolve([]),
     canSeeCandidates ? getUnitPeople(unitRef) : Promise.resolve([]),
-    // Afastados continuam na equipe — selo "Afastado até…".
-    getOpenLeavesByPerson(orgId, staffMembers.map(x => x.person_id)),
+    pLeaves,
   ])
+
+  const otherUnitByPerson = new Map<string, string>()
+  if (otherUnitsRes) {
+    const [{ data: otherSchoolRows }, { data: otherMinistryRows }] = otherUnitsRes
+    for (const r of (otherSchoolRows ?? []) as unknown as Array<{ person_id: string; schools: { name: string } | null }>) {
+      if (r.schools?.name) otherUnitByPerson.set(r.person_id, r.schools.name)
+    }
+    for (const r of (otherMinistryRows ?? []) as unknown as Array<{ person_id: string; ministries: { name: string } | null }>) {
+      if (r.ministries?.name && !otherUnitByPerson.has(r.person_id)) otherUnitByPerson.set(r.person_id, r.ministries.name)
+    }
+  }
+  const pendingRequests = (pendingRes?.data ?? []) as unknown as ObreiroReqRow[]
+  const myRequests = (myReqRes?.data ?? []) as unknown as ObreiroReqRow[]
+
+  const staffPersonIds = new Set(staffPersonIdList)
+  const availablePeople = (allPeople ?? []).filter(p => !staffPersonIds.has(p.id))
   const outgoingLoans = isLiderEted
     ? unitProcesses.filter(p => p.kind === 'emprestimo' && isSameUnit(p.fromUnit, unitRef))
     : []

@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { BedDouble } from 'lucide-react'
 import { after } from 'next/server'
 import { Header } from '@/components/layout/Header'
@@ -152,6 +152,57 @@ export default async function ReservasPage({ params, searchParams }: Props) {
 
   if (!isManagement && !isHospitalidade && !isLiderEted && !isObreiroEted && !isAluno && !isAssociado && !isLiderMin && !isObreiro) notFound()
 
+  // Consultas que só dependem do papel/aba: disparadas todas aqui, juntas;
+  // cada bloco abaixo espera (await) só a sua, no ponto de uso.
+  const canReview = isManagement || isHospitalidade
+  const pFormSettings = Promise.resolve(supabase
+    .from('reservation_form_settings')
+    .select('fields')
+    .eq('organization_id', org.id)
+    .maybeSingle())
+  const pFormOptions = isManagement
+    ? Promise.all([
+      supabase.from('ministries').select('id, name').eq('organization_id', org.id).eq('active', true).order('name'),
+      supabase.from('schools').select('id, name').eq('organization_id', org.id).order('name'),
+    ])
+    : null
+  const pReservations = (() => {
+    if (!canReview) {
+      return Promise.resolve(supabase.from('reservations').select('*')
+        .eq('organization_id', org.id).eq('requested_by', user.id).order('created_at', { ascending: false }))
+    }
+    // Hospitalidade gerencia todo pedido (espaço e quarto), igual à gestão.
+    const baseQuery = supabase.from('reservations').select('*').eq('organization_id', org.id).order('created_at', { ascending: false })
+    return Promise.resolve(tab === 'espacos' ? baseQuery.eq('type', 'espaco') : tab === 'quartos' ? baseQuery.eq('type', 'quarto') : baseQuery)
+  })()
+  const pAllocRows = canReview
+    ? (() => {
+      let allocQuery = supabase.from('room_allocations')
+        .select('id, room_id, bed_id, guest_name, guest_type, check_in, check_out, actual_check_in, actual_check_out, notes, status, created_at, rooms(name)')
+        .eq('organization_id', org.id)
+        .is('reservation_id', null)
+        .in('status', ['confirmada', 'checkin'])
+        .order('created_at', { ascending: false })
+      if (tab === 'espacos') allocQuery = allocQuery.eq('id', 'no-match') // alocação de cama nunca é "espaço"
+      return Promise.resolve(allocQuery)
+    })()
+    : null
+  const pHistorico = canReview && tab === 'historico'
+    ? (() => {
+      let histResQuery = supabase.from('reservations').select('*').eq('organization_id', org.id).order('created_at', { ascending: false })
+      if (date_from) histResQuery = histResQuery.gte('created_at', date_from)
+      if (date_to) histResQuery = histResQuery.lte('created_at', `${date_to}T23:59:59`)
+      let histAllocQuery = supabase.from('room_allocations')
+        .select('id, room_id, bed_id, guest_name, guest_type, check_in, check_out, actual_check_in, actual_check_out, notes, status, created_at, rooms(name)')
+        .eq('organization_id', org.id)
+        .is('reservation_id', null)
+        .order('created_at', { ascending: false })
+      if (date_from) histAllocQuery = histAllocQuery.gte('created_at', date_from)
+      if (date_to) histAllocQuery = histAllocQuery.lte('created_at', `${date_to}T23:59:59`)
+      return Promise.all([histResQuery, histAllocQuery])
+    })()
+    : null
+
   // ── Contexto do solicitante ──────────────────────────────────────────────────
   let requesterType: 'ministry' | 'school' | 'person' = 'person'
   let requesterId: string | null = null
@@ -202,19 +253,12 @@ export default async function ReservasPage({ params, searchParams }: Props) {
   let schoolsForForm: OptionItem[] = []
 
   if (isManagement) {
-    const [{ data: mData }, { data: sData }] = await Promise.all([
-      supabase.from('ministries').select('id, name').eq('organization_id', org.id).eq('active', true).order('name'),
-      supabase.from('schools').select('id, name').eq('organization_id', org.id).order('name'),
-    ])
+    const [{ data: mData }, { data: sData }] = await pFormOptions!
     ministriesForForm = (mData ?? []) as OptionItem[]
     schoolsForForm    = (sData ?? []) as OptionItem[]
   }
 
-  const { data: formSettingsRaw } = await supabase
-    .from('reservation_form_settings')
-    .select('fields')
-    .eq('organization_id', org.id)
-    .maybeSingle()
+  const { data: formSettingsRaw } = await pFormSettings
 
   const formSettings = normalizeFormSettings((formSettingsRaw as { fields?: unknown } | null)?.fields)
   const formConfig = formSettings.fixedFields
@@ -245,15 +289,8 @@ export default async function ReservasPage({ params, searchParams }: Props) {
   let reservations: ResRow[] = []
 
   // Hospitalidade gerencia todo pedido (espaço e quarto), igual à gestão.
-  if (isManagement || isHospitalidade) {
-    const baseQuery = supabase.from('reservations').select('*').eq('organization_id', org.id).order('created_at', { ascending: false })
-    const { data } = tab === 'espacos' ? await baseQuery.eq('type', 'espaco')
-      : tab === 'quartos' ? await baseQuery.eq('type', 'quarto')
-      : await baseQuery
-    reservations = (data ?? []) as ResRow[]
-  } else {
-    const { data } = await supabase.from('reservations').select('*')
-      .eq('organization_id', org.id).eq('requested_by', user.id).order('created_at', { ascending: false })
+  {
+    const { data } = await pReservations
     reservations = (data ?? []) as ResRow[]
   }
 
@@ -263,14 +300,7 @@ export default async function ReservasPage({ params, searchParams }: Props) {
   // entram na mesma lista (o hóspede pra quem tem check-in aguardando não
   // some só porque não veio de uma "reserva" formal).
   if (isManagement || isHospitalidade) {
-    let allocQuery = supabase.from('room_allocations')
-      .select('id, room_id, bed_id, guest_name, guest_type, check_in, check_out, actual_check_in, actual_check_out, notes, status, created_at, rooms(name)')
-      .eq('organization_id', org.id)
-      .is('reservation_id', null)
-      .in('status', ['confirmada', 'checkin'])
-      .order('created_at', { ascending: false })
-    if (tab === 'espacos') allocQuery = allocQuery.eq('id', 'no-match') // alocação de cama nunca é "espaço"
-    const { data: allocRows } = await allocQuery
+    const { data: allocRows } = await pAllocRows!
 
     const synthetic: ResRow[] = ((allocRows ?? []) as unknown as Array<{
       id: string; room_id: string; bed_id: string | null; guest_name: string; guest_type: string
@@ -334,19 +364,7 @@ export default async function ReservasPage({ params, searchParams }: Props) {
     cancelada: 'cancelado',
   }
   if ((isManagement || isHospitalidade) && tab === 'historico') {
-    let histResQuery = supabase.from('reservations').select('*').eq('organization_id', org.id).order('created_at', { ascending: false })
-    if (date_from) histResQuery = histResQuery.gte('created_at', date_from)
-    if (date_to) histResQuery = histResQuery.lte('created_at', `${date_to}T23:59:59`)
-    const { data: histResRows } = await histResQuery
-
-    let histAllocQuery = supabase.from('room_allocations')
-      .select('id, room_id, bed_id, guest_name, guest_type, check_in, check_out, actual_check_in, actual_check_out, notes, status, created_at, rooms(name)')
-      .eq('organization_id', org.id)
-      .is('reservation_id', null)
-      .order('created_at', { ascending: false })
-    if (date_from) histAllocQuery = histAllocQuery.gte('created_at', date_from)
-    if (date_to) histAllocQuery = histAllocQuery.lte('created_at', `${date_to}T23:59:59`)
-    const { data: histAllocRows } = await histAllocQuery
+    const [{ data: histResRows }, { data: histAllocRows }] = await pHistorico!
 
     const histSynthetic: ResRow[] = ((histAllocRows ?? []) as unknown as Array<{
       id: string; room_id: string; bed_id: string | null; guest_name: string; guest_type: string

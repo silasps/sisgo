@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { AlertTriangle, CalendarDays, CalendarPlus, CalendarRange, ChevronLeft, ChevronRight, Clock, LayoutList, Plus, Save, Trash2, X } from 'lucide-react'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import { useCallback, useMemo, useRef, useState, useTransition } from 'react'

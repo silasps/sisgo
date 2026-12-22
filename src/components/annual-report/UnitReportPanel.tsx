@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { CheckCircle2, Clock, Lock } from 'lucide-react'
 import {
   currentYear, ensureUnitReport, fmtDate, getActivities, getClassCounts, getOpenReport, getReportByYear,

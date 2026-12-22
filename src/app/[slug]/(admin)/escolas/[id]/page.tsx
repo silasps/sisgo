@@ -1,6 +1,7 @@
+import { MarkMuralRead } from '@/components/units/MarkMuralRead'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { notFound } from 'next/navigation'
 import { isOperationalManager } from '@/lib/auth/permissions'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
@@ -85,11 +86,7 @@ export default async function EscolaOverviewPage({ params }: Props) {
     nextColor = (messages[messages.length - 1].color + 1) % 6
   }
 
-  // "Lido" = abriu a escola — alimenta o aviso de mensagem nova no menu.
-  await sbAdmin.from('school_message_reads').upsert(
-    { user_id: user.id, school_id: id, last_read_at: new Date().toISOString() },
-    { onConflict: 'user_id,school_id' },
-  )
+  // "Lido" agora é marcado no navegador, depois que a tela aparece (<MarkMuralRead />).
 
   async function postMessage(formData: FormData) {
     'use server'
@@ -140,6 +137,7 @@ export default async function EscolaOverviewPage({ params }: Props) {
 
   return (
     <>
+      <MarkMuralRead kind="school" unitId={id} />
       {missingItems.length > 0 && (
         <div className="mx-3 mt-3 lg:mx-4 lg:mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 space-y-1.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-amber-700 uppercase tracking-wide">

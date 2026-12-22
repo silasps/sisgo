@@ -37,11 +37,12 @@ export default async function AreaCashPage({ params }: Props) {
   const supabase = await createClient()
   const admin = asLooseClient(createAdminClient())
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const [{ data: { user } }, { data: org }] = await Promise.all([
+    supabase.auth.getUser(),
+    supabase.from('organizations').select('id').eq('slug', slug).single(),
+  ])
   if (!user) redirect('/login')
   const userId = user.id
-
-  const { data: org } = await supabase.from('organizations').select('id').eq('slug', slug).single()
   if (!org?.id) notFound()
 
   const { data: orgUsers } = await supabase

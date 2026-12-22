@@ -9,7 +9,7 @@ import { requestEmergencyAccess } from './emergencia/actions'
 import { REASON_LABELS } from './emergencia/constants'
 import { EmergencyRequestForm } from './emergencia/EmergencyRequestForm'
 import { AlertTriangle, FileText } from 'lucide-react'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { getTerminationStatus } from '@/lib/staff/termination'
 import { getOpenLeave } from '@/lib/staff/leave'
 import { fmtIsoDate } from '@/lib/staff/leavePolicy'
@@ -31,15 +31,12 @@ export default async function PessoaWorkspaceLayout({ children, params }: Props)
   const { data: org } = await supabase.from('organizations').select('id').eq('slug', slug).single()
   if (!org) notFound()
 
-  const { role } = await getCurrentOrganizationRole(supabase, user.id, org.id)
-
   const db = createAdminClient()
-  const { data: person } = await db
-    .from('people')
-    .select('id, full_name')
-    .eq('id', personId)
-    .eq('organization_id', org.id)
-    .single()
+  // Papel e pessoa não dependem um do outro.
+  const [{ role }, { data: person }] = await Promise.all([
+    getCurrentOrganizationRole(supabase, user.id, org.id),
+    db.from('people').select('id, full_name').eq('id', personId).eq('organization_id', org.id).single(),
+  ])
   if (!person) notFound()
 
   if (!PROFILE_ROLES.includes(role as never)) {
@@ -84,8 +81,10 @@ export default async function PessoaWorkspaceLayout({ children, params }: Props)
       )
     }
 
-    const { data: contacts } = await db.from('person_contacts').select('type, value').eq('person_id', personId)
-    const { data: docs } = await db.from('person_documents').select('type, number').eq('person_id', personId)
+    const [{ data: contacts }, { data: docs }] = await Promise.all([
+      db.from('person_contacts').select('type, value').eq('person_id', personId),
+      db.from('person_documents').select('type, number').eq('person_id', personId),
+    ])
     const expiresLabel = new Date(activeGrant.expires_at).toLocaleString('pt-BR')
 
     return (

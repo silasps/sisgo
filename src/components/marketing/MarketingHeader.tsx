@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { SisgoWordmark } from './SisgoWordmark'
 
 export function MarketingHeader() {

@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'

@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { clearRolePreview, ROLE_PREVIEW_OPTIONS, setRolePreview, type RolePreview } from '@/lib/role-preview'
 import { RolePreviewForm } from './RolePreviewForm'
 import { SubmitButton } from '@/components/ui/SubmitButton'

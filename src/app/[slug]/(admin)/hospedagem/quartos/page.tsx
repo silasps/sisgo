@@ -16,7 +16,7 @@ import {
 import { loadObreiroOptions } from '../obreiroOptions'
 import { QuartosExplorer } from './QuartosExplorer'
 import { Building2 } from 'lucide-react'
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 
 type Props = {
   params: Promise<{ slug: string }>

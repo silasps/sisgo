@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/PrefetchLink'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { Header } from '@/components/layout/Header'
@@ -142,6 +142,68 @@ export default async function PendentesPage({ params, searchParams }: Props) {
   const isHospitalidade = role === 'hospitalidade' || myDepts.includes('hospitalidade')
   const seesDepartmentServices = myDepts.length > 0
 
+  // Consultas que só dependem do papel: disparadas todas aqui, juntas. Cada
+  // seção abaixo só espera (await) a sua no ponto de uso — a lógica de cada
+  // seção não muda, só deixam de esperar uma pela outra.
+  const sbEarly = createAdminClient()
+  const pInterests = (isManagement || isLiderEted) ? Promise.resolve(sbEarly
+    .from('school_interest_forms')
+    .select('id, full_name, email, phone, message, status, created_at, schools(id, name), school_classes(name)')
+    .eq('organization_id', orgId)
+    .not('status', 'in', '("convertido","descartado")')
+    .order('created_at', { ascending: true })) : null
+  const pStudentApps = (isManagement || isLiderEted) ? Promise.resolve(supabase
+    .from('student_applications')
+    .select('id, status, applied_at, people(full_name), schools(id, name)')
+    .eq('organization_id', orgId)
+    .in('status', ['pendente', 'em_analise'])
+    .order('applied_at', { ascending: true })) : null
+  const pStaffApps = isManagement ? Promise.resolve(supabase
+    .from('staff_applications')
+    .select('id, status, applied_at, people(full_name)')
+    .eq('organization_id', orgId)
+    .in('status', ['pendente', 'em_analise'])
+    .order('applied_at', { ascending: true })) : null
+  const pPendingReqs = isManagement ? Promise.resolve(Promise.all([
+    supabase
+      .from('ministry_pending_requests')
+      .select('id, request_type, notes, created_at, ministry_id, requested_by, person_id, ministries(name), people(full_name), ministry_roles(name)')
+      .eq('organization_id', orgId)
+      .eq('status', 'pendente')
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('school_pending_requests')
+      .select('id, role, notes, created_at, school_id, requested_by, person_id, schools(name), people(full_name)')
+      .eq('organization_id', orgId)
+      .eq('status', 'pendente')
+      .order('created_at', { ascending: true }),
+  ])) : null
+  const pOpenProcesses = isManagement ? getOpenProcesses(orgId, slug) : Promise.resolve([] as Awaited<ReturnType<typeof getOpenProcesses>>)
+  const pServiceReqs = (isManagement || isHospitalidade || seesDepartmentServices) ? (() => {
+    let q = sbEarly
+      .from('service_requests')
+      .select('id, subject, request_type, target_department, description, status, created_at, requester_role, requester_id, requested_arrival_date, requested_departure_date, staff_application_id, school_application_id')
+      .eq('organization_id', orgId)
+      .in('status', ['pendente', 'em_analise'])
+      .order('created_at', { ascending: true })
+    if (!isManagement) q = q.in('target_department', myDepts.length > 0 ? myDepts : ['hospitalidade'])
+    return Promise.resolve(q)
+  })() : null
+  const pMealOrders = (isManagement || isSecretaria) ? Promise.resolve(sbEarly
+    .from('kitchen_meal_consumers')
+    .select('purchase_group_id, requested_by, consumer_name, meal_date, selected_meals, final_amount, notes, created_at, payment_proof_path, payment_proof_name, payment_proof_uploaded_at, payment_proof_requested_at, payment_proof_request_message')
+    .eq('organization_id', orgId)
+    .eq('payment_status', 'pending')
+    .order('created_at', { ascending: false })) : null
+  const pSelfMeal = (canBuyMeals && !!user) ? Promise.resolve(sbEarly
+    .from('kitchen_meal_consumers')
+    .select('purchase_group_id, meal_date, selected_meals, final_amount, payment_proof_requested_at, payment_proof_uploaded_at, payment_proof_request_message')
+    .eq('organization_id', orgId)
+    .eq('requested_by', user?.id ?? '')
+    .eq('payment_status', 'pending')
+    .not('payment_proof_requested_at', 'is', null)
+    .order('payment_proof_requested_at', { ascending: false })) : null
+
   // ── Ministério do lider_ministerio ─────────────────────────────────────────
   let liderMinisterioMinistrioId: string | null = null
   let liderMinisterioMinistrioNome: string | null = null
@@ -180,7 +242,6 @@ export default async function PendentesPage({ params, searchParams }: Props) {
 
   // ── 1. Pré-inscrições ────────────────────────────────────────────────────────
   if (isManagement || isLiderEted) {
-    const sbAdmin = createAdminClient()
     type InterestRaw = {
       id: string; full_name: string; email: string | null; phone: string | null
       message: string | null; status: string; created_at: string
@@ -188,12 +249,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
       school_classes: { name: string } | null
     }
 
-    const { data: interests } = await sbAdmin
-      .from('school_interest_forms')
-      .select('id, full_name, email, phone, message, status, created_at, schools(id, name), school_classes(name)')
-      .eq('organization_id', orgId)
-      .not('status', 'in', '("convertido","descartado")')
-      .order('created_at', { ascending: true })
+    const { data: interests } = await pInterests!
 
     for (const r of ((interests ?? []) as unknown as InterestRaw[])) {
       const escola = r.schools as { id: string; name: string } | null
@@ -222,12 +278,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
       people: { full_name: string } | null
       schools: { id: string; name: string } | null
     }
-    const { data: studentApps } = await supabase
-      .from('student_applications')
-      .select('id, status, applied_at, people(full_name), schools(id, name)')
-      .eq('organization_id', orgId)
-      .in('status', ['pendente', 'em_analise'])
-      .order('applied_at', { ascending: true })
+    const { data: studentApps } = await pStudentApps!
 
     for (const r of ((studentApps ?? []) as unknown as StudentAppRaw[])) {
       if (isLiderEted) {
@@ -252,12 +303,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
       id: string; status: string; applied_at: string
       people: { full_name: string } | null
     }
-    const { data: staffApps } = await supabase
-      .from('staff_applications')
-      .select('id, status, applied_at, people(full_name)')
-      .eq('organization_id', orgId)
-      .in('status', ['pendente', 'em_analise'])
-      .order('applied_at', { ascending: true })
+    const { data: staffApps } = await pStaffApps!
 
     for (const r of ((staffApps ?? []) as unknown as StaffAppRaw[])) {
       const statusInfo = STATUS_LABELS[r.status] ?? { label: r.status, color: 'bg-gray-100 text-gray-500' }
@@ -296,20 +342,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
   let ministryRequests: MinistryReqRaw[] = []
   let schoolRequests: SchoolReqRaw[] = []
   if (isManagement) {
-    const [{ data: mrData }, { data: srData }] = await Promise.all([
-      supabase
-        .from('ministry_pending_requests')
-        .select('id, request_type, notes, created_at, ministry_id, requested_by, person_id, ministries(name), people(full_name), ministry_roles(name)')
-        .eq('organization_id', orgId)
-        .eq('status', 'pendente')
-        .order('created_at', { ascending: true }),
-      supabase
-        .from('school_pending_requests')
-        .select('id, role, notes, created_at, school_id, requested_by, person_id, schools(name), people(full_name)')
-        .eq('organization_id', orgId)
-        .eq('status', 'pendente')
-        .order('created_at', { ascending: true }),
-    ])
+    const [{ data: mrData }, { data: srData }] = await pPendingReqs!
     ministryRequests = (mrData ?? []) as unknown as MinistryReqRaw[]
     schoolRequests = (srData ?? []) as unknown as SchoolReqRaw[]
   }
@@ -319,7 +352,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
   // ação em si (Aprovar/Recusar) fica na página da unidade de origem
   // (escolas/[id]/equipe ou ministerios/[id]/equipe). Gestão não vê esta
   // lista: acompanha tudo pelo card roxo de Processos (ver lib/processes).
-  const openProcesses = isManagement ? await getOpenProcesses(orgId, slug) : []
+  const openProcesses = await pOpenProcesses
   type StaffLoanRaw = {
     id: string; person_id: string
     from_unit_type: string; from_school_id: string | null; from_ministry_id: string | null
@@ -414,15 +447,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
   }
   let serviceRequests: ServiceReqRaw[] = []
   if (isManagement || isHospitalidade || seesDepartmentServices) {
-    const sbAdmin = createAdminClient()
-    let q = sbAdmin
-      .from('service_requests')
-      .select('id, subject, request_type, target_department, description, status, created_at, requester_role, requester_id, requested_arrival_date, requested_departure_date, staff_application_id, school_application_id')
-      .eq('organization_id', orgId)
-      .in('status', ['pendente', 'em_analise'])
-      .order('created_at', { ascending: true })
-    if (!isManagement) q = q.in('target_department', myDepts.length > 0 ? myDepts : ['hospitalidade'])
-    const { data } = await q
+    const { data } = await pServiceReqs!
     serviceRequests = (data ?? []) as unknown as ServiceReqRaw[]
   }
 
@@ -527,8 +552,11 @@ export default async function PendentesPage({ params, searchParams }: Props) {
   ].filter(Boolean))]
   const requesterMap = new Map<string, { name: string; email: string; phone: string | null }>()
   const userEmails = new Map<string, string>()
-  for (const requesterId of requesterIds) {
-    const { data } = await createAdminClient().auth.admin.getUserById(requesterId)
+  const requesterUsers = await Promise.all(requesterIds.map(async requesterId => ({
+    requesterId,
+    data: (await createAdminClient().auth.admin.getUserById(requesterId)).data,
+  })))
+  for (const { requesterId, data } of requesterUsers) {
     const email = data.user?.email ?? '—'
     if (data.user?.email) userEmails.set(requesterId, data.user.email)
     if (data.user) {
@@ -637,12 +665,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
     }>
   }> = []
   if (isManagement || isSecretaria) {
-    const { data } = await createAdminClient()
-      .from('kitchen_meal_consumers')
-      .select('purchase_group_id, requested_by, consumer_name, meal_date, selected_meals, final_amount, notes, created_at, payment_proof_path, payment_proof_name, payment_proof_uploaded_at, payment_proof_requested_at, payment_proof_request_message')
-      .eq('organization_id', orgId)
-      .eq('payment_status', 'pending')
-      .order('created_at', { ascending: false })
+    const { data } = await pMealOrders!
     const grouped = ((data ?? []) as MealPendingRow[]).reduce<Record<string, typeof pendingMealOrders[number] & { proofPath?: string | null }>>((acc, row) => {
       const current = acc[row.purchase_group_id] ?? {
         purchase_group_id: row.purchase_group_id,
@@ -810,14 +833,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
     message: string | null
   }> = []
   if (canBuyMeals && user) {
-    const { data } = await createAdminClient()
-      .from('kitchen_meal_consumers')
-      .select('purchase_group_id, meal_date, selected_meals, final_amount, payment_proof_requested_at, payment_proof_uploaded_at, payment_proof_request_message')
-      .eq('organization_id', orgId)
-      .eq('requested_by', user.id)
-      .eq('payment_status', 'pending')
-      .not('payment_proof_requested_at', 'is', null)
-      .order('payment_proof_requested_at', { ascending: false })
+    const { data } = await pSelfMeal!
     selfMealProofRequests = Object.values(((data ?? []) as SelfMealProofRow[]).reduce<Record<string, typeof selfMealProofRequests[number]>>((acc, row) => {
       if (!row.payment_proof_requested_at) return acc
       if (row.payment_proof_uploaded_at && new Date(row.payment_proof_uploaded_at) >= new Date(row.payment_proof_requested_at)) return acc
