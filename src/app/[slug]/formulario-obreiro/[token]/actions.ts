@@ -1,6 +1,7 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import { seedDefaultBackgroundChecks } from '@/lib/background-checks/defaults'
 import { getOrCreateReferenceForm, buildReferenceUrl } from '@/lib/staff/referenceForms'
 import { basicImageSanity } from '@/lib/documents/basicImageSanity'
 import { classifyDocument, type DocumentKind } from '@/lib/documents/classifyDocument'
@@ -256,42 +257,13 @@ export async function enviarFormularioObreiro(slug: string, token: string): Prom
   }
 
   // Pré-popula a checklist padrão de verificação de antecedentes (varia por
-  // nacionalidade), pra já chegar pronta pro DH conferir.
+  // nacionalidade), pra já chegar pronta pro DH conferir. Falha aqui não
+  // pode travar o envio do candidato: o DH também cria a lista pelo card.
   const formSections = app.form_data as Record<string, Record<string, string>> ?? {}
   if (appFull) {
-    const { data: existingChecks } = await sb
-      .from('background_checks')
-      .select('id')
-      .eq('staff_application_id', app.id)
-      .limit(1)
-    if (!existingChecks?.length) {
-      const isBrasileiro = formSections.s2?.is_brasileiro !== 'nao'
-      const checkTypes = isBrasileiro
-        ? ['pf_federal', 'ssp_estadual', 'autodeclaracao_conduta', 'referencia_conduta_menores']
-        : ['police_clearance_estrangeiro', 'autodeclaracao_conduta', 'referencia_conduta_menores']
-      // "Autodeclaração de conduta" já foi respondida pelo próprio candidato no
-      // formulário (checkbox obrigatório decl_sem_condenacao_menor, seção 8) —
-      // não faz sentido o DH preencher de novo, então já entra aprovada.
-      const today = new Date().toISOString().slice(0, 10)
-      await sb.from('background_checks').insert(checkTypes.map(check_type => (
-        check_type === 'autodeclaracao_conduta'
-          ? {
-              organization_id: appFull.organization_id,
-              staff_application_id: app.id,
-              person_id: appFull.person_id,
-              check_type,
-              status: 'aprovado',
-              issued_at: today,
-              notes: 'Autodeclarado pelo(a) candidato(a) no formulário de inscrição.',
-            }
-          : {
-              organization_id: appFull.organization_id,
-              staff_application_id: app.id,
-              person_id: appFull.person_id,
-              check_type,
-            }
-      )))
-    }
+    try {
+      await seedDefaultBackgroundChecks(sb, { id: app.id, organization_id: appFull.organization_id, person_id: appFull.person_id, form_data: appFull.form_data })
+    } catch { /* já registrado no log pelo helper */ }
   }
 
   await enviarPedidosDeReferencia(sb, slug, app.id, app.organization_id, appFull ?? null, formSections)

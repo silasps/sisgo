@@ -25,3 +25,11 @@ export function obreiroStagesFrom(f: {
 }): Stage[] {
   return stagesFromFlags(OBREIRO_STAGE_LABELS, [true, f.formSubmitted, f.pastorDone, f.bgDone, f.hospedagemDone, f.approved])
 }
+
+// Seção da tela da candidatura (formulario-obreiro/[id]) onde se resolve cada
+// etapa — o "Detalhes →" do card leva direto pra ela.
+export const OBREIRO_STAGE_ANCHOR: Record<string, string> = {
+  'Recomendação do pastor': '#referencias',
+  'Verificação de antecedentes': '#antecedentes',
+  'Hospedagem': '#hospitalidade',
+}

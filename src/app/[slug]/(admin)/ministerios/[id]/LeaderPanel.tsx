@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { SearchableSelectModal } from '@/components/ui/SearchableSelectModal'
@@ -71,7 +72,7 @@ export async function LeaderPanel({ slug, ministryId, orgId, canAssignLeader }: 
     <div className="hidden lg:block bg-white rounded-xl border border-gray-200 p-4">
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Líder</h3>
-        <a href={`/${slug}/ministerios/${ministryId}/equipe#lideranca`} className="text-[11px] font-medium text-brand-600 hover:underline">Aba Equipe →</a>
+        <Link href={`/${slug}/ministerios/${ministryId}/equipe#lideranca`} className="text-[11px] font-medium text-brand-600 hover:underline">Aba Equipe →</Link>
       </div>
       {leaders.length > 0 ? (
         <ul className="space-y-1.5">

@@ -1,6 +1,7 @@
 'use client'
 
 import Link, { useLinkStatus } from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 import type { Stage } from './pipelineStages'
 
@@ -16,6 +17,7 @@ function DetalhesLabel() {
 }
 
 export function PipelineStepper({ stages, href, size = 'sm' }: { stages: Stage[]; href?: string; size?: 'sm' | 'md' }) {
+  const router = useRouter()
   const total = stages.length
   const doneCount = stages.filter(s => s.status === 'done').length
   const currentIndex = stages.findIndex(s => s.status === 'current')
@@ -55,6 +57,10 @@ export function PipelineStepper({ stages, href, size = 'sm' }: { stages: Stage[]
   return (
     <Link
       href={href}
+      // Carrega a tela de detalhes já na intenção do clique (mouse em cima /
+      // dedo encostando): quando o clique chega, boa parte já veio.
+      onMouseEnter={() => router.prefetch(href)}
+      onTouchStart={() => router.prefetch(href)}
       onClick={e => e.stopPropagation()}
       className="group flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 hover:opacity-80 transition-opacity"
       title="Ver e gerenciar esta etapa"

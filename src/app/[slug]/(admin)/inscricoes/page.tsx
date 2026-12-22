@@ -1612,10 +1612,19 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       .map(i => i.staffApplicationId as string)
 
     if (obreiroAppIds.length > 0) {
-      const { data: checks } = await sb
-        .from('background_checks')
-        .select('id, staff_application_id, check_type, country, status, issued_at, expires_at, notes, flagged_concern')
-        .in('staff_application_id', obreiroAppIds)
+      // Antecedentes, avanços manuais e hospedagem: as três juntas.
+      const [{ data: checks }, { data: advances }, { data: hospRequests }] = await Promise.all([
+        sb.from('background_checks')
+          .select('id, staff_application_id, check_type, country, status, issued_at, expires_at, notes, flagged_concern')
+          .in('staff_application_id', obreiroAppIds),
+        sb.from('pipeline_stage_advances')
+          .select('application_id, to_stage').eq('application_type', 'obreiro').in('application_id', obreiroAppIds),
+        sb.from('service_requests')
+          .select('staff_application_id, status, requested_arrival_date, requested_departure_date, created_at')
+          .eq('request_type', 'hospedagem_obreiro')
+          .in('staff_application_id', obreiroAppIds)
+          .order('created_at', { ascending: false }),
+      ])
 
       type CheckRow = { id: string; staff_application_id: string; check_type: string; country: string | null; status: string; issued_at: string | null; expires_at: string | null; notes: string | null; flagged_concern: boolean }
       const summaries = new Map<string, BgCheckSummary>()
@@ -1640,8 +1649,6 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
 
       // Avanço manual de etapa (tela da candidatura) — sem isso o card ficava
       // parado numa etapa que a candidatura já mostra como concluída.
-      const { data: advances } = await sb.from('pipeline_stage_advances')
-        .select('application_id, to_stage').eq('application_type', 'obreiro').in('application_id', obreiroAppIds)
       const advancedByApp = new Map<string, string[]>()
       for (const a of (advances ?? []) as Array<{ application_id: string; to_stage: string }>) {
         advancedByApp.set(a.application_id, [...(advancedByApp.get(a.application_id) ?? []), a.to_stage])
@@ -1649,13 +1656,6 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       for (const item of items) {
         if (item.tipo === 'obreiro' && item.staffApplicationId) item.advancedStages = advancedByApp.get(item.staffApplicationId)
       }
-
-      const { data: hospRequests } = await sb
-        .from('service_requests')
-        .select('staff_application_id, status, requested_arrival_date, requested_departure_date, created_at')
-        .eq('request_type', 'hospedagem_obreiro')
-        .in('staff_application_id', obreiroAppIds)
-        .order('created_at', { ascending: false })
 
       const hospByApp = new Map<string, { status: string; arrivalDate: string | null; departureDate: string | null }>()
       for (const h of (hospRequests ?? []) as Array<{ staff_application_id: string; status: string; requested_arrival_date: string | null; requested_departure_date: string | null }>) {

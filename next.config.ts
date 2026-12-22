@@ -20,6 +20,16 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
   },
   experimental: {
+    // Cache das telas no navegador: voltar para uma tela visitada há menos de
+    // 30s (lista ↔ detalhes, troca de aba) aparece na hora, sem skeleton nem
+    // nova ida ao servidor. Toda Server Action com revalidatePath e todo
+    // router.refresh() limpam esse cache, então o que a própria pessoa muda
+    // aparece sempre atualizado. `static` (60s, o padrão era 5 min) é quanto
+    // vale uma tela pré-carregada pelo hover do link.
+    staleTimes: {
+      dynamic: 30,
+      static: 60,
+    },
     serverActions: {
       // Seções de documentos enviam vários arquivos numa única action (até
       // 10MB cada, já validado em código) — com 10mb total, 4-5 arquivos

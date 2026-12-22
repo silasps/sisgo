@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
 import { Crown, Loader2, Search, UserPlus, Repeat } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
+import { ScrollToHash } from '@/components/ui/ScrollToHash'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import type { LeaderCandidate, LeadershipUnit, UnitLeader } from '@/lib/units/leadership'
 import { definirLiderUnidade, removerLiderUnidade } from '@/lib/units/leadershipActions'
@@ -86,6 +87,8 @@ export function UnitLeadershipCard({ orgId, slug, unit, unitName, leaders, candi
 
   return (
     <section id="lideranca" className="scroll-mt-20 rounded-xl border border-gray-200 bg-white p-5">
+      {/* Links "Aba Equipe →" chegam com #lideranca por navegação do Next (sem recarregar a página). */}
+      <ScrollToHash />
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="flex items-center gap-1.5 text-sm font-semibold text-gray-900"><Crown className="size-4 text-amber-500" /> Liderança</h2>

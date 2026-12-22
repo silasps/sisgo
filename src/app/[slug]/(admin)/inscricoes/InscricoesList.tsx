@@ -8,7 +8,8 @@ import { Modal } from '@/components/ui/Modal'
 import { RecusarModal, ExcluirModal } from './RecusarModal'
 import { DisponibilizarFormularioButton } from './DisponibilizarFormularioButton'
 import { PipelineStepper } from '@/components/inscricoes/PipelineStepper'
-import { stagesFromFlags, obreiroStagesFrom } from '@/components/inscricoes/pipelineStages'
+import { stagesFromFlags, obreiroStagesFrom, OBREIRO_STAGE_ANCHOR } from '@/components/inscricoes/pipelineStages'
+import Link from 'next/link'
 import BackgroundChecksSection, { type BackgroundCheck } from './formulario-obreiro/[id]/BackgroundChecksSection'
 import { solicitarHospedagemObreiro, reenviarEmailFormularioObreiro } from './formulario-obreiro/[id]/actions'
 import { toast } from 'sonner'
@@ -837,8 +838,11 @@ export function InscricoesList({
             const isObreiroTrack = item.tipo === 'obreiro' || item.tipo === 'pre_inscricao_obreiro'
             const isAlunoTrack = item.tipo === 'pre_inscricao'
             const stepperStages = isObreiroTrack ? obreiroStages(item) : isAlunoTrack ? alunoStages(item) : null
+            const stepperCurrent = stepperStages?.find(s => s.status === 'current')?.label
+            // "Detalhes →" já cai na seção da etapa atual (ex. antecedentes), não no topo.
+            const stageAnchor = isObreiroTrack && stepperCurrent ? OBREIRO_STAGE_ANCHOR[stepperCurrent] ?? '' : ''
             const stepperHref = isObreiroTrack && item.staffApplicationId
-              ? `/${slug}/inscricoes/formulario-obreiro/${item.staffApplicationId}`
+              ? `/${slug}/inscricoes/formulario-obreiro/${item.staffApplicationId}${stageAnchor}`
               : isAlunoTrack && item.applicationId
               ? `/${slug}/inscricoes/formulario/${item.applicationId}`
               : undefined
@@ -1447,9 +1451,9 @@ export function InscricoesList({
                             <div className="col-span-2 rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-800">
                               ⚠ Verificação de antecedentes reprovada ou sinalizada como preocupante — revise em{' '}
                               {item.staffApplicationId && (
-                                <a href={`/${slug}/inscricoes/formulario-obreiro/${item.staffApplicationId}`} className="underline font-semibold">
+                                <Link href={`/${slug}/inscricoes/formulario-obreiro/${item.staffApplicationId}#antecedentes`} className="underline font-semibold">
                                   ver formulário
-                                </a>
+                                </Link>
                               )}{' '}antes de finalizar.
                             </div>
                           )}
@@ -1457,19 +1461,19 @@ export function InscricoesList({
                             <div className="col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
                               Verificação de antecedentes: {bg!.total - bg!.pendentes} de {bg!.total} concluídas.{' '}
                               {item.staffApplicationId && (
-                                <a href={`/${slug}/inscricoes/formulario-obreiro/${item.staffApplicationId}`} className="underline font-semibold">
+                                <Link href={`/${slug}/inscricoes/formulario-obreiro/${item.staffApplicationId}#antecedentes`} className="underline font-semibold">
                                   Dar OK ou comentar cada verificação →
-                                </a>
+                                </Link>
                               )}
                             </div>
                           )}
                           {/* Aprovação só pela tela da candidatura: lá tem a confirmação
                               e a justificativa obrigatória de cada pendência. */}
                           {item.staffApplicationId && (
-                            <a href={`/${slug}/inscricoes/formulario-obreiro/${item.staffApplicationId}?aprovar=1`}
+                            <Link href={`/${slug}/inscricoes/formulario-obreiro/${item.staffApplicationId}?aprovar=1`}
                               className="col-span-2 block w-full text-center text-xs px-3 py-2 border rounded-lg transition-colors font-medium bg-green-50 border-green-200 text-green-700 hover:bg-green-100">
                               Revisar e aprovar →
-                            </a>
+                            </Link>
                           )}
                         </>
                       )}

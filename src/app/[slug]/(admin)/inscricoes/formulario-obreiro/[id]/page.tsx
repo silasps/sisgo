@@ -20,6 +20,7 @@ import { HospedagemSolicitacaoCard } from './HospedagemSolicitacaoCard'
 import { HospedagemGate } from './HospedagemGate'
 import { avancarEtapaObreiro, reenviarLinkFormularioObreiro, reenviarEmailFormularioObreiro, editarEmailInteresseObreiro, validarReadmissaoLider } from './actions'
 import { RefreshOnFocus } from '@/components/ui/RefreshOnFocus'
+import { ScrollToHash } from '@/components/ui/ScrollToHash'
 import { StickyPageHeader } from '@/components/inscricoes/StickyPageHeader'
 import { SectionCard } from '@/components/inscricoes/SectionCard'
 import { getPersonFinanceSummary, type PersonFinanceSummary } from '@/lib/finance/personFinanceStatus'
@@ -439,18 +440,14 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) notFound()
 
-  const { data: org } = await supabase
-    .from('organizations')
-    .select('id')
-    .eq('slug', slug)
-    .single()
+  // Consultas independentes vão juntas (Promise.all): cada ida ao banco é uma
+  // viagem de rede, e em fila elas somavam segundos na abertura da tela.
+  const [{ data: org }, { data: orgUsers }] = await Promise.all([
+    supabase.from('organizations').select('id').eq('slug', slug).single(),
+    supabase.from('organization_users').select('organization_id, roles(name)').eq('user_id', user.id).eq('active', true),
+  ])
   if (!org) notFound()
 
-  const { data: orgUsers } = await supabase
-    .from('organization_users')
-    .select('organization_id, roles(name)')
-    .eq('user_id', user.id)
-    .eq('active', true)
   const memberships = (orgUsers ?? []) as unknown as Array<{ organization_id: string | null; roles: { name: string } | null }>
   const superadminRow = memberships.find(r => r.roles?.name === 'superadmin')
   const currentOrgRow = memberships.find(r => r.organization_id === org.id)
@@ -483,92 +480,11 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const allowed = await canReviewStaffApplication({ userId: user.id, orgId: org.id, role: userRole, preview }, app.school_id, app.ministry_id)
   if (!allowed) notFound()
 
-  // Passagens por outras instituições do SISGO + CPF duplicado aqui: só a
-  // gestão (quem decide a entrada). Ver lib/people/crossOrgHistory.ts.
-  const crossOrg = canManageChecks
-    ? await loadCrossOrgForApplication({
-      organizationId: app.organization_id, applicationType: 'obreiro', applicationId: app.id,
-      personId: app.person_id, formData: app.form_data, submitted: app.status !== 'rascunho', slug,
-    })
-    : { places: [], sameOrgPeople: [] }
-
-  let wasStudentBefore = false
-  let exAlunoFinanceSummary: PersonFinanceSummary | null = null
-  if (canManageChecks && app.person_id) {
-    const [{ data: priorStudentProfile }, summary] = await Promise.all([
-      sb.from('student_profiles').select('id').eq('person_id', app.person_id).limit(1).maybeSingle(),
-      getPersonFinanceSummary(app.organization_id, app.person_id),
-    ])
-    wasStudentBefore = !!priorStudentProfile
-    exAlunoFinanceSummary = summary
-  }
-
-  let skippedByName: string | null = null
-  if (app.pastor_reference_skipped_by) {
-    const { data: skipUser } = await sb.auth.admin.getUserById(app.pastor_reference_skipped_by)
-    skippedByName = (skipUser.user?.user_metadata?.full_name as string | undefined) ?? skipUser.user?.email ?? null
-  }
-
-  let editedByName: string | null = null
-  if (app.edited_by) {
-    const { data: editUser } = await sb.auth.admin.getUserById(app.edited_by)
-    editedByName = (editUser.user?.user_metadata?.full_name as string | undefined) ?? editUser.user?.email ?? null
-  }
-
-  let hospedagemSkippedByName: string | null = null
-  if (app.hospedagem_skipped_by) {
-    const { data: skipUser } = await sb.auth.admin.getUserById(app.hospedagem_skipped_by)
-    hospedagemSkippedByName = (skipUser.user?.user_metadata?.full_name as string | undefined) ?? skipUser.user?.email ?? null
-  }
-
   const formData = (app.form_data as Record<string, unknown>) ?? {}
   const ministry = app.ministries as unknown as { name: string } | null
   const preform = app.staff_interest_forms as unknown as { id?: string; full_name?: string; email?: string; phone?: string; language?: string | null } | null
   const pessoa = app.people as unknown as { full_name: string } | null
   const nomeCandidato = (formData.s2 as Record<string, string> | undefined)?.nome ?? preform?.full_name ?? pessoa?.full_name ?? '—'
-
-  // Veio do pedido de um aluno da ETED (migration 178): mostra o parecer do
-  // líder da escola, que foi dado antes de chegar aqui.
-  let studentRequest: (Awaited<ReturnType<typeof getStaffRequestsByIds>> extends Map<string, infer V> ? V : never) | null = null
-  let studentRequestDestination = ''
-  if (app.interest_form_id) {
-    const { data: sif } = await sb.from('staff_interest_forms').select('student_staff_request_id').eq('id', app.interest_form_id).maybeSingle()
-    const reqId = (sif as { student_staff_request_id: string | null } | null)?.student_staff_request_id
-    if (reqId) {
-      studentRequest = (await getStaffRequestsByIds([reqId])).get(reqId) ?? null
-      if (studentRequest) studentRequestDestination = (await destinationLabels([studentRequest]))(studentRequest)
-    }
-  }
-
-  // Readmissão: já foi obreiro aqui; dados recuperados do último cadastro e
-  // a liderança precisa validar o retorno de novo (ver staffApplicationInvite).
-  const readmissao = getReadmission(app.form_data)
-  type LastTermination = { created_at: string; last_unit_label: string | null }
-  let readmLastTermination = null as LastTermination | null
-  let readmLeaderName: string | null = null
-  let canValidateReadmission = false
-  if (readmissao) {
-    const [{ data: lastTerm }, leaderUser] = await Promise.all([
-      app.person_id
-        ? sb.from('staff_terminations').select('created_at, last_unit_label').eq('organization_id', app.organization_id)
-          .eq('person_id', app.person_id).order('created_at', { ascending: false }).limit(1).maybeSingle()
-        : Promise.resolve({ data: null }),
-      app.leader_accepted_by ? sb.auth.admin.getUserById(app.leader_accepted_by) : Promise.resolve(null),
-    ])
-    readmLastTermination = lastTerm as LastTermination | null
-    readmLeaderName = (leaderUser?.data.user?.user_metadata?.full_name as string | undefined) ?? leaderUser?.data.user?.email ?? null
-    if (!app.leader_accepted_at) {
-      canValidateReadmission = ['superadmin', 'admin_base', 'lider_base'].includes(userRole)
-      if (!canValidateReadmission && app.ministry_id) {
-        const { count } = await sb.from('ministry_leaders').select('id', { count: 'exact', head: true }).eq('ministry_id', app.ministry_id).eq('user_id', user.id)
-        canValidateReadmission = (count ?? 0) > 0
-      }
-      if (!canValidateReadmission && app.school_id) {
-        const { count } = await sb.from('school_leaders').select('id', { count: 'exact', head: true }).eq('school_id', app.school_id).eq('user_id', user.id)
-        canValidateReadmission = (count ?? 0) > 0
-      }
-    }
-  }
 
   const DOCUMENT_LABELS: Record<string, string> = {
     doc_foto: 'Foto pessoal',
@@ -580,20 +496,131 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   }
   const s3Docs = (formData.s3 as Record<string, { path?: string; name?: string; type?: string }> | undefined) ?? {}
   const s10Docs = (formData.s10 as Record<string, { path?: string; name?: string; type?: string }> | undefined) ?? {}
-  const documentEntries = await Promise.all(
-    [...Object.entries(s3Docs), ...Object.entries(s10Docs)]
-      .filter(([, doc]) => !!doc?.path)
-      .map(async ([key, doc]) => {
-        const { data } = await sb.storage.from('staff-application-documents').createSignedUrl(doc.path!, 60 * 60)
-        return { key, label: DOCUMENT_LABELS[key] ?? key, doc, url: data?.signedUrl ?? null }
-      })
-  )
 
-  const { data: refs } = await sb
-    .from('reference_forms')
-    .select('type, status, form_data')
-    .eq('staff_application_id', id)
-    .order('created_at', { ascending: true })
+  async function userDisplayName(userId: string | null): Promise<string | null> {
+    if (!userId) return null
+    const { data } = await sb.auth.admin.getUserById(userId)
+    return (data.user?.user_metadata?.full_name as string | undefined) ?? data.user?.email ?? null
+  }
+
+  // Readmissão: já foi obreiro aqui; dados recuperados do último cadastro e
+  // a liderança precisa validar o retorno de novo (ver staffApplicationInvite).
+  const readmissao = getReadmission(app.form_data)
+  type LastTermination = { created_at: string; last_unit_label: string | null }
+  const isLiderMinisterio = userRole === 'lider_ministerio'
+
+  // Tudo daqui pra baixo só depende da candidatura já carregada: vai junto,
+  // em paralelo, em vez de uma consulta esperando a outra.
+  const [
+    crossOrg,
+    exAluno,
+    [skippedByName, editedByName, hospedagemSkippedByName],
+    studentReq,
+    readm,
+    documentEntries,
+    { data: refs },
+    leaderMinistryId,
+    { data: hospRequest },
+    { data: backgroundChecks },
+    stageAdvances,
+  ] = await Promise.all([
+    // Passagens por outras instituições do SISGO + CPF duplicado aqui: só a
+    // gestão (quem decide a entrada). Ver lib/people/crossOrgHistory.ts.
+    canManageChecks
+      ? loadCrossOrgForApplication({
+        organizationId: app.organization_id, applicationType: 'obreiro', applicationId: app.id,
+        personId: app.person_id, formData: app.form_data, submitted: app.status !== 'rascunho', slug,
+      })
+      : Promise.resolve({ places: [], sameOrgPeople: [] } as Awaited<ReturnType<typeof loadCrossOrgForApplication>>),
+    (async () => {
+      if (!canManageChecks || !app.person_id) return { wasStudentBefore: false, summary: null as PersonFinanceSummary | null }
+      const [{ data: priorStudentProfile }, summary] = await Promise.all([
+        sb.from('student_profiles').select('id').eq('person_id', app.person_id).limit(1).maybeSingle(),
+        getPersonFinanceSummary(app.organization_id, app.person_id),
+      ])
+      return { wasStudentBefore: !!priorStudentProfile, summary }
+    })(),
+    Promise.all([
+      userDisplayName(app.pastor_reference_skipped_by),
+      userDisplayName(app.edited_by),
+      userDisplayName(app.hospedagem_skipped_by),
+    ]),
+    // Veio do pedido de um aluno da ETED (migration 178): mostra o parecer do
+    // líder da escola, que foi dado antes de chegar aqui.
+    (async () => {
+      if (!app.interest_form_id) return { request: null, destination: '' }
+      const { data: sif } = await sb.from('staff_interest_forms').select('student_staff_request_id').eq('id', app.interest_form_id).maybeSingle()
+      const reqId = (sif as { student_staff_request_id: string | null } | null)?.student_staff_request_id
+      if (!reqId) return { request: null, destination: '' }
+      const request = (await getStaffRequestsByIds([reqId])).get(reqId) ?? null
+      return { request, destination: request ? (await destinationLabels([request]))(request) : '' }
+    })(),
+    (async () => {
+      const empty = { lastTermination: null as LastTermination | null, leaderName: null as string | null, canValidate: false }
+      if (!readmissao) return empty
+      const [{ data: lastTerm }, leaderName] = await Promise.all([
+        app.person_id
+          ? sb.from('staff_terminations').select('created_at, last_unit_label').eq('organization_id', app.organization_id)
+            .eq('person_id', app.person_id).order('created_at', { ascending: false }).limit(1).maybeSingle()
+          : Promise.resolve({ data: null }),
+        userDisplayName(app.leader_accepted_by),
+      ])
+      let canValidate = false
+      if (!app.leader_accepted_at) {
+        canValidate = ['superadmin', 'admin_base', 'lider_base'].includes(userRole)
+        if (!canValidate) {
+          const [ministryLeader, schoolLeader] = await Promise.all([
+            app.ministry_id
+              ? sb.from('ministry_leaders').select('id', { count: 'exact', head: true }).eq('ministry_id', app.ministry_id).eq('user_id', user.id)
+              : Promise.resolve({ count: 0 }),
+            app.school_id
+              ? sb.from('school_leaders').select('id', { count: 'exact', head: true }).eq('school_id', app.school_id).eq('user_id', user.id)
+              : Promise.resolve({ count: 0 }),
+          ])
+          canValidate = (ministryLeader.count ?? 0) > 0 || (schoolLeader.count ?? 0) > 0
+        }
+      }
+      return { lastTermination: lastTerm as LastTermination | null, leaderName, canValidate }
+    })(),
+    Promise.all(
+      [...Object.entries(s3Docs), ...Object.entries(s10Docs)]
+        .filter(([, doc]) => !!doc?.path)
+        .map(async ([key, doc]) => {
+          const { data } = await sb.storage.from('staff-application-documents').createSignedUrl(doc.path!, 60 * 60)
+          return { key, label: DOCUMENT_LABELS[key] ?? key, doc, url: data?.signedUrl ?? null }
+        })
+    ),
+    sb.from('reference_forms')
+      .select('type, status, form_data')
+      .eq('staff_application_id', id)
+      .order('created_at', { ascending: true }),
+    (async () => {
+      if (!isLiderMinisterio) return null
+      if (preview?.ministryId) return preview.ministryId
+      const { data } = await supabase.from('ministry_leaders').select('ministry_id').eq('user_id', user.id).limit(1).single()
+      return (data?.ministry_id as string | undefined) ?? null
+    })(),
+    sb.from('service_requests')
+      .select('status, requested_arrival_date, requested_departure_date, description, resolution_notes')
+      .eq('staff_application_id', id)
+      .eq('request_type', 'hospedagem_obreiro')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    sb.from('background_checks')
+      .select('id, check_type, country, status, issued_at, expires_at, notes, flagged_concern')
+      .eq('staff_application_id', id)
+      .order('created_at', { ascending: true }),
+    getStageAdvances(sb, 'obreiro', id),
+  ])
+
+  const wasStudentBefore = exAluno.wasStudentBefore
+  const exAlunoFinanceSummary = exAluno.summary
+  const studentRequest = studentReq.request
+  const studentRequestDestination = studentReq.destination
+  const readmLastTermination = readm.lastTermination
+  const readmLeaderName = readm.leaderName
+  const canValidateReadmission = readm.canValidate
 
   const pastorRef = refs?.find(r => r.type === 'pastor')
   const amigoRef = refs?.find(r => r.type === 'amigo')
@@ -613,22 +640,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
     return years >= 0 && years < 18
   })()
 
-  const isLiderMinisterio = userRole === 'lider_ministerio'
-  let leaderMinistryId: string | null = null
-  if (isLiderMinisterio) {
-    leaderMinistryId = preview?.ministryId
-      ?? (await supabase.from('ministry_leaders').select('ministry_id').eq('user_id', user.id).limit(1).single()).data?.ministry_id ?? null
-  }
   const canRequestHospedagem = canManageChecks || (isLiderMinisterio && !!app.ministry_id && leaderMinistryId === app.ministry_id)
-
-  const { data: hospRequest } = await sb
-    .from('service_requests')
-    .select('status, requested_arrival_date, requested_departure_date, description, resolution_notes')
-    .eq('staff_application_id', id)
-    .eq('request_type', 'hospedagem_obreiro')
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
 
   const hospedagemResolved = hospRequest?.status === 'resolvido'
   const canHandoffHospedagem = canRequestHospedagem && hospedagemResolved
@@ -636,41 +648,34 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   let rooms: { id: string; name: string; floor: string | null; allocation_mode: string; beds: { id: string; label: string; status: string }[] }[] = []
   let existingAllocation: { roomName: string; bedLabel: string | null; checkIn: string; checkOut: string } | null = null
   if (canHandoffHospedagem) {
-    const { data: roomRows } = await sb
-      .from('rooms')
-      .select('id, name, allocation_mode, beds(id, label, status), floors(name)')
-      .eq('organization_id', app.organization_id)
-      .eq('status', 'ativo')
-      .order('display_order', { ascending: true })
-    rooms = ((roomRows ?? []) as unknown as Array<{ id: string; name: string; allocation_mode: string; beds: { id: string; label: string; status: string }[]; floors: { name: string } | null }>)
-      .map(r => ({ id: r.id, name: r.name, floor: r.floors?.name ?? null, allocation_mode: r.allocation_mode, beds: r.beds }))
-
     // O status "resolvido" da solicitação só diz que a hospitalidade
     // confirmou ter vaga — não garante que um quarto/cama já foi de fato
     // registrado (dado antigo, criado antes de existir a alocação
     // obrigatória, por exemplo). Checa se já existe alocação de verdade
     // antes de repetir o formulário de criação.
-    if (app.person_id) {
-      const { data: allocRow } = await sb
-        .from('room_allocations')
-        .select('check_in, check_out, rooms(name), beds(label)')
-        .eq('person_id', app.person_id)
-        .neq('status', 'cancelada')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle()
-      const alloc = allocRow as unknown as { check_in: string; check_out: string; rooms: { name: string } | null; beds: { label: string } | null } | null
-      if (alloc) {
-        existingAllocation = { roomName: alloc.rooms?.name ?? '—', bedLabel: alloc.beds?.label ?? null, checkIn: alloc.check_in, checkOut: alloc.check_out }
-      }
+    const [{ data: roomRows }, allocRes] = await Promise.all([
+      sb.from('rooms')
+        .select('id, name, allocation_mode, beds(id, label, status), floors(name)')
+        .eq('organization_id', app.organization_id)
+        .eq('status', 'ativo')
+        .order('display_order', { ascending: true }),
+      app.person_id
+        ? sb.from('room_allocations')
+          .select('check_in, check_out, rooms(name), beds(label)')
+          .eq('person_id', app.person_id)
+          .neq('status', 'cancelada')
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ])
+    rooms = ((roomRows ?? []) as unknown as Array<{ id: string; name: string; allocation_mode: string; beds: { id: string; label: string; status: string }[]; floors: { name: string } | null }>)
+      .map(r => ({ id: r.id, name: r.name, floor: r.floors?.name ?? null, allocation_mode: r.allocation_mode, beds: r.beds }))
+    const alloc = allocRes.data as unknown as { check_in: string; check_out: string; rooms: { name: string } | null; beds: { label: string } | null } | null
+    if (alloc) {
+      existingAllocation = { roomName: alloc.rooms?.name ?? '—', bedLabel: alloc.beds?.label ?? null, checkIn: alloc.check_in, checkOut: alloc.check_out }
     }
   }
-
-  const { data: backgroundChecks } = await sb
-    .from('background_checks')
-    .select('id, check_type, country, status, issued_at, expires_at, notes, flagged_concern')
-    .eq('staff_application_id', id)
-    .order('created_at', { ascending: true })
 
   const sectionData = Object.entries(formData)
     .filter(([k]) => k.startsWith('s'))
@@ -696,7 +701,6 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const defaultArrivalDate = hospRequest?.requested_arrival_date ?? candidateArrivalDate
   const defaultDepartureDate = hospRequest?.requested_departure_date ?? null
 
-  const stageAdvances = await getStageAdvances(sb, 'obreiro', id)
   const advancerNames = await resolveAdvancerNames(sb, stageAdvances)
   const advancedLabels = new Set(stageAdvances.map(a => a.to_stage))
   const STAGE_LABELS = ['Pré-inscrição', 'Formulário enviado', 'Recomendação do pastor', 'Verificação de antecedentes', 'Hospedagem', 'Aprovado']
@@ -758,6 +762,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   return (
     <>
       <RefreshOnFocus />
+      <ScrollToHash />
       <StickyPageHeader header={
       <header className="bg-white border-b border-gray-100 px-4 sm:px-6 py-4">
         <div className="max-w-3xl mx-auto flex items-center justify-between">

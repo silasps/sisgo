@@ -287,19 +287,20 @@ export default async function SlugLayout({ children, params }: Props) {
   const mustChangePassword = (user.user_metadata as Record<string, unknown> | null)?.must_change_password === true
   if (mustChangePassword) redirect(`/${slug}/primeiro-acesso`)
 
-  const { data: org } = await supabase
-    .from('organizations')
-    .select('id, name, active, logo_url, accent_color, department_assignments, role_accumulations, laundry_enabled, id_card_enabled')
-    .eq('slug', slug)
-    .single()
+  const [{ data: org }, { data: orgUsers }] = await Promise.all([
+    supabase
+      .from('organizations')
+      .select('id, name, active, logo_url, accent_color, department_assignments, role_accumulations, laundry_enabled, id_card_enabled')
+      .eq('slug', slug)
+      .single(),
+    supabase
+      .from('organization_users')
+      .select('organization_id, roles(name), extra_roles, organizations(slug, name)')
+      .eq('user_id', user.id)
+      .eq('active', true),
+  ])
 
   if (!org || !org.active) notFound()
-
-  const { data: orgUsers } = await supabase
-    .from('organization_users')
-    .select('organization_id, roles(name), extra_roles, organizations(slug, name)')
-    .eq('user_id', user.id)
-    .eq('active', true)
 
   const userOrgRows = (orgUsers ?? []) as unknown as Array<{
     organization_id: string | null
@@ -333,21 +334,22 @@ export default async function SlugLayout({ children, params }: Props) {
   const accumulatedRoles: string[] = roleAccumulations[role] ?? []
   const extraRoles: string[] = (currentOrgRow?.extra_roles as string[] | null) ?? []
 
-  const { data: staffProfileForLinked } = await sbAdmin
-    .from('staff_profiles')
-    .select('person_id')
-    .eq('organization_id', org.id)
-    .eq('user_id', user.id)
-    .maybeSingle()
+  const [{ data: staffProfileForLinked }, { data: studentProfileForLinked }] = await Promise.all([
+    sbAdmin
+      .from('staff_profiles')
+      .select('person_id')
+      .eq('organization_id', org.id)
+      .eq('user_id', user.id)
+      .maybeSingle(),
+    sbAdmin
+      .from('student_profiles')
+      .select('person_id')
+      .eq('organization_id', org.id)
+      .eq('user_id', user.id)
+      .maybeSingle(),
+  ])
 
   const personIdForLinked = staffProfileForLinked?.person_id
-
-  const { data: studentProfileForLinked } = await sbAdmin
-    .from('student_profiles')
-    .select('person_id')
-    .eq('organization_id', org.id)
-    .eq('user_id', user.id)
-    .maybeSingle()
 
   const studentPersonId = studentProfileForLinked?.person_id ?? null
 
@@ -466,73 +468,55 @@ export default async function SlugLayout({ children, params }: Props) {
   const isManutencaoUser   = allRoles.includes('manutencao')
   const canBuyMeals        = true
 
-  let pendingTotal = 0
+  // Cada aviso do menu é uma conta independente: vão todas juntas
+  // (Promise.all) em vez de uma esperando a outra. Esse layout roda de novo a
+  // cada carregamento completo, router.refresh() e Server Action, então a
+  // fila de ~20 consultas pesava em toda ação do sistema.
+  const pendingParts = await Promise.all([
+    (async () => {
+      if (!canBuyMeals) return 0
+      const { data } = await sbAdmin.from('kitchen_meal_consumers')
+        .select('purchase_group_id, payment_proof_requested_at, payment_proof_uploaded_at')
+        .eq('organization_id', org.id)
+        .eq('requested_by', user.id)
+        .eq('payment_status', 'pending')
+        .not('payment_proof_requested_at', 'is', null)
+      const purchasesNeedingProof = new Set((data ?? []).filter(row => {
+        const requestedAt = row.payment_proof_requested_at
+        const uploadedAt = row.payment_proof_uploaded_at
+        return requestedAt && (!uploadedAt || new Date(requestedAt) > new Date(uploadedAt))
+      }).map(row => row.purchase_group_id))
+      return purchasesNeedingProof.size
+    })(),
 
-  if (canBuyMeals) {
-    const { data } = await sbAdmin.from('kitchen_meal_consumers')
-      .select('purchase_group_id, payment_proof_requested_at, payment_proof_uploaded_at')
-      .eq('organization_id', org.id)
-      .eq('requested_by', user.id)
-      .eq('payment_status', 'pending')
-      .not('payment_proof_requested_at', 'is', null)
-    const purchasesNeedingProof = new Set((data ?? []).filter(row => {
-      const requestedAt = row.payment_proof_requested_at
-      const uploadedAt = row.payment_proof_uploaded_at
-      return requestedAt && (!uploadedAt || new Date(requestedAt) > new Date(uploadedAt))
-    }).map(row => row.purchase_group_id))
-    pendingTotal += purchasesNeedingProof.size
-  }
+    (async () => {
+      if (!(isManagementUser || isLiderEted)) return 0
+      const [{ count: ic }, { count: sc }] = await Promise.all([
+        sbAdmin.from('school_interest_forms')
+          .select('*', { count: 'exact', head: true })
+          .eq('organization_id', org.id)
+          .not('status', 'in', '("convertido","descartado")'),
+        supabase.from('student_applications')
+          .select('*', { count: 'exact', head: true })
+          .eq('organization_id', org.id)
+          .in('status', ['pendente', 'em_analise']),
+      ])
+      return (ic ?? 0) + (sc ?? 0)
+    })(),
 
-  if (isManagementUser || isLiderEted) {
-    const [{ count: ic }, { count: sc }] = await Promise.all([
-      sbAdmin.from('school_interest_forms')
-        .select('*', { count: 'exact', head: true })
-        .eq('organization_id', org.id)
-        .not('status', 'in', '("convertido","descartado")'),
-      supabase.from('student_applications')
-        .select('*', { count: 'exact', head: true })
-        .eq('organization_id', org.id)
-        .in('status', ['pendente', 'em_analise']),
-    ])
-    pendingTotal += (ic ?? 0) + (sc ?? 0)
-  }
-
-  // Empréstimos e transferências de obreiro não contam aqui pra gestão: têm
-  // item próprio no menu (Processos), com alerta quando algo espera o DH.
-  let processesAwaitingDh = 0
-  if (isManagementUser) {
-    const { getProcessCounts } = await import('@/lib/processes')
-    const [{ count: ac }, { count: mc }, { count: src }, processCounts] = await Promise.all([
-      supabase.from('staff_applications')
-        .select('*', { count: 'exact', head: true })
-        .eq('organization_id', org.id)
-        .in('status', ['pendente', 'em_analise']),
-      supabase.from('ministry_pending_requests')
-        .select('*', { count: 'exact', head: true })
-        .eq('organization_id', org.id)
-        .eq('status', 'pendente'),
-      supabase.from('service_requests')
-        .select('*', { count: 'exact', head: true })
-        .eq('organization_id', org.id)
-        .in('status', ['pendente', 'em_analise']),
-      getProcessCounts(org.id),
-    ])
-    pendingTotal += (ac ?? 0) + (mc ?? 0) + (src ?? 0)
-    processesAwaitingDh = processCounts.awaitingDh
-  }
-
-  // Empréstimos pendentes de saída das unidades que a pessoa lidera (vínculo
-  // real via school_leaders/ministry_leaders, cobre colíder também) — não
-  // repete a contagem de isManagementUser acima, que já é org-wide.
-  if (!isManagementUser && (isLiderEted || isLiderMinisterio)) {
-    const { getMySchools, getMyMinistries } = await import('@/lib/auth/unit-access')
-    const [mySchools, myMinistries] = await Promise.all([
-      getMySchools({ userId: user.id, orgId: org.id, role, preview }),
-      getMyMinistries({ userId: user.id, orgId: org.id, role, preview }),
-    ])
-    const ledSchoolIds = mySchools.filter(s => s.link === 'lider').map(s => s.id)
-    const ledMinistryIds = myMinistries.filter(m => m.link === 'lider').map(m => m.id)
-    if (ledSchoolIds.length > 0 || ledMinistryIds.length > 0) {
+    // Empréstimos pendentes de saída das unidades que a pessoa lidera (vínculo
+    // real via school_leaders/ministry_leaders, cobre colíder também) — não
+    // repete a contagem de isManagementUser, que já é org-wide.
+    (async () => {
+      if (!(!isManagementUser && (isLiderEted || isLiderMinisterio))) return 0
+      const { getMySchools, getMyMinistries } = await import('@/lib/auth/unit-access')
+      const [mySchools, myMinistries] = await Promise.all([
+        getMySchools({ userId: user.id, orgId: org.id, role, preview }),
+        getMyMinistries({ userId: user.id, orgId: org.id, role, preview }),
+      ])
+      const ledSchoolIds = mySchools.filter(s => s.link === 'lider').map(s => s.id)
+      const ledMinistryIds = myMinistries.filter(m => m.link === 'lider').map(m => m.id)
+      if (ledSchoolIds.length === 0 && ledMinistryIds.length === 0) return 0
       const [{ count: loanCount }, { count: schoolTransferCount }] = await Promise.all([
         sbAdmin.from('staff_loans')
           .select('*', { count: 'exact', head: true })
@@ -548,76 +532,55 @@ export default async function SlugLayout({ children, params }: Props) {
             .eq('organization_id', org.id).eq('status', 'pendente_destino').in('to_school_id', ledSchoolIds)
           : Promise.resolve({ count: 0 }),
       ])
-      pendingTotal += (loanCount ?? 0) + (schoolTransferCount ?? 0)
-    }
-  }
+      return (loanCount ?? 0) + (schoolTransferCount ?? 0)
+    })(),
 
-  if (!isManagementUser && isManutencaoUser) {
-    const { count } = await supabase.from('service_requests')
-      .select('*', { count: 'exact', head: true })
-      .eq('organization_id', org.id)
-      .eq('target_department', 'manutencao')
-      .in('status', ['pendente', 'em_analise'])
-    pendingTotal += (count ?? 0)
-  }
+    (async () => {
+      if (!(!isManagementUser && isManutencaoUser)) return 0
+      const { count } = await supabase.from('service_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('organization_id', org.id)
+        .eq('target_department', 'manutencao')
+        .in('status', ['pendente', 'em_analise'])
+      return count ?? 0
+    })(),
 
-  if (isManagementUser || isSecretaria) {
-    const { data } = await sbAdmin.from('kitchen_meal_consumers')
-      .select('purchase_group_id')
-      .eq('organization_id', org.id)
-      .eq('payment_status', 'pending')
-    pendingTotal += new Set((data ?? []).map(row => row.purchase_group_id)).size
-  }
+    (async () => {
+      if (!(isManagementUser || isSecretaria)) return 0
+      const { data } = await sbAdmin.from('kitchen_meal_consumers')
+        .select('purchase_group_id')
+        .eq('organization_id', org.id)
+        .eq('payment_status', 'pending')
+      return new Set((data ?? []).map(row => row.purchase_group_id)).size
+    })(),
 
-  if (isHospitalidade) {
-    const { count } = await supabase.from('service_requests')
-      .select('*', { count: 'exact', head: true })
-      .eq('organization_id', org.id)
-      .in('target_department', myDepartments.length > 0 ? myDepartments : ['hospitalidade'])
-      .in('status', ['pendente', 'em_analise'])
-    pendingTotal += (count ?? 0)
-  }
+    (async () => {
+      if (!isHospitalidade) return 0
+      const { count } = await supabase.from('service_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('organization_id', org.id)
+        .in('target_department', myDepartments.length > 0 ? myDepartments : ['hospitalidade'])
+        .in('status', ['pendente', 'em_analise'])
+      return count ?? 0
+    })(),
 
-  if (!isManagementUser && !isHospitalidade && myDepartments.length > 0) {
-    const { count } = await supabase.from('service_requests')
-      .select('*', { count: 'exact', head: true })
-      .eq('organization_id', org.id)
-      .in('target_department', myDepartments)
-      .in('status', ['pendente', 'em_analise'])
-    pendingTotal += (count ?? 0)
-  }
+    (async () => {
+      if (!(!isManagementUser && !isHospitalidade && myDepartments.length > 0)) return 0
+      const { count } = await supabase.from('service_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('organization_id', org.id)
+        .in('target_department', myDepartments)
+        .in('status', ['pendente', 'em_analise'])
+      return count ?? 0
+    })(),
 
-  // ── Reservas pendentes (badge separado no nav) ───────────────────────────────
-  let reservationsPending = 0
-
-  if (isManagementUser) {
-    const { count } = await sbAdmin.from('reservations')
-      .select('*', { count: 'exact', head: true })
-      .eq('organization_id', org.id)
-      .eq('status', 'pendente')
-    reservationsPending = count ?? 0
-  } else if (isHospitalidade) {
-    // Hospitalidade gerencia todo pedido, espaço e quarto (ver reservas/page.tsx).
-    const { count } = await supabase.from('reservations')
-      .select('*', { count: 'exact', head: true })
-      .eq('organization_id', org.id)
-      .eq('status', 'pendente')
-    reservationsPending = count ?? 0
-  } else if (isObreiroEted || isAluno || isAssociado) {
-    const { count } = await supabase.from('reservations')
-      .select('*', { count: 'exact', head: true })
-      .eq('organization_id', org.id)
-      .eq('requested_by', user.id)
-      .eq('status', 'pendente')
-    reservationsPending = count ?? 0
-  }
-
-  if (isLiderMinisterio) {
-    const ministryId = preview?.role === 'lider_ministerio' ? preview.ministryId : null
-    const { data: lm } = ministryId
-      ? { data: { ministry_id: ministryId } }
-      : await supabase.from('ministry_leaders').select('ministry_id').eq('user_id', user.id).single()
-    if (lm?.ministry_id) {
+    (async () => {
+      if (!isLiderMinisterio) return 0
+      const ministryId = preview?.role === 'lider_ministerio' ? preview.ministryId : null
+      const { data: lm } = ministryId
+        ? { data: { ministry_id: ministryId } }
+        : await supabase.from('ministry_leaders').select('ministry_id').eq('user_id', user.id).single()
+      if (!lm?.ministry_id) return 0
       const [{ count: reqCount }, { count: transferCount }] = await Promise.all([
         supabase.from('ministry_pending_requests')
           .select('*', { count: 'exact', head: true })
@@ -626,126 +589,186 @@ export default async function SlugLayout({ children, params }: Props) {
           .select('*', { count: 'exact', head: true })
           .eq('to_ministry_id', lm.ministry_id).eq('status', 'pendente_destino'),
       ])
-      pendingTotal += (reqCount ?? 0) + (transferCount ?? 0)
-    }
-  }
+      return (reqCount ?? 0) + (transferCount ?? 0)
+    })(),
 
-  if (isObreiroMinisterio) {
-    const ministryId = preview?.role === 'obreiro_ministerio' ? preview.ministryId : null
-    if (ministryId) {
+    (async () => {
+      if (!isObreiroMinisterio) return 0
+      const ministryId = preview?.role === 'obreiro_ministerio' ? preview.ministryId : null
+      if (!ministryId) return 0
       const { count } = await supabase.from('service_requests')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', org.id)
         .eq('requester_id', user.id)
         .not('status', 'in', '("resolvido","rejeitado")')
-      pendingTotal += (count ?? 0)
-    }
-  }
+      return count ?? 0
+    })(),
+  ])
 
-  const hasPending = pendingTotal > 0
   const isSuperAdmin = realRole === 'superadmin'
-  let hasOwnCashScope = false
-
-  if (role === 'lider_eted') {
-    const schoolId = preview?.role === 'lider_eted'
-      ? preview.schoolId
-      : (await sbAdmin.from('school_leaders').select('school_id').eq('organization_id', org.id).eq('user_id', user.id).limit(1).maybeSingle()).data?.school_id
-
-    if (schoolId) {
-      const { count } = await looseAdmin
-        .from('finance_cash_scopes')
-        .select('*', { count: 'exact', head: true })
-        .eq('organization_id', org.id)
-        .eq('entity_type', 'school')
-        .eq('school_id', schoolId)
-        .eq('enabled', true)
-      hasOwnCashScope = (count ?? 0) > 0
-    }
-  }
-
-  if (role === 'lider_ministerio') {
-    const ministryId = preview?.role === 'lider_ministerio'
-      ? preview.ministryId
-      : (await sbAdmin.from('ministry_leaders').select('ministry_id').eq('organization_id', org.id).eq('user_id', user.id).limit(1).maybeSingle()).data?.ministry_id
-
-    if (ministryId) {
-      const { count } = await looseAdmin
-        .from('finance_cash_scopes')
-        .select('*', { count: 'exact', head: true })
-        .eq('organization_id', org.id)
-        .eq('entity_type', 'ministry')
-        .eq('ministry_id', ministryId)
-        .eq('enabled', true)
-      hasOwnCashScope = (count ?? 0) > 0
-    }
-  }
-
   const accentKey = (org as { accent_color?: string }).accent_color ?? 'laranja'
-  const [{ data: previewSchools }, { data: previewMinistries }] = isSuperAdmin
-    ? await Promise.all([
-      sbAdmin.from('schools').select('id, name').eq('organization_id', org.id).eq('active', true).order('name'),
-      sbAdmin.from('ministries').select('id, name').eq('organization_id', org.id).eq('active', true).order('name'),
-    ])
-    : [{ data: [] }, { data: [] }]
-
   const laundryEnabled = (org as { laundry_enabled?: boolean }).laundry_enabled ?? false
 
   // ── Mensagens novas no chat do ministério (desde a última visita) ──────────
   const muralSince = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
-  let hasMinistryMessages = false
-  let hasSchoolMessages = false
-
   const myMinistryIds = [...new Set([
     ...(leaderLinkedData ?? []).map(r => r.ministry_id),
     ...(memberLinkedData ?? []).map(r => r.ministry_id),
   ])]
 
-  if (myMinistryIds.length > 0 && (isLiderMinisterio || allRoles.includes('obreiro_ministerio') || linkedRoles.length > 0)) {
-    const [{ data: reads }, { data: msgs }] = await Promise.all([
-      sbAdmin.from('ministry_message_reads')
-        .select('ministry_id, last_read_at')
-        .eq('user_id', user.id)
-        .in('ministry_id', myMinistryIds),
-      sbAdmin.from('ministry_messages')
-        .select('ministry_id, created_at')
-        .in('ministry_id', myMinistryIds)
-        .neq('author_id', user.id),
-    ])
-    const lastReadMap = new Map((reads ?? []).map(r => [r.ministry_id, r.last_read_at]))
-    hasMinistryMessages = (msgs ?? []).some(m => {
-      const lastRead = lastReadMap.get(m.ministry_id)
-      return !lastRead || new Date(m.created_at) > new Date(lastRead)
-    })
-  }
+  const [
+    managementCounts,
+    reservationsPending,
+    hasOwnCashScope,
+    [{ data: previewSchools }, { data: previewMinistries }],
+    hasMinistryMessages,
+    hasSchoolMessages,
+    { hasUnreadDM, geralConversation },
+  ] = await Promise.all([
+    // Empréstimos e transferências de obreiro não contam aqui pra gestão: têm
+    // item próprio no menu (Processos), com alerta quando algo espera o DH.
+    (async () => {
+      if (!isManagementUser) return { pending: 0, awaitingDh: 0 }
+      const { getProcessCounts } = await import('@/lib/processes')
+      const [{ count: ac }, { count: mc }, { count: src }, processCounts] = await Promise.all([
+        supabase.from('staff_applications')
+          .select('*', { count: 'exact', head: true })
+          .eq('organization_id', org.id)
+          .in('status', ['pendente', 'em_analise']),
+        supabase.from('ministry_pending_requests')
+          .select('*', { count: 'exact', head: true })
+          .eq('organization_id', org.id)
+          .eq('status', 'pendente'),
+        supabase.from('service_requests')
+          .select('*', { count: 'exact', head: true })
+          .eq('organization_id', org.id)
+          .in('status', ['pendente', 'em_analise']),
+        getProcessCounts(org.id),
+      ])
+      return { pending: (ac ?? 0) + (mc ?? 0) + (src ?? 0), awaitingDh: processCounts.awaitingDh }
+    })(),
 
-  if (allRoles.includes('lider_eted') || allRoles.includes('obreiro_eted')) {
-    const { count } = await sbAdmin.from('school_messages')
-      .select('*', { count: 'exact', head: true })
-      .eq('organization_id', org.id)
-      .neq('author_id', user.id)
-      .gte('created_at', muralSince)
-    hasSchoolMessages = (count ?? 0) > 0
-  }
+    // ── Reservas pendentes (badge separado no nav) ─────────────────────────
+    (async () => {
+      if (isManagementUser) {
+        const { count } = await sbAdmin.from('reservations')
+          .select('*', { count: 'exact', head: true })
+          .eq('organization_id', org.id)
+          .eq('status', 'pendente')
+        return count ?? 0
+      }
+      if (isHospitalidade) {
+        // Hospitalidade gerencia todo pedido, espaço e quarto (ver reservas/page.tsx).
+        const { count } = await supabase.from('reservations')
+          .select('*', { count: 'exact', head: true })
+          .eq('organization_id', org.id)
+          .eq('status', 'pendente')
+        return count ?? 0
+      }
+      if (isObreiroEted || isAluno || isAssociado) {
+        const { count } = await supabase.from('reservations')
+          .select('*', { count: 'exact', head: true })
+          .eq('organization_id', org.id)
+          .eq('requested_by', user.id)
+          .eq('status', 'pendente')
+        return count ?? 0
+      }
+      return 0
+    })(),
 
-  // Mensagem direta não-lida (Chat institucional) — mesmo critério de
-  // last_read_at vs. mensagem de outra pessoa que o mural já usa acima.
-  let hasUnreadDM = false
-  const [{ data: myChatParts }, { data: geralConversation }] = await Promise.all([
-    sbAdmin.from('chat_participants').select('conversation_id, last_read_at, muted').eq('user_id', user.id),
-    sbAdmin.from('chat_conversations').select('id').eq('organization_id', org.id).eq('kind', 'geral').maybeSingle(),
+    (async () => {
+      if (role === 'lider_eted') {
+        const schoolId = preview?.role === 'lider_eted'
+          ? preview.schoolId
+          : (await sbAdmin.from('school_leaders').select('school_id').eq('organization_id', org.id).eq('user_id', user.id).limit(1).maybeSingle()).data?.school_id
+        if (!schoolId) return false
+        const { count } = await looseAdmin
+          .from('finance_cash_scopes')
+          .select('*', { count: 'exact', head: true })
+          .eq('organization_id', org.id)
+          .eq('entity_type', 'school')
+          .eq('school_id', schoolId)
+          .eq('enabled', true)
+        return (count ?? 0) > 0
+      }
+      if (role === 'lider_ministerio') {
+        const ministryId = preview?.role === 'lider_ministerio'
+          ? preview.ministryId
+          : (await sbAdmin.from('ministry_leaders').select('ministry_id').eq('organization_id', org.id).eq('user_id', user.id).limit(1).maybeSingle()).data?.ministry_id
+        if (!ministryId) return false
+        const { count } = await looseAdmin
+          .from('finance_cash_scopes')
+          .select('*', { count: 'exact', head: true })
+          .eq('organization_id', org.id)
+          .eq('entity_type', 'ministry')
+          .eq('ministry_id', ministryId)
+          .eq('enabled', true)
+        return (count ?? 0) > 0
+      }
+      return false
+    })(),
+
+    isSuperAdmin
+      ? Promise.all([
+        sbAdmin.from('schools').select('id, name').eq('organization_id', org.id).eq('active', true).order('name'),
+        sbAdmin.from('ministries').select('id, name').eq('organization_id', org.id).eq('active', true).order('name'),
+      ])
+      : Promise.resolve([{ data: [] as Array<{ id: string; name: string }> }, { data: [] as Array<{ id: string; name: string }> }]),
+
+    (async () => {
+      if (!(myMinistryIds.length > 0 && (isLiderMinisterio || allRoles.includes('obreiro_ministerio') || linkedRoles.length > 0))) return false
+      const [{ data: reads }, { data: msgs }] = await Promise.all([
+        sbAdmin.from('ministry_message_reads')
+          .select('ministry_id, last_read_at')
+          .eq('user_id', user.id)
+          .in('ministry_id', myMinistryIds),
+        sbAdmin.from('ministry_messages')
+          .select('ministry_id, created_at')
+          .in('ministry_id', myMinistryIds)
+          .neq('author_id', user.id),
+      ])
+      const lastReadMap = new Map((reads ?? []).map(r => [r.ministry_id, r.last_read_at]))
+      return (msgs ?? []).some(m => {
+        const lastRead = lastReadMap.get(m.ministry_id)
+        return !lastRead || new Date(m.created_at) > new Date(lastRead)
+      })
+    })(),
+
+    (async () => {
+      if (!(allRoles.includes('lider_eted') || allRoles.includes('obreiro_eted'))) return false
+      const { count } = await sbAdmin.from('school_messages')
+        .select('*', { count: 'exact', head: true })
+        .eq('organization_id', org.id)
+        .neq('author_id', user.id)
+        .gte('created_at', muralSince)
+      return (count ?? 0) > 0
+    })(),
+
+    // Mensagem direta não-lida (Chat institucional) — mesmo critério de
+    // last_read_at vs. mensagem de outra pessoa que o mural já usa acima.
+    (async () => {
+      const [{ data: myChatParts }, { data: geralConversation }] = await Promise.all([
+        sbAdmin.from('chat_participants').select('conversation_id, last_read_at, muted').eq('user_id', user.id),
+        sbAdmin.from('chat_conversations').select('id').eq('organization_id', org.id).eq('kind', 'geral').maybeSingle(),
+      ])
+      // Conversa silenciada não acende o aviso (migration 154).
+      const unmutedChatParts = (myChatParts ?? []).filter(p => !p.muted)
+      if (unmutedChatParts.length === 0) return { hasUnreadDM: false, geralConversation }
+      const convoIds = unmutedChatParts.map(p => p.conversation_id)
+      const { data: dmMsgs } = await sbAdmin.from('chat_messages')
+        .select('conversation_id, created_at').in('conversation_id', convoIds).neq('author_id', user.id)
+      const lastReadMap = new Map(unmutedChatParts.map(p => [p.conversation_id, p.last_read_at]))
+      const hasUnreadDM = (dmMsgs ?? []).some(m => {
+        const lastRead = lastReadMap.get(m.conversation_id)
+        return !lastRead || new Date(m.created_at) > new Date(lastRead)
+      })
+      return { hasUnreadDM, geralConversation }
+    })(),
   ])
-  // Conversa silenciada não acende o aviso (migration 154).
-  const unmutedChatParts = (myChatParts ?? []).filter(p => !p.muted)
-  if (unmutedChatParts.length > 0) {
-    const convoIds = unmutedChatParts.map(p => p.conversation_id)
-    const { data: dmMsgs } = await sbAdmin.from('chat_messages')
-      .select('conversation_id, created_at').in('conversation_id', convoIds).neq('author_id', user.id)
-    const lastReadMap = new Map(unmutedChatParts.map(p => [p.conversation_id, p.last_read_at]))
-    hasUnreadDM = (dmMsgs ?? []).some(m => {
-      const lastRead = lastReadMap.get(m.conversation_id)
-      return !lastRead || new Date(m.created_at) > new Date(lastRead)
-    })
-  }
+
+  const pendingTotal = pendingParts.reduce((sum, n) => sum + n, 0) + managementCounts.pending
+  const processesAwaitingDh = managementCounts.awaitingDh
+  const hasPending = pendingTotal > 0
   // Mural de ministério/escola avisa no item do próprio ministério/escola
   // (é lá que o mural mora); o Chat avisa só de conversa não lida.
   const hasChatUnread = hasUnreadDM

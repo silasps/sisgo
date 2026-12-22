@@ -2,8 +2,10 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { Loader2 } from 'lucide-react'
 import { usePendingAction } from '@/hooks/usePendingAction'
-import { updateBackgroundCheck, addBackgroundCheck } from './actions'
+import { updateBackgroundCheck, addBackgroundCheck, criarChecklistPadrao } from './actions'
+import { defaultBackgroundCheckTypes } from '@/lib/background-checks/defaults'
 import { daysUntil, expiryUrgency, expiryLabel, EXPIRY_URGENCY_STYLE } from '@/lib/background-checks/expiry'
 
 export type BackgroundCheck = {
@@ -85,9 +87,12 @@ function CheckRow({ check, organizationId, slug, staffApplicationId, readOnly }:
       expiresAt: overrides?.expiresAt ?? expiresAt,
       flaggedConcern: overrides?.flagged ?? flagged,
     }
+    // Só status e "preocupante" mudam a etapa/selo do card: recarregar a tela
+    // inteira a cada data ou observação salva deixava tudo lento à toa.
+    const affectsStage = overrides?.status !== undefined || overrides?.flagged !== undefined
     run(true, async () => {
       await updateBackgroundCheck(payload)
-      router.refresh()
+      if (affectsStage) router.refresh()
     })
   }
 
@@ -187,28 +192,59 @@ export default function BackgroundChecksSection({ checks, organizationId, slug, 
   const [adding, setAdding] = useState(false)
   const [newCountry, setNewCountry] = useState('')
   const [isPending, startTransition] = useTransition()
+  const [isSeeding, startSeeding] = useTransition()
+  const [seedError, setSeedError] = useState<string | null>(null)
 
   function addOutro() {
     startTransition(async () => {
-      await addBackgroundCheck({
+      const created = await addBackgroundCheck({
         organizationId, slug, staffApplicationId, personId,
         checkType: 'outro',
         country: newCountry,
       })
-      setItems(prev => [...prev, {
-        id: `temp-${Date.now()}`, check_type: 'outro', country: newCountry || null,
-        status: 'pendente', issued_at: null, expires_at: null, notes: null, flagged_concern: false,
-      }])
+      setItems(prev => [...prev, created])
       setAdding(false)
       setNewCountry('')
     })
   }
 
+  function seedDefaults() {
+    setSeedError(null)
+    startSeeding(async () => {
+      try {
+        // A action já revalida e a resposta dela traz a tela atualizada: um
+        // router.refresh() aqui só faria o mesmo trabalho duas vezes.
+        const created = await criarChecklistPadrao({ organizationId, slug, staffApplicationId })
+        setItems(prev => [...prev, ...created])
+      } catch {
+        setSeedError('Não foi possível criar a lista agora. Tente de novo.')
+      }
+    })
+  }
+
   return (
     <div>
-      {items.length === 0 && (
+      {items.length === 0 && (readOnly ? (
         <p className="text-xs text-gray-400 py-2">Nenhuma verificação registrada ainda.</p>
-      )}
+      ) : (
+        <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-3">
+          <p className="text-xs text-gray-600">
+            Nenhuma verificação criada ainda. A lista padrão tem:{' '}
+            {defaultBackgroundCheckTypes(true).map(t => CHECK_TYPE_LABELS[t]?.split(' — ')[0] ?? t).join(', ')}
+            {' '}(estrangeiro: Police Clearance no lugar das certidões brasileiras).
+          </p>
+          <button
+            type="button"
+            onClick={seedDefaults}
+            disabled={isSeeding}
+            className="mt-2 inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-gray-900 text-white font-medium hover:bg-gray-800 disabled:opacity-60"
+          >
+            {isSeeding && <Loader2 className="size-3 animate-spin" aria-hidden />}
+            {isSeeding ? 'Criando…' : 'Criar lista de verificações'}
+          </button>
+          {seedError && <p className="mt-1.5 text-xs text-red-600">{seedError}</p>}
+        </div>
+      ))}
       {items.map(check => (
         <CheckRow
           key={check.id}
@@ -228,8 +264,9 @@ export default function BackgroundChecksSection({ checks, organizationId, slug, 
                 placeholder="Observação (ex.: certidão de justiça estadual/federal)"
                 className="flex-1 rounded-lg border border-gray-200 px-2 py-1.5 text-xs text-gray-700"
               />
-              <button type="button" onClick={addOutro} disabled={isPending} className="text-xs px-3 py-1.5 rounded-lg bg-gray-900 text-white hover:bg-gray-800 disabled:opacity-50">
-                Adicionar
+              <button type="button" onClick={addOutro} disabled={isPending} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-gray-900 text-white hover:bg-gray-800 disabled:opacity-50">
+                {isPending && <Loader2 className="size-3 animate-spin" aria-hidden />}
+                {isPending ? 'Adicionando…' : 'Adicionar'}
               </button>
               <button type="button" onClick={() => setAdding(false)} className="text-xs px-3 py-1.5 rounded-lg text-gray-500 hover:bg-gray-50">
                 Cancelar

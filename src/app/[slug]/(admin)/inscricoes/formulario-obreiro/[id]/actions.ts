@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache'
 import { insertStageAdvance } from '@/lib/pipelineStageAdvance'
 import { getOrRegenerateToken } from '@/lib/inscricoes/resendLink'
 import { getOrCreateReferenceForm } from '@/lib/staff/referenceForms'
+import { seedDefaultBackgroundChecks, type SeededBackgroundCheck } from '@/lib/background-checks/defaults'
 
 async function assertCanManage(organizationId: string) {
   const supabase = await createClient()
@@ -362,7 +363,7 @@ export async function updateBackgroundCheck(params: {
     flagged_concern: params.flaggedConcern,
     reviewed_by: userId,
     reviewed_at: new Date().toISOString(),
-  }).eq('id', params.id)
+  }).eq('id', params.id).eq('organization_id', params.organizationId)
   // Sem revalidatePath aqui de propósito: a página inteira (docs com signed
   // URL, referências, hospedagem etc.) é pesada pra recarregar a cada campo
   // salvo, e a linha já reflete o valor salvo via estado local no client. Só
@@ -380,14 +381,39 @@ export async function addBackgroundCheck(params: {
 }) {
   await assertCanManage(params.organizationId)
   const sb = createAdminClient()
-  await sb.from('background_checks').insert({
+  // Devolve a linha criada: o card passa a editar o id de verdade (antes
+  // ganhava um id temporário e as mudanças nele não eram salvas).
+  const { data, error } = await sb.from('background_checks').insert({
     organization_id: params.organizationId,
     staff_application_id: params.staffApplicationId,
     person_id: params.personId,
     check_type: params.checkType,
     country: params.country || null,
-  })
+  }).select('id, check_type, country, status, issued_at, expires_at, notes, flagged_concern').single()
+  if (error) throw new Error('Não foi possível adicionar a verificação.')
   revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${params.staffApplicationId}`)
+  return data as SeededBackgroundCheck
+}
+
+// Candidatura sem nenhuma verificação (envio antigo que caiu no bug do
+// insert em lote, ver lib/background-checks/defaults): o DH cria a lista
+// padrão com um clique, direto do card em /inscricoes ou da tela de detalhes.
+export async function criarChecklistPadrao(params: {
+  organizationId: string
+  slug: string
+  staffApplicationId: string
+}) {
+  await assertCanManage(params.organizationId)
+  const sb = createAdminClient()
+  const { data: app } = await sb.from('staff_applications')
+    .select('id, organization_id, person_id, form_data')
+    .eq('id', params.staffApplicationId)
+    .eq('organization_id', params.organizationId)
+    .single()
+  if (!app) throw new Error('Candidatura não encontrada.')
+  const created = await seedDefaultBackgroundChecks(sb, app)
+  revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${params.staffApplicationId}`)
+  return created
 }
 
 // Readmissão: a liderança valida o retorno de quem já foi obreiro (o envio
