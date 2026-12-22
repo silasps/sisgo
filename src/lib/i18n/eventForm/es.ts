@@ -103,6 +103,7 @@ export const eventFormEs: EventFormDict = {
     linked_note: 'Ya está inscrito(a) por su cuenta, así que no entra en tu pago.',
     unlink: 'Deshacer vínculo',
     cpf_link_hint: '¿Ya se inscribió solo(a) en este evento? Informa el CPF y la fecha de nacimiento para vincularlo(a) a tu familia.',
+    link_pending: '{nomes} ya tiene inscripción en este evento. Para continuar, haz clic en "Vincular a mi familia" en su tarjeta, o quítala de la lista.',
     link_blocked: 'Para unir las inscripciones, habla con la organización.',
   },
   hospedagem: {

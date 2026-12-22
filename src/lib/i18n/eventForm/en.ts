@@ -103,6 +103,7 @@ export const eventFormEn: EventFormDict = {
     linked_note: 'Already registered on their own, so they are not part of your payment.',
     unlink: 'Undo link',
     cpf_link_hint: 'Already registered on their own for this event? Enter their CPF and date of birth to link them to your family.',
+    link_pending: '{nomes} already has a registration for this event. To continue, click "Link to my family" on their card, or remove them from the list.',
     link_blocked: 'To join the registrations, contact the organizers.',
   },
   hospedagem: {

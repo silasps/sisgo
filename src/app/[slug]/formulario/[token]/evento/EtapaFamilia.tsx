@@ -117,6 +117,9 @@ export function EtapaFamilia({ d, slug, token, data, config, pricing, busy, numb
       }
       if (Object.keys(byKey).length) setLookups(prev => ({ ...prev, ...byKey }))
       setConflicts(found.filter(c => !c.link))
+      // Quem dá pra vincular ainda sem escolha: diz o que fazer (senão o botão parece travado).
+      const pending = found.filter(c => c.link)
+      if (pending.length) setError(tr(d.familia.link_pending, { nomes: pending.map(c => c.link!.nome || c.nome).join(', ') }))
       if (found.length) return
     }
     await onSave({ ev: { modo, familia: list.map(m => ({ ...m, nome: m.nome.trim(), cpf: (m.cpf ?? '').replace(/\D/g, '') })) } })

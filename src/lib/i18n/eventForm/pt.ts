@@ -106,6 +106,7 @@ export const eventFormPt = {
     linked_note: 'Já está inscrito(a) por conta própria, então não entra no seu pagamento.',
     unlink: 'Desfazer vínculo',
     cpf_link_hint: 'Já se inscreveu sozinho(a) neste evento? Informe o CPF e a data de nascimento para vincular à sua família.',
+    link_pending: '{nomes} já tem inscrição neste evento. Para continuar, clique em "Vincular à minha família" no cartão da pessoa, ou remova-a da lista.',
     link_blocked: 'Para juntar as inscrições, fale com a organização.',
   },
   hospedagem: {
