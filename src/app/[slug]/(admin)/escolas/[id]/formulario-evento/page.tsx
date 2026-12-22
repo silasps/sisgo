@@ -9,9 +9,10 @@ import { SubmitButton } from '@/components/ui/SubmitButton'
 import { CurrencyField } from '@/components/ui/CurrencyField'
 import type { FormConfig } from '@/lib/school/formConfig'
 import {
-  DEFAULT_AGE_BANDS, DEFAULT_EVENT_FORM, normalizeEventForm,
+  DEFAULT_AGE_BANDS, DEFAULT_EVENT_FORM, normalizeAddons, normalizeEventForm, normalizePackages,
   type AgeBand, type EventFormConfig,
 } from '@/lib/school/eventForm'
+import { PackagesEditor } from './PackagesEditor'
 import { eventFormPt } from '@/lib/i18n/eventForm/pt'
 
 type Props = { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ saved?: string }> }
@@ -93,6 +94,9 @@ export default async function FormularioEventoConfigPage({ params, searchParams 
       day_use_price: fd.get('day_use_enabled') === 'on' ? (num('day_use_price') ?? 0) : null,
       checkin_mode: fd.get('checkin_mode') === 'diario' ? 'diario' : 'chegada',
       payment_mode: fd.get('payment_mode') === 'automatico' ? 'automatico' : 'manual',
+      packages: normalizePackages(parseJson(fd.get('packages_json'))),
+      adicionais: normalizeAddons(parseJson(fd.get('adicionais_json'))),
+      waitlist: fd.get('waitlist') === 'on',
     }
 
     const { data: row } = await db.from('schools').select('form_config').eq('id', id).single()
@@ -148,6 +152,25 @@ export default async function FormularioEventoConfigPage({ params, searchParams 
               description="Contato de emergência e, de cada pessoa, alergia, restrição alimentar, medicamento e condição de saúde." />
             <Toggle name="block_igreja_base" defaultChecked={config.blocks.igreja_base} label="Igreja ou base de origem"
               description="Pergunta opcional em “Seus dados”." />
+          </section>
+
+          <section className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
+            <div>
+              <h2 className="font-semibold text-gray-900 text-sm">Pacotes</h2>
+              <p className="text-xs text-gray-400 mt-0.5">
+                Opcional. Monte as opções do evento (ex.: &ldquo;Só o evento&rdquo;, &ldquo;Evento + hospedagem&rdquo;, &ldquo;Um dia&rdquo;) e
+                cada pessoa da inscrição escolhe a sua. Com um pacote só e sem adicionais, ninguém precisa escolher nada.
+                Com pacotes, o valor da turma (diária/valor base) e o day use abaixo deixam de valer; a hospedagem é
+                perguntada só para quem escolheu pacote com hospedagem.
+              </p>
+            </div>
+            <PackagesEditor packages={config.packages} adicionais={config.adicionais} />
+          </section>
+
+          <section className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
+            <h2 className="font-semibold text-gray-900 text-sm">Vagas esgotadas</h2>
+            <Toggle name="waitlist" defaultChecked={config.waitlist} label="Lista de espera"
+              description="Quando acabar a vaga (do evento, da acomodação ou do pacote), a pessoa é avisada logo no começo e pode terminar a inscrição na lista de espera, sem pagar. Em Inscrições, a equipe oferece a vaga quando alguém desistir." />
           </section>
 
           <section className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
@@ -230,6 +253,10 @@ export default async function FormularioEventoConfigPage({ params, searchParams 
       </main>
     </>
   )
+}
+
+function parseJson(raw: FormDataEntryValue | null): unknown {
+  try { return typeof raw === 'string' ? JSON.parse(raw) : null } catch { return null }
 }
 
 function Toggle({ name, label, description, defaultChecked }: { name: string; label: string; description?: string; defaultChecked?: boolean }) {

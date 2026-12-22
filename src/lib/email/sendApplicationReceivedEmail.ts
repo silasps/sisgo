@@ -16,6 +16,10 @@ type Params = {
   language?: string | null
   /** Formulário de evento com família: nomes de todos os inscritos no pedido. */
   participants?: string[]
+  /** Inscrição de evento enviada na lista de espera (sem pagar ainda). */
+  waitlist?: boolean
+  /** Telefone/WhatsApp da organização (Configurações da escola), junto do e-mail. */
+  contactPhone?: string | null
 }
 
 function escapeHtml(value: string): string {
@@ -63,6 +67,14 @@ function buildHtml(p: Params): string {
             <p style="margin:0 0 24px;font-size:15px;color:#6b7280;line-height:1.6;">
               ${d.body.replace('{school}', p.schoolName)}
             </p>
+            ${p.waitlist ? `<table width="100%" cellpadding="0" cellspacing="0" style="background:#fff7ed;border-radius:10px;border:1px solid #fed7aa;margin-bottom:24px;">
+              <tr>
+                <td style="padding:20px 24px;">
+                  <p style="margin:0 0 8px;font-size:15px;font-weight:700;color:#9a3412;">${d.waitlistTitle}</p>
+                  <p style="margin:0;font-size:14px;color:#7c2d12;line-height:1.6;">${d.waitlistBody}</p>
+                </td>
+              </tr>
+            </table>` : ''}
             ${participantsBox}
             ${infoBox}
           </td>
@@ -70,7 +82,7 @@ function buildHtml(p: Params): string {
         <tr>
           <td style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:24px 40px;text-align:center;">
             <p style="margin:0 0 4px;font-size:13px;color:#6b7280;">
-              ${d.contact} <a href="mailto:${p.replyTo}" style="color:#4f46e5;">${p.replyTo}</a>
+              ${d.contact} <a href="mailto:${p.replyTo}" style="color:#4f46e5;">${p.replyTo}</a>${p.contactPhone ? ` · ${escapeHtml(p.contactPhone)}` : ''}
             </p>
             <p style="margin:0;font-size:12px;color:#9ca3af;">${d.disclaimer}</p>
           </td>

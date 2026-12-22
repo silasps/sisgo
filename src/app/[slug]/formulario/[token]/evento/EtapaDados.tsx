@@ -5,23 +5,25 @@ import { InternationalPhoneField } from '@/components/ui/InternationalPhoneField
 import { formatCpf, isValidCpf } from '@/lib/school/eventForm'
 import type { DuplicateConflict } from '@/lib/school/eventFormServer'
 import { conferirDuplicidadeEvento } from './actions'
-import { ChoiceCards, ErrorBox, SelectField, StepNav, StepTitle, TextField, tr } from './ui'
+import { AvailabilityNotice, categoryPlural, ChoiceCards, ContactLine, ErrorBox, SelectField, StepNav, StepTitle, TextField, tr } from './ui'
+import { everyoneLodges } from './Capa'
 import type { StepProps } from './types'
 
 const TODAY = new Date().toISOString().slice(0, 10)
 
-export function DuplicateBox({ d, conflicts }: { d: StepProps['d']; conflicts: DuplicateConflict[] }) {
+export function DuplicateBox({ d, conflicts, contact }: { d: StepProps['d']; conflicts: DuplicateConflict[]; contact: StepProps['contact'] }) {
   if (!conflicts.length) return null
   return (
     <ErrorBox>
       <p className="font-semibold">{d.dados.dup_title}</p>
       {conflicts.map(c => <p key={c.index} className="mt-1">{tr(d.dados.dup_line, { nome: c.nome, por: c.por })}</p>)}
       <p className="mt-2 text-xs">{d.dados.dup_help}</p>
+      <ContactLine d={d} contact={contact} className="mt-1" />
     </ErrorBox>
   )
 }
 
-export function EtapaDados({ d, slug, token, data, config, busy, number, total, onBack, onSave }: StepProps) {
+export function EtapaDados({ d, slug, token, data, config, busy, number, total, onBack, onSave, categoriesFull, contact }: StepProps) {
   const s1 = data.s1 ?? {}
   const s5 = data.s5 ?? {}
   const s8 = data.s8 ?? {}
@@ -30,10 +32,16 @@ export function EtapaDados({ d, slug, token, data, config, busy, number, total, 
   const [cpfError, setCpfError] = useState(false)
   const [conflicts, setConflicts] = useState<DuplicateConflict[]>([])
   const [checking, setChecking] = useState(false)
+  // Quem vem sozinho (sem bloco Família) e todo mundo se hospeda: já dá pra
+  // saber pela resposta de sexo se ainda há vaga — avisa aqui, não no fim.
+  const [sexo, setSexo] = useState(s5.sexo ?? '')
+  const soloCategory = sexo === 'M' ? 'masculina' as const : sexo === 'F' ? 'feminina' as const : null
+  const soldOut = !config.blocks.familia && everyoneLodges(config) && !!soloCategory && !!categoriesFull?.[soloCategory]
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (brasileiro === 'sim' && !isValidCpf(cpf)) { setCpfError(true); return }
+    if (soldOut && !config.waitlist) return
     const fd = new FormData(e.currentTarget)
     const get = (k: string) => ((fd.get(k) as string | null) ?? '').trim()
     const nome = get('nome')
@@ -74,8 +82,13 @@ export function EtapaDados({ d, slug, token, data, config, busy, number, total, 
         <InternationalPhoneField phoneName="celular" countryName="celular_country" label={d.dados.celular}
           defaultCountryIso={s5.celular_country || 'BR'} defaultPhone={s5.celular} required accentRing="ring-indigo-400" />
         <TextField label={d.dados.nascimento} name="data_nascimento" type="date" defaultValue={s5.data_nascimento} required min="1900-01-01" max={TODAY} />
-        <SelectField label={d.dados.sexo} name="sexo" defaultValue={s5.sexo} required placeholder={d.nav.select}
+        <SelectField label={d.dados.sexo} name="sexo" value={sexo} onChange={setSexo} required placeholder={d.nav.select}
           options={[{ value: 'M', label: d.dados.masculino }, { value: 'F', label: d.dados.feminino }]} />
+        {soldOut && soloCategory && (
+          <div className="sm:col-span-2">
+            <AvailabilityNotice d={d} tipo={categoryPlural(d, soloCategory)} waitlist={config.waitlist} contact={contact} />
+          </div>
+        )}
         <div className="sm:col-span-2">
           <p className="mb-2 text-sm font-medium text-gray-700">{d.dados.brasileiro}<span className="ml-0.5 text-red-500">*</span></p>
           <ChoiceCards name="is_brasileiro" value={brasileiro} onChange={setBrasileiro}
@@ -99,7 +112,7 @@ export function EtapaDados({ d, slug, token, data, config, busy, number, total, 
           </div>
         )}
       </div>
-      <DuplicateBox d={d} conflicts={conflicts} />
+      <DuplicateBox d={d} conflicts={conflicts} contact={contact} />
       <StepNav d={d} onBack={onBack} busy={busy || checking} />
     </form>
   )

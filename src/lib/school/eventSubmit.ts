@@ -1,12 +1,13 @@
 import type { createAdminClient } from '@/lib/supabase/admin'
-import { checkSubmissionCapacity, isRegistrationOpen } from '@/lib/students/classCapacity'
+import { isRegistrationOpen } from '@/lib/students/classCapacity'
 import {
-  eventMembers, priceForFormData, readEventData,
-  type EventFormData, type EventMember,
+  eventMembers, personChoices, priceForFormData, readEventData, usesPackages,
+  type EventFormConfig, type EventFormData, type EventMember,
 } from '@/lib/school/eventForm'
-import { findEventDuplicates, loadEventFormContext } from '@/lib/school/eventFormServer'
+import { eventCapacityIssue, findEventDuplicates, loadEventFormContext } from '@/lib/school/eventFormServer'
 import { findOrCreatePerson, findOrCreatePersonFromApplication } from '@/lib/people/findOrCreatePerson'
 import { automaticPaymentReady, type SchoolPaymentRow } from '@/lib/school/eventPayments'
+import { applyFamilyLinks, validateFamilyLinks } from '@/lib/events/familyLink'
 
 type AdminClient = ReturnType<typeof createAdminClient>
 
@@ -27,18 +28,23 @@ function memberFormData(params: {
   responsibleApplicationId: string
   responsibleName: string
   responsible: Record<string, unknown>
+  config: EventFormConfig
+  waitlisted: boolean
 }): Record<string, unknown> {
-  const { member, responsible } = params
+  const { member, responsible, config } = params
   const rs4 = (responsible.s4 as Record<string, string> | undefined) ?? {}
   const rs5 = (responsible.s5 as Record<string, string> | undefined) ?? {}
   const rev = readEventData(responsible)
+  // Com pacotes, cada familiar tem o seu (e só se hospeda se o pacote dele tiver hospedagem).
+  const own = usesPackages(config) ? personChoices(config, responsible).find(p => p.key === member.key) : undefined
+  const lodges = own ? !!own.pkg?.lodging : rev?.hospedagem === 'com'
   return {
     s1: { nome: member.nome },
     s4: {
-      data_chegada: rs4.data_chegada ?? '',
-      horario_chegada: rs4.horario_chegada ?? '',
-      data_saida: rs4.data_saida ?? '',
-      horario_saida: rs4.horario_saida ?? '',
+      data_chegada: lodges ? rs4.data_chegada ?? '' : '',
+      horario_chegada: lodges ? rs4.horario_chegada ?? '' : '',
+      data_saida: lodges ? rs4.data_saida ?? '' : '',
+      horario_saida: lodges ? rs4.horario_saida ?? '' : '',
       meio_transporte: rs4.meio_transporte ?? '',
       base_origem: rs4.base_origem ?? '',
     },
@@ -64,8 +70,18 @@ function memberFormData(params: {
     },
     ev: {
       v: 1,
-      hospedagem: rev?.hospedagem,
+      hospedagem: own ? (lodges ? 'com' : 'sem') : rev?.hospedagem,
       membro: { responsavel_application_id: params.responsibleApplicationId, responsavel_nome: params.responsibleName, parentesco: member.parentesco },
+      ...(own?.pkg && own.choice ? {
+        pacote: {
+          id: own.pkg.id,
+          titulo: own.pkg.title,
+          hospedagem: own.pkg.lodging,
+          ...(own.choice.dias?.length ? { dias: own.choice.dias } : {}),
+          ...(own.choice.adicionais?.length ? { adicionais: own.choice.adicionais.map(id => config.adicionais.find(a => a.id === id)?.title ?? id) } : {}),
+        },
+      } : {}),
+      ...(params.waitlisted ? { lista_espera: { desde: new Date().toISOString() } } : {}),
     } satisfies EventFormData,
   }
 }
@@ -101,8 +117,32 @@ export async function submitEventApplication(
   if (ev?.aceite_termos !== 'sim') return { error: 'Confirme os termos do evento antes de enviar.' }
   const members = eventMembers(ev)
 
-  const capacityError = paid ? null : await checkSubmissionCapacity(sb, app)
-  if (capacityError) return { error: capacityError }
+  // Vaga esgotada: com lista de espera ligada e a pessoa de acordo, envia na
+  // lista (não ocupa vaga nem paga); senão, não envia.
+  let waitlisted = false
+  if (!paid) {
+    const issue = await eventCapacityIssue(sb, app, ctx.config)
+    if (issue) {
+      if (issue.full && ctx.config.waitlist && ev?.aceita_espera === 'sim') waitlisted = true
+      else return { error: issue.message }
+    }
+  }
+  // Quem já tinha inscrição própria e foi vinculado: a vaga dele vem junto.
+  // Na lista de espera não dá (ele perderia a vaga que já tem).
+  const linkedMembers = members.filter(m => m.vinculo)
+  if (linkedMembers.length && app.class_id) {
+    if (waitlisted) return { error: 'Com a inscrição na lista de espera não dá para vincular quem já tem inscrição própria. Remova a pessoa vinculada ou fale com a organização.' }
+    if (!paid) {
+      const linkError = await validateFamilyLinks(sb, { classId: app.class_id, responsibleApplicationId: app.id, ev })
+      if (linkError) return { error: linkError }
+    }
+  }
+  if (usesPackages(ctx.config) && personChoices(ctx.config, formData).some(p => !p.vinculada && !p.pkg)) {
+    return { error: 'Escolha o pacote de cada pessoa antes de enviar.' }
+  }
+  if (usesPackages(ctx.config) && personChoices(ctx.config, formData).some(p => !p.vinculada && p.pkg?.unit === 'dia' && !(p.choice?.dias?.length))) {
+    return { error: 'Escolha os dias de cada pessoa no pacote por dia.' }
+  }
 
   if (app.class_id && !paid) {
     const conflicts = await findEventDuplicates(sb, {
@@ -110,7 +150,7 @@ export async function submitEventApplication(
       excludeApplicationId: app.id,
       people: [
         { nome: s1.nome, cpf: s5.cpf, email: s5.email, data_nascimento: s5.data_nascimento },
-        ...members.map(m => ({ nome: m.nome, cpf: m.cpf, email: m.email, data_nascimento: m.data_nascimento })),
+        ...members.map(m => ({ nome: m.nome, cpf: m.cpf, email: m.email, data_nascimento: m.data_nascimento, linked_application_id: m.vinculo?.application_id ?? null })),
       ],
     })
     if (conflicts.length) {
@@ -119,9 +159,9 @@ export async function submitEventApplication(
   }
 
   const price = priceForFormData(ctx.config, ctx.pricing, formData)
-  const automatic = price.total > 0 && await automaticPaymentReady(sb, app.organization_id, ctx.config)
+  const automatic = !waitlisted && price.total > 0 && await automaticPaymentReady(sb, app.organization_id, ctx.config)
   if (automatic && !paid) return { error: 'Conclua o pagamento pelo Pix para enviar a inscrição.' }
-  const receiptRequired = !automatic && price.total > 0 && (!!ctx.pix || !!ctx.paymentInfo)
+  const receiptRequired = !waitlisted && !automatic && price.total > 0 && (!!ctx.pix || !!ctx.paymentInfo)
   if (receiptRequired && !(formData.payment_receipt as { path?: string } | undefined)?.path) {
     return { error: 'Anexe o comprovante de pagamento para concluir a inscrição.' }
   }
@@ -133,6 +173,7 @@ export async function submitEventApplication(
     ev: {
       ...(ev ?? { v: 1 }),
       valor: { total: price.total, lines: price.lines, nights: price.nights },
+      lista_espera: waitlisted ? { desde: new Date().toISOString() } : null,
       ...(paid ? { pagamento: { modo: 'automatico' as const, valor: Number(paid.amount), pago_em: paid.paid_at ?? new Date().toISOString(), cobranca_id: paid.id } } : {}),
     },
   }
@@ -169,6 +210,7 @@ export async function submitEventApplication(
   const respEmail = s5.email.trim().toLowerCase()
   const respPhoneDigits = (s5.celular ?? '').replace(/\D/g, '')
   for (const member of members) {
+    if (member.vinculo) continue
     const ownEmail = member.email && member.email !== respEmail ? member.email : null
     const ownPhone = member.celular && member.celular.replace(/\D/g, '') !== respPhoneDigits ? member.celular : null
     const memberPerson = await findOrCreatePerson(sb, {
@@ -189,7 +231,7 @@ export async function submitEventApplication(
       person_id: memberPerson?.personId ?? null,
       group_id: app.id,
       group_role: member.parentesco,
-      form_data: memberFormData({ member, responsibleApplicationId: app.id, responsibleName, responsible: formData }),
+      form_data: memberFormData({ member, responsibleApplicationId: app.id, responsibleName, responsible: formData, config: ctx.config, waitlisted }),
     }).select('id').single()
     if (!memberApp || !memberPerson || !app.class_id) continue
     const { data: memberInterest } = await sb.from('school_interest_forms').insert({
@@ -206,20 +248,35 @@ export async function submitEventApplication(
   }
 
   // Confirmação por e-mail (nunca bloqueia o envio — falha só vai pro email_logs).
-  if (ctx.school.contact_email) {
+  // Responder para: e-mail do evento; sem ele, o da base.
+  const { data: orgRow } = await sb.from('organizations').select('name, email').eq('id', app.organization_id).single()
+  const replyTo = ctx.school.contact_email || orgRow?.email || null
+
+  if (linkedMembers.length) {
+    await applyFamilyLinks(sb, {
+      organizationId: app.organization_id,
+      responsibleApplicationId: app.id,
+      responsibleName,
+      ev,
+      eventName: ctx.turma?.name || ctx.school.name,
+      contactLine: [replyTo, ctx.school.contact_phone].filter(Boolean).join(' · ') || null,
+    })
+  }
+  if (replyTo) {
     const eventInfoPdf = ctx.school.form_config?.event_info_pdf
     const eventInfoPdfUrl = eventInfoPdf?.path
       ? sb.storage.from('school-event-info').getPublicUrl(eventInfoPdf.path).data.publicUrl
       : null
-    const { data: org } = await sb.from('organizations').select('name').eq('id', app.organization_id).single()
     const { sendApplicationReceivedEmail } = await import('@/lib/email/sendApplicationReceivedEmail')
     await sendApplicationReceivedEmail({
       to: respEmail,
       candidateName: responsibleName,
-      organizationName: org?.name ?? '',
+      organizationName: orgRow?.name ?? '',
       schoolName: ctx.school.name,
       className: ctx.turma?.name ?? '',
-      replyTo: ctx.school.contact_email,
+      replyTo,
+      contactPhone: ctx.school.contact_phone,
+      waitlist: waitlisted,
       organizationId: app.organization_id,
       schoolId: app.school_id,
       eventInfo: ctx.school.form_config?.event_info ?? null,

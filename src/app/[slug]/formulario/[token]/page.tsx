@@ -13,6 +13,9 @@ import { isDirectEnrollmentType } from '@/lib/schools'
 import { priceForFormData, readEventData, resolveEventFormConfig } from '@/lib/school/eventForm'
 import { automaticPaymentReady } from '@/lib/school/eventPayments'
 import { FormularioEvento } from './evento/FormularioEvento'
+import { OrganizerContact } from '@/components/forms/OrganizerContact'
+import { getEventFormDict } from '@/lib/i18n/eventForm'
+import { packagesFull, packageUsage } from '@/lib/school/eventFormServer'
 import type { EvFormData } from './evento/types'
 
 type Props = {
@@ -52,7 +55,7 @@ export default async function FormularioPage({ params, searchParams }: Props) {
     .select(`
       id, status, current_section, form_data, token_expires_at,
       organization_id, reminder_skips, person_id,
-      schools(id, name, organization_id, school_type, form_config, hero_image_url),
+      schools(id, name, organization_id, school_type, form_config, hero_image_url, contact_email, contact_phone),
       school_classes(id, name, form_config, max_students, quota_homens, quota_mulheres, quota_casais, quota_familias, daily_rate, base_cost, starts_at, ends_at, location),
       school_interest_forms(full_name, email, phone, language)
     `)
@@ -75,7 +78,7 @@ export default async function FormularioPage({ params, searchParams }: Props) {
 
   const { data: org } = await sb
     .from('organizations')
-    .select('slug, active, name, student_communication_languages')
+    .select('slug, active, name, email, student_communication_languages')
     .eq('id', app.organization_id)
     .single()
 
@@ -138,7 +141,12 @@ export default async function FormularioPage({ params, searchParams }: Props) {
     )
   }
 
-  const escola = app.schools as unknown as { id: string; name: string; organization_id: string; school_type: string | null; form_config: FormConfig | null; hero_image_url: string | null } | null
+  const escola = app.schools as unknown as {
+    id: string; name: string; organization_id: string; school_type: string | null; form_config: FormConfig | null; hero_image_url: string | null
+    contact_email: string | null; contact_phone: string | null
+  } | null
+  // Onde o formulário manda "falar com a organização": e-mail do evento (ou o da base) e o telefone, se houver.
+  const contact = { email: escola?.contact_email || (org as { email?: string | null }).email || null, phone: escola?.contact_phone || null }
   const turma  = app.school_classes as unknown as {
     id: string; name: string; form_config: FormConfig | null
     max_students: number | null; quota_homens: number | null; quota_mulheres: number | null; quota_casais: number | null
@@ -170,7 +178,9 @@ export default async function FormularioPage({ params, searchParams }: Props) {
   const hasAmountDue = eventConfig ? priceForFormData(eventConfig, eventPricing, formData).total > 0 : true
   // Pago pelo Pix automático (ev.pagamento): nunca pede comprovante.
   const paidByGateway = !!readEventData(formData)?.pagamento
-  const receiptOnly = isSubmitted && (!!paymentInfo || !!pix) && hasAmountDue && !paidByGateway
+  // Na lista de espera não paga até a equipe oferecer a vaga.
+  const onWaitlist = !!readEventData(formData)?.lista_espera
+  const receiptOnly = isSubmitted && (!!paymentInfo || !!pix) && hasAmountDue && !paidByGateway && !onWaitlist
     && !(formData.payment_receipt as { path?: string } | undefined)?.path
   const automaticPix = !!eventConfig && !isSubmitted && await automaticPaymentReady(sb, app.organization_id, eventConfig)
   if (isSubmitted && !receiptOnly) {
@@ -178,8 +188,17 @@ export default async function FormularioPage({ params, searchParams }: Props) {
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6">
         <div className="bg-white rounded-2xl shadow p-10 max-w-md text-center">
           <CheckCircle2 className="size-12 mx-auto mb-4 text-green-500" />
-          <h1 className="text-xl font-bold text-gray-900 mb-2">{d.already_sent_title}</h1>
-          <p className="text-gray-500 text-sm">{d.already_sent_body}</p>
+          {onWaitlist ? (() => {
+            const ed = getEventFormDict(pageLang)
+            return (<>
+              <h1 className="text-xl font-bold text-gray-900 mb-2">{ed.enviado.waitlist_title}</h1>
+              <p className="text-gray-500 text-sm">{ed.enviado.waitlist_body}</p>
+              <p className="mt-4 text-xs text-gray-500">{ed.contato.label} <OrganizerContact contact={contact} className="text-indigo-700" /></p>
+            </>)
+          })() : (<>
+            <h1 className="text-xl font-bold text-gray-900 mb-2">{d.already_sent_title}</h1>
+            <p className="text-gray-500 text-sm">{d.already_sent_body}</p>
+          </>)}
         </div>
       </div>
     )
@@ -192,6 +211,9 @@ export default async function FormularioPage({ params, searchParams }: Props) {
     : null
   const lodgingCategories = turma && occupancy && hasCategoryQuota(turma) ? fullCategories(turma, occupancy) : null
   const eventFull = !!turma && !!occupancy && turma.max_students != null && occupancy.total >= turma.max_students
+  const eventPackagesFull = eventConfig && turma && eventConfig.packages.some(p => p.capacity != null)
+    ? packagesFull(eventConfig, await packageUsage(sb, turma.id, eventConfig, app.id))
+    : {}
   const pricing = turma?.daily_rate != null
     ? { dailyRate: Number(turma.daily_rate), packageCap: turma.base_cost == null ? null : Number(turma.base_cost) }
     : null
@@ -240,6 +262,8 @@ export default async function FormularioPage({ params, searchParams }: Props) {
               initialStep={app.current_section ?? 1}
               initialData={formData as EvFormData}
               categoriesFull={lodgingCategories}
+              packagesFull={eventPackagesFull}
+              contact={contact}
               pix={pix}
               paymentInfo={paymentInfo}
               automaticPix={automaticPix}
@@ -282,6 +306,7 @@ export default async function FormularioPage({ params, searchParams }: Props) {
 
         <p className="text-center text-xs text-gray-400 mt-6">
           {isEventoType ? d.footer_contact_evento : d.footer_contact}
+          {isEventoType && (contact.email || contact.phone) && (<><br /><OrganizerContact contact={contact} className="mt-1 justify-center text-gray-500" /></>)}
         </p>
         <p className="text-center text-xs text-gray-400 mt-1.5">
           <Link href={`/${slug}/privacidade`} target="_blank" className="underline hover:text-gray-600">{d.privacy_notice}</Link>

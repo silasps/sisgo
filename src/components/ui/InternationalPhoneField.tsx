@@ -177,6 +177,8 @@ export function InternationalPhoneField({
   required = false,
   className = '',
   accentRing = 'ring-brand-400',
+  optionalLabel,
+  onChange,
 }: {
   phoneName: string
   countryName?: string
@@ -186,6 +188,10 @@ export function InternationalPhoneField({
   required?: boolean
   className?: string
   accentRing?: string
+  /** Texto ao lado do rótulo quando não é obrigatório, ex. "(opcional)". */
+  optionalLabel?: string
+  /** Para listas controladas (ex.: familiares): recebe "+DDI dígitos" e o país a cada mudança. */
+  onChange?: (normalized: string, countryIso: string) => void
 }) {
   const detectedCountry = findCountryByPhone(defaultPhone)
   const initialCountry = detectedCountry?.iso ?? findCountryByIso(defaultCountryIso).iso
@@ -195,8 +201,16 @@ export function InternationalPhoneField({
   const selected = useMemo(() => findCountryByIso(countryIso), [countryIso])
 
   function handleCountryChange(iso: string) {
+    const next = formatLocalPhone(iso, phone)
     setCountryIso(iso)
-    setPhone(formatLocalPhone(iso, phone))
+    setPhone(next)
+    onChange?.(normalizeInternationalPhone(iso, next), iso)
+  }
+
+  function handlePhoneChange(raw: string) {
+    const next = formatLocalPhone(countryIso, raw)
+    setPhone(next)
+    onChange?.(normalizeInternationalPhone(countryIso, next), countryIso)
   }
 
   const placeholder =
@@ -213,12 +227,13 @@ export function InternationalPhoneField({
       <span className="block text-xs font-medium text-gray-600">
         {label}
         {required && <span className="text-red-500 ml-0.5">*</span>}
+        {!required && optionalLabel && <span className="ml-1 font-normal text-gray-400">{optionalLabel}</span>}
       </span>
       <div className="flex gap-2">
         <CountryDropdown value={countryIso} onChange={handleCountryChange} accentRing={accentRing} />
         <input
           value={phone}
-          onChange={e => setPhone(formatLocalPhone(countryIso, e.target.value))}
+          onChange={e => handlePhoneChange(e.target.value)}
           inputMode="numeric"
           required={required}
           pattern={phonePattern(countryIso)}

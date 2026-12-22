@@ -63,10 +63,10 @@ function appEmail(app: AppRow): string {
 
 async function loadEventClass(db: AdminClient, classId: string) {
   const { data } = await db.from('school_classes')
-    .select('id, name, starts_at, ends_at, location, form_config, school_id, schools!inner(id, name, school_type, contact_email, organization_id, form_config)')
+    .select('id, name, starts_at, ends_at, location, form_config, school_id, schools!inner(id, name, school_type, contact_email, contact_phone, organization_id, form_config)')
     .eq('id', classId).maybeSingle()
   if (!data) return null
-  const school = data.schools as unknown as { id: string; name: string; school_type: string; contact_email: string | null; organization_id: string; form_config: FormConfig | null }
+  const school = data.schools as unknown as { id: string; name: string; school_type: string; contact_email: string | null; contact_phone?: string | null; organization_id: string; form_config: FormConfig | null }
   if (school.school_type !== 'evento') return null
   return { ...data, school }
 }
@@ -226,6 +226,7 @@ export async function issueAndSendEventTickets(
       dates: eventDatesLabel(turma.starts_at, turma.ends_at),
       location: turma.location,
       replyTo,
+      contactPhone: turma.school.contact_phone ?? null,
       organizationId: turma.school.organization_id,
       schoolId: turma.school.id,
       tickets: g.tickets.map(t => ({ holderName: t.holder_name, pageUrl: ticketPageUrl(params.slug, t.token), qrImageUrl: ticketQrImageUrl(t.token) })),
@@ -274,6 +275,11 @@ async function ticketInfo(db: AdminClient, ticket: TicketRow, app: AppRow | null
     if (allocation?.rooms?.name) details.push(`Quarto: ${allocation.rooms.name}`)
   }
   if (app?.group_id) details.push(app.group_role === 'responsavel' ? 'Responsável pela família' : 'Inscrição de família')
+  // Pacote da pessoa (familiar: cópia no próprio form_data; responsável/individual: 1ª linha do valor).
+  const pkg = ev?.pacote ?? (ev?.valor?.lines?.[0]?.pacote ? { titulo: ev.valor.lines[0].pacote, dias: ev.escolhas?.titular?.dias } : null)
+  if (pkg?.titulo) details.push(`Pacote: ${pkg.titulo}`)
+  // Pacote por dia: avisa quem chega num dia que não escolheu.
+  if (pkg?.dias?.length && !pkg.dias.includes(today)) alerts.push(`Hoje não é um dos dias do pacote (${pkg.dias.map(d => `${d.slice(8, 10)}/${d.slice(5, 7)}`).join(', ')})`)
   const age = s5.data_nascimento ? ageOn(s5.data_nascimento, today) : null
   if (age != null && age < 18) alerts.push(`Menor de idade (${age} anos)`)
   if (s12.alergias?.trim()) alerts.push(`Alergia: ${s12.alergias.trim()}`)

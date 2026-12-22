@@ -79,6 +79,27 @@ export function applicationPeople(formData: Record<string, unknown> | null | und
   return explicitCategory(formData) === 'casal' ? 2 : 1
 }
 
+// Quantas pessoas contam na cota de QUARTO (homens/mulheres/casais). Com
+// pacotes, só quem escolheu pacote com hospedagem (ev.hospedes); nos demais
+// casos, todo mundo da inscrição.
+function lodgingPeople(formData: Record<string, unknown> | null | undefined): number {
+  const ev = readEventData(formData)
+  if (ev && !ev.membro && typeof ev.hospedes === 'number') return ev.hospedes
+  return applicationPeople(formData)
+}
+
+/** Inscrições próprias que esta inscrição de família está vinculando (ev.familia[].vinculo). */
+export function linkedApplicationIds(formData: Record<string, unknown> | null | undefined): string[] {
+  const ev = readEventData(formData)
+  if (!ev || ev.modo !== 'familia') return []
+  return (ev.familia ?? []).map(m => m.vinculo?.application_id).filter((id): id is string => !!id)
+}
+
+/** Inscrição de evento na lista de espera: não ocupa vaga até a equipe oferecer. */
+export function isOnWaitlist(formData: Record<string, unknown> | null | undefined): boolean {
+  return !!readEventData(formData)?.lista_espera
+}
+
 const NOME_CATEGORIA: Record<CategoriaVaga, string> = {
   homens: 'homens',
   mulheres: 'mulheres',
@@ -118,10 +139,10 @@ export type Occupancy = { total: number; byCategory: Record<CategoriaVaga, numbe
 function countOccupancy(formDatas: (Record<string, unknown> | null)[]): Occupancy {
   const occupancy: Occupancy = { total: 0, byCategory: { homens: 0, mulheres: 0, casais: 0, familias: 0 } }
   for (const fd of formDatas) {
-    const people = applicationPeople(fd)
-    occupancy.total += people
+    if (isOnWaitlist(fd)) continue
+    occupancy.total += applicationPeople(fd)
     const categoria = classifyApplicationCategory(fd)
-    if (categoria) occupancy.byCategory[categoria] += categoryUnits(categoria, people)
+    if (categoria) occupancy.byCategory[categoria] += categoryUnits(categoria, lodgingPeople(fd))
   }
   return occupancy
 }
@@ -130,7 +151,8 @@ function countOccupancy(formDatas: (Record<string, unknown> | null)[]): Occupanc
 // na matrícula direta a vaga é de quem se inscreve primeiro, então a pessoa
 // não pode descobrir só na aprovação que não havia mais lugar. Recusadas/
 // excluídas (pré-inscrição descartada/excluída) e canceladas liberam a vaga.
-export async function getSubmittedOccupancy(db: Db, classId: string, excludeApplicationId?: string): Promise<Occupancy> {
+export async function getSubmittedOccupancy(db: Db, classId: string, excludeApplicationId?: string | string[]): Promise<Occupancy> {
+  const excluded = new Set(Array.isArray(excludeApplicationId) ? excludeApplicationId : excludeApplicationId ? [excludeApplicationId] : [])
   const { data } = await db
     .from('school_applications')
     .select('id, form_data, school_interest_forms(status)')
@@ -138,7 +160,7 @@ export async function getSubmittedOccupancy(db: Db, classId: string, excludeAppl
     .in('status', ['enviado', 'em_analise', 'aprovado'])
   const rows = (data ?? []) as unknown as { id: string; form_data: Record<string, unknown> | null; school_interest_forms: { status: string } | null }[]
   return countOccupancy(rows
-    .filter(r => r.id !== excludeApplicationId)
+    .filter(r => !excluded.has(r.id))
     .filter(r => !['descartado', 'excluido'].includes(r.school_interest_forms?.status ?? ''))
     .map(r => r.form_data))
 }
@@ -164,6 +186,15 @@ export async function checkSubmissionCapacity(
   db: Db,
   app: { id: string; class_id: string | null; form_data: unknown },
 ): Promise<string | null> {
+  return (await submissionCapacityIssue(db, app))?.message ?? null
+}
+
+/** Igual a checkSubmissionCapacity, dizendo se é vaga esgotada (`full`, cabe
+ * lista de espera) ou dado faltando (categoria não escolhida). */
+export async function submissionCapacityIssue(
+  db: Db,
+  app: { id: string; class_id: string | null; form_data: unknown },
+): Promise<{ message: string; full: boolean } | null> {
   if (!app.class_id) return null
   const { data: turma } = await db
     .from('school_classes')
@@ -180,20 +211,22 @@ export async function checkSubmissionCapacity(
   // só existe com hospedagem — day use e familiar não têm.
   const needsCategory = eventCategory(formData) === undefined || readEventData(formData)?.hospedagem === 'com'
   if (withQuota && needsCategory && !explicitCategory(formData)) {
-    return 'Escolha a categoria de hospedagem na seção de informações do evento antes de enviar.'
+    return { message: 'Escolha a categoria de hospedagem na seção de informações do evento antes de enviar.', full: false }
   }
   if (!withQuota && turma.max_students == null) return null
 
-  const occupancy = await getSubmittedOccupancy(db, app.class_id, app.id)
+  // Quem já tinha inscrição própria e está sendo vinculado à família desta
+  // passa a contar aqui (na família), então sai da conta das outras.
+  const occupancy = await getSubmittedOccupancy(db, app.class_id, [app.id, ...linkedApplicationIds(formData)])
   const people = applicationPeople(formData)
   if (turma.max_students != null && occupancy.total + people > turma.max_students) {
-    return 'As vagas desta turma estão esgotadas.'
+    return { message: 'As vagas desta turma estão esgotadas.', full: true }
   }
   const categoria = classifyApplicationCategory(formData)
   if (withQuota && categoria) {
     const limit = categoryLimit(turma, categoria)
-    if (limit != null && occupancy.byCategory[categoria] + categoryUnits(categoria, people) > limit) {
-      return `As vagas para "${NOME_CATEGORIA[categoria]}" estão esgotadas. Se houver vaga em outra categoria que se aplique a você, volte à seção de informações do evento e troque a categoria.`
+    if (limit != null && occupancy.byCategory[categoria] + categoryUnits(categoria, lodgingPeople(formData)) > limit) {
+      return { message: `As vagas para "${NOME_CATEGORIA[categoria]}" estão esgotadas. Se houver vaga em outra categoria que se aplique a você, volte à seção de informações do evento e troque a categoria.`, full: true }
     }
   }
   return null
@@ -231,7 +264,7 @@ export async function checkClassCategoryQuota(
     return apps?.[0]?.form_data ?? null
   })).byCategory[categoria]
 
-  if (ocupadas + categoryUnits(categoria, applicationPeople(candidateFormData)) <= limiteEfetivo) return null
+  if (ocupadas + categoryUnits(categoria, lodgingPeople(candidateFormData)) <= limiteEfetivo) return null
 
   const unidade = categoria === 'casais' ? `${turma.quota_casais} casais (${limiteEfetivo} pessoas)`
     : categoria === 'familias' ? `${limiteEfetivo} famílias`

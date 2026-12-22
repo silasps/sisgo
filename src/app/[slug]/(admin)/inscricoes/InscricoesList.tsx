@@ -72,6 +72,7 @@ type InscricaoItem = {
   lodgingSpouseName?: string | null
   /** Inscrição de família do formulário de evento (uma linha por pessoa, ligadas pelo responsável). */
   familyGroup?: { role: 'responsavel' | 'conjuge' | 'filho' | 'dependente'; responsavelNome: string; size: number; otherNames: string[] } | null
+  waitlist?: boolean
   /** Pedido de aluno da ETED (migration 178): parecer do líder da escola. */
   studentRequest?: { opinion: string; opinionLabel: string; comment: string | null; leaderName: string | null; schoolName: string | null; className: string | null; leaderAt: string | null } | null
   financeSummary?: PersonFinanceSummary | null
@@ -895,6 +896,9 @@ export function InscricoesList({
                       )}
                     </div>
                     <p className="font-semibold text-gray-900">{item.nome}</p>
+                    {item.waitlist && (
+                      <p className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">⏳ Lista de espera</p>
+                    )}
                     {item.familyGroup && (
                       <p className="mt-0.5 inline-flex flex-wrap items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">
                         👨‍👩‍👧 {FAMILY_ROLE_LABEL[item.familyGroup.role] ?? 'Familiar'}

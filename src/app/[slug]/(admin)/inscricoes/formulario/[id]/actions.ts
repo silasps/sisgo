@@ -268,3 +268,129 @@ export async function corrigirEmailParticipante(
   revalidatePath(`/${slug}/inscricoes/formulario/${applicationId}`)
   return result
 }
+
+// ── Família vinculada e lista de espera (formulário de evento) ───────────────
+
+/** Desfaz o vínculo de quem tinha inscrição própria e foi incluído numa família. */
+export async function desvincularFamiliar(slug: string, organizationId: string, applicationId: string): Promise<TicketActionResult> {
+  let userId: string
+  try { ({ userId } = await assertCanRequestHospedagem(organizationId, applicationId)) } catch { return { error: 'Sem permissão.' } }
+  const db = createAdminClient()
+  const { data: app } = await db.from('school_applications').select('id').eq('id', applicationId).eq('organization_id', organizationId).maybeSingle()
+  if (!app) return { error: 'Inscrição não encontrada.' }
+  const { unlinkFamilyMember } = await import('@/lib/events/familyLink')
+  const result = await unlinkFamilyMember(db, applicationId)
+  if (result.error) return { error: result.error }
+  await db.from('audit_logs').insert({
+    organization_id: organizationId, user_id: userId, action: 'desvincular_familia_inscricao',
+    table_name: 'school_applications', record_id: applicationId,
+    old_data: { responsavel_application_id: result.responsibleId ?? null }, new_data: { responsavel_application_id: null },
+  })
+  revalidatePath(`/${slug}/inscricoes/formulario/${applicationId}`)
+  if (result.responsibleId) revalidatePath(`/${slug}/inscricoes/formulario/${result.responsibleId}`)
+  revalidatePath(`/${slug}/inscricoes`)
+  return { ok: 'Vínculo desfeito: a inscrição voltou a ser individual.' }
+}
+
+/**
+ * Lista de espera → vaga: confere se cabe agora (como inscrição normal), tira
+ * da lista (o responsável e a família), e manda e-mail com o link — se tiver
+ * valor, o link abre direto no pagamento. Depois a equipe aceita como sempre.
+ */
+export async function oferecerVaga(slug: string, organizationId: string, applicationId: string): Promise<TicketActionResult & { url?: string }> {
+  let userId: string
+  try { ({ userId } = await assertCanRequestHospedagem(organizationId, applicationId)) } catch { return { error: 'Sem permissão.' } }
+  const db = createAdminClient()
+  const { data: app } = await db.from('school_applications')
+    .select('id, organization_id, school_id, class_id, status, group_id, group_role, form_data')
+    .eq('id', applicationId).eq('organization_id', organizationId).maybeSingle()
+  if (!app) return { error: 'Inscrição não encontrada.' }
+  const fd = (app.form_data as Record<string, unknown> | null) ?? {}
+  const { readEventData, priceForFormData } = await import('@/lib/school/eventForm')
+  const ev = readEventData(fd)
+  if (!ev?.lista_espera) return { error: 'Esta inscrição não está na lista de espera.' }
+  if (ev.membro) return { error: 'Ofereça a vaga na inscrição do responsável pela família.' }
+
+  const { loadEventFormContext, eventCapacityIssue } = await import('@/lib/school/eventFormServer')
+  const ctx = await loadEventFormContext(db, app.school_id, app.class_id)
+  if (!ctx?.config) return { error: 'Formulário do evento não encontrado.' }
+  const now = new Date().toISOString()
+  const offeredFd = { ...fd, ev: { ...ev, lista_espera: null, vaga_oferecida_em: now } }
+  const issue = await eventCapacityIssue(db, { id: app.id, class_id: app.class_id, form_data: offeredFd }, ctx.config)
+  if (issue) return { error: `Ainda não há vaga para esta inscrição: ${issue.message}` }
+
+  await db.from('school_applications').update({ form_data: offeredFd }).eq('id', app.id)
+  if (app.group_id) {
+    const { data: members } = await db.from('school_applications').select('id, form_data').eq('group_id', app.group_id).neq('id', app.id)
+    for (const m of members ?? []) {
+      const mfd = (m.form_data as Record<string, unknown> | null) ?? {}
+      const mev = readEventData(mfd)
+      if (mev?.lista_espera) await db.from('school_applications').update({ form_data: { ...mfd, ev: { ...mev, lista_espera: null, vaga_oferecida_em: now } } }).eq('id', m.id)
+    }
+  }
+
+  const price = priceForFormData(ctx.config, ctx.pricing, offeredFd)
+  const needsPayment = price.total > 0 && (!!ctx.pix || !!ctx.paymentInfo)
+  let url: string | undefined
+  if (needsPayment) {
+    const token = await getOrRegenerateToken(db, 'school_applications', app.id, organizationId)
+    if (!('error' in token)) {
+      const { getOrCreateShortLink } = await import('@/lib/shortLinks')
+      url = await getOrCreateShortLink({ organizationId, targetPath: `/${slug}/formulario/${token.token}`, createdBy: null })
+    }
+  }
+
+  const s5 = (fd.s5 as Record<string, string> | undefined) ?? {}
+  const nome = ((fd.s1 as Record<string, string> | undefined)?.nome ?? '').split(' ')[0]
+  const email = (s5.email ?? '').trim()
+  const evento = ctx.turma?.name || ctx.school.name
+  if (email) {
+    const t = offerTexts(ev.lang, nome, evento, needsPayment)
+    const { sendNoticeEmail } = await import('@/lib/email/sendNoticeEmail')
+    await sendNoticeEmail({
+      organizationId, to: [email], subject: t.subject, title: t.title, paragraphs: t.paragraphs,
+      ...(url ? { cta: { url, label: t.cta } } : {}),
+    }).catch(() => {})
+  }
+  await db.from('audit_logs').insert({
+    organization_id: organizationId, user_id: userId, action: 'oferecer_vaga_lista_espera',
+    table_name: 'school_applications', record_id: app.id,
+    old_data: { lista_espera: ev.lista_espera }, new_data: { lista_espera: null, vaga_oferecida_em: now, valor: price.total },
+  })
+  revalidatePath(`/${slug}/inscricoes/formulario/${applicationId}`)
+  revalidatePath(`/${slug}/inscricoes`)
+  return {
+    ok: email ? `Vaga oferecida. ${nome || 'A pessoa'} recebeu um e-mail${needsPayment ? ' com o link para pagar' : ''}.` : 'Vaga oferecida (a inscrição não tem e-mail: avise a pessoa).',
+    url,
+  }
+}
+
+function offerTexts(lang: string | undefined, nome: string, evento: string, pay: boolean) {
+  if (lang === 'en') return {
+    subject: `A spot opened up — ${evento}`,
+    title: 'A spot opened up for you',
+    paragraphs: [
+      `Hi${nome ? ` ${nome}` : ''}! A spot opened up for ${evento} and your registration has left the waiting list.`,
+      pay ? 'To secure your spot, complete the payment through the link below.' : 'The organizers will confirm your registration and you will receive your ticket by email.',
+    ],
+    cta: 'Complete payment',
+  }
+  if (lang === 'es') return {
+    subject: `Se liberó un cupo — ${evento}`,
+    title: 'Se liberó un cupo para ti',
+    paragraphs: [
+      `¡Hola${nome ? ` ${nome}` : ''}! Se liberó un cupo en ${evento} y tu inscripción salió de la lista de espera.`,
+      pay ? 'Para asegurar tu cupo, completa el pago en el enlace de abajo.' : 'La organización confirmará tu inscripción y recibirás tu entrada por correo.',
+    ],
+    cta: 'Completar el pago',
+  }
+  return {
+    subject: `Surgiu uma vaga — ${evento}`,
+    title: 'Surgiu uma vaga para você',
+    paragraphs: [
+      `Olá${nome ? `, ${nome}` : ''}! Surgiu uma vaga em ${evento} e a sua inscrição saiu da lista de espera.`,
+      pay ? 'Para garantir a vaga, conclua o pagamento pelo link abaixo.' : 'A organização vai confirmar a sua inscrição e você recebe o ingresso por e-mail.',
+    ],
+    cta: 'Concluir o pagamento',
+  }
+}

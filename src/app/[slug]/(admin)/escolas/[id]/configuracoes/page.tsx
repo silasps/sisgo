@@ -12,6 +12,7 @@ import {
 import { DeleteTurmaButton } from '../DeleteTurmaButton'
 import { SchoolConfigTabs } from './SchoolConfigTabs'
 import { NovaTurmaModal } from './NovaTurmaModal'
+import { InternationalPhoneField } from '@/components/ui/InternationalPhoneField'
 import { TurmaActiveToggle } from './TurmaActiveToggle'
 import { EmbedCodeBox } from '@/components/ui/EmbedCodeBox'
 import { SearchableSelectModal } from '@/components/ui/SearchableSelectModal'
@@ -330,6 +331,26 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
     const { sendVerificationEmail } = await import('@/lib/email/sendVerificationEmail')
     await sendVerificationEmail({ to: newEmail, schoolName: current?.name ?? 'escola', verifyUrl })
     redirect(`/${slug}/escolas/${id}`)
+  }
+
+  // Telefone/WhatsApp de contato (opcional): aparece junto do e-mail onde o
+  // formulário de inscrição manda falar com a organização.
+  async function updatePhone(formData: FormData) {
+    'use server'
+    const { createAdminClient: mkAdmin } = await import('@/lib/supabase/admin')
+    const { createClient: mkServer } = await import('@/lib/supabase/server')
+    const { getCurrentOrganizationRole: getRole } = await import('@/lib/auth/org-role')
+    const { isManagementRole: isMgmt } = await import('@/lib/auth/permissions')
+    const { getSchoolLink: getLink } = await import('@/lib/auth/unit-access')
+    const authClient = await mkServer()
+    const { data: { user: actionUser } } = await authClient.auth.getUser()
+    const orgId = org?.id
+    if (!actionUser || !orgId) return
+    const { role: r, preview: p } = await getRole(authClient, actionUser.id, orgId)
+    if (!isMgmt(r) && (await getLink({ userId: actionUser.id, orgId, role: r, preview: p }, id)) !== 'lider') return
+    const raw = ((formData.get('contact_phone') as string) ?? '').trim().slice(0, 40)
+    await mkAdmin().from('schools').update({ contact_phone: raw || null }).eq('id', id).eq('organization_id', orgId)
+    redirect(`/${slug}/escolas/${id}/configuracoes?msg=atualizado`)
   }
 
   async function reenviarVerificacao() {
@@ -721,6 +742,23 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
                 })()}
               </form>
 
+              {/* Telefone de contato */}
+              <form action={updatePhone} className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
+                <div>
+                  <h2 className="font-semibold text-gray-900 mb-1">Telefone de contato</h2>
+                  <p className="text-xs text-gray-400">Opcional. Aparece junto do e-mail no formulário de inscrição e nos e-mails, onde a pessoa é orientada a falar com a organização.</p>
+                </div>
+                <div className="flex items-end gap-3 flex-wrap">
+                  <div className="flex-1 min-w-48">
+                    <InternationalPhoneField phoneName="contact_phone" label="Telefone ou WhatsApp"
+                      defaultPhone={(escola as unknown as { contact_phone: string | null }).contact_phone ?? ''} />
+                  </div>
+                  <SubmitButton className="px-4 py-2 bg-brand-500 hover:bg-brand-600 disabled:opacity-50 text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap">
+                    Salvar telefone
+                  </SubmitButton>
+                </div>
+              </form>
+
               {/* Config formulário + Incorporar */}
               <section>
                 <div className="flex items-center justify-between mb-3">
@@ -1096,6 +1134,23 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
                 </div>
               )
             })()}
+          </form>
+
+          {/* Telefone de contato */}
+          <form action={updatePhone} className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
+            <div>
+              <h2 className="font-semibold text-gray-900 mb-1">Telefone de contato</h2>
+              <p className="text-xs text-gray-400">Opcional. Aparece junto do e-mail no formulário de inscrição e nos e-mails, onde a pessoa é orientada a falar com a organização.</p>
+            </div>
+            <div className="flex items-end gap-3 flex-wrap">
+              <div className="flex-1 min-w-48">
+                <InternationalPhoneField phoneName="contact_phone" label="Telefone ou WhatsApp"
+                  defaultPhone={(escola as unknown as { contact_phone: string | null }).contact_phone ?? ''} />
+              </div>
+              <SubmitButton className="px-4 py-2 bg-brand-500 hover:bg-brand-600 disabled:opacity-50 text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap">
+                Salvar telefone
+              </SubmitButton>
+            </div>
           </form>
 
           {/* Formulário de inscrição */}

@@ -1,11 +1,16 @@
 'use client'
 
 import { useState } from 'react'
+import { Loader2 } from 'lucide-react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { LangSwitcher } from '@/components/ui/LangSwitcher'
 import { normalizeLang, type Lang } from '@/lib/i18n/forms'
 import { getEventFormDict } from '@/lib/i18n/eventForm'
-import { eventMembers, priceForFormData, type EventFormConfig, type EventFormData, type EventPricingInput } from '@/lib/school/eventForm'
+import {
+  applyEventDerived, eventMembers, packageLodging, packageStepNeeded, priceForFormData, usesPackages,
+  type EventFormConfig, type EventPricingInput,
+} from '@/lib/school/eventForm'
+import type { OrganizerContactInfo } from '@/components/forms/OrganizerContact'
 import type { PixInfo } from '@/lib/school/formConfig'
 import type { CategoriaHospedagem } from '@/lib/students/classCapacity'
 import { conferirVagasEvento, enviarInscricaoEvento, salvarEtapaEvento } from './actions'
@@ -13,11 +18,12 @@ import { Capa, TelaEnviado } from './Capa'
 import { EtapaDados } from './EtapaDados'
 import { EtapaFamilia } from './EtapaFamilia'
 import { EtapaHospedagem } from './EtapaHospedagem'
+import { EtapaPacote } from './EtapaPacote'
 import { EtapaSaude } from './EtapaSaude'
 import { EtapaTermos } from './EtapaTermos'
 import { TelaPagamento } from './TelaPagamento'
 import { TelaPixAutomatico } from './TelaPixAutomatico'
-import { ErrorBox } from './ui'
+import { AvailabilityNotice, ErrorBox } from './ui'
 import type { EvFormData, EventInfo, Patch, StepId, StepProps } from './types'
 
 type Screen = StepId | 'capa' | 'pagamento' | 'enviado'
@@ -26,7 +32,7 @@ type Screen = StepId | 'capa' | 'pagamento' | 'enviado'
 // Cada etapa salva no servidor ao avançar (salvarEtapaEvento), então a
 // pessoa pode fechar e voltar pelo mesmo link de onde parou.
 export function FormularioEvento({
-  slug, token, config, pricing, event, initialStep, initialData, categoriesFull,
+  slug, token, config, pricing, event, initialStep, initialData, categoriesFull, packagesFull, contact,
   pix, paymentInfo, automaticPix, lodgingGuidelines, eventInfo, eventInfoPdfUrl, initialLang, receiptOnly, full,
 }: {
   slug: string
@@ -37,6 +43,8 @@ export function FormularioEvento({
   initialStep: number
   initialData: EvFormData
   categoriesFull: Record<CategoriaHospedagem, boolean> | null
+  packagesFull: Record<string, boolean>
+  contact: OrganizerContactInfo | null
   pix: PixInfo | null
   paymentInfo: string | null
   /** Pix automático pelo gateway (organizador escolheu e a base tem gateway pronto). */
@@ -56,15 +64,23 @@ export function FormularioEvento({
   const [lang, setLangState] = useState<Lang>(normalizeLang(initialLang))
   const d = getEventFormDict(lang)
 
-  const steps: StepId[] = [
-    'dados',
-    ...(config.blocks.familia ? ['familia' as const] : []),
-    ...(config.blocks.hospedagem ? ['hospedagem' as const] : []),
-    ...(config.blocks.saude ? ['saude' as const] : []),
-    'termos',
-  ]
+  // Etapas conforme os blocos ligados e o que a pessoa já escolheu: com
+  // pacotes, "Hospedagem" só aparece se alguém escolheu pacote com hospedagem.
+  function stepsFor(fd: EvFormData): StepId[] {
+    const packages = usesPackages(config)
+    const lodging = packages ? packageLodging(config, fd as Record<string, unknown>).hospedes > 0 : config.blocks.hospedagem
+    return [
+      'dados',
+      ...(config.blocks.familia ? ['familia' as const] : []),
+      ...(packages && packageStepNeeded(config) ? ['pacote' as const] : []),
+      ...(lodging ? ['hospedagem' as const] : []),
+      ...(config.blocks.saude ? ['saude' as const] : []),
+      'termos',
+    ]
+  }
 
   const [data, setData] = useState<EvFormData>(initialData)
+  const steps = stepsFor(data)
   const [screen, setScreen] = useState<Screen>(() => {
     if (receiptOnly) return 'pagamento'
     return 'capa'
@@ -72,11 +88,15 @@ export function FormularioEvento({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [names, setNames] = useState<string[]>([])
+  // Vaga esgotada com lista de espera: a pessoa confirma antes de seguir (sem pagar).
+  const [waitOffer, setWaitOffer] = useState<null | { resume: () => Promise<void> }>(null)
+  const [waitlisted, setWaitlisted] = useState(false)
+  const [sentWaitlist, setSentWaitlist] = useState(false)
   const resuming = !!initialData.s1?.nome
   const resumeStep = steps[Math.min(Math.max(initialStep, 1), steps.length) - 1] ?? 'dados'
 
   const price = priceForFormData(config, pricing, data)
-  const paymentRequired = price.total > 0 && (automaticPix || !!pix || !!paymentInfo)
+  const paymentRequired = price.total > 0 && (automaticPix || !!pix || !!paymentInfo) && !waitlisted
 
   function setLang(l: Lang) {
     setLangState(l)
@@ -87,6 +107,7 @@ export function FormularioEvento({
 
   function go(next: Screen) {
     setError('')
+    setWaitOffer(null)
     setScreen(next)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -96,25 +117,57 @@ export function FormularioEvento({
     for (const key of ['s1', 's4', 's5', 's8', 's12'] as const) {
       if (patch[key]) next[key] = { ...(data[key] ?? {}), ...patch[key] }
     }
-    if (patch.ev) {
-      const ev = { ...(data.ev ?? { v: 1 }), ...patch.ev } as EventFormData
-      ev.pessoas = 1 + eventMembers(ev).length
-      next.ev = ev
-    }
-    return next
+    if (patch.ev) next.ev = { ...(data.ev ?? { v: 1 }), ...patch.ev } as EvFormData['ev']
+    // Mesmo cálculo do servidor (pessoas, hospedagem, acomodação).
+    return applyEventDerived(config, next as Record<string, unknown>) as EvFormData
   }
 
+  /** Confere as vagas no servidor: ok, segue na lista de espera, oferece a lista ou para com erro. */
+  async function checkCapacity(): Promise<'ok' | 'wait' | 'offer' | 'stop'> {
+    const capacity = await conferirVagasEvento(slug, token)
+    if ('error' in capacity) {
+      if (capacity.waitlist) return 'offer'
+      setError(capacity.error ?? d.nav.error_generic)
+      return 'stop'
+    }
+    setWaitlisted(!!capacity.waitlist)
+    return capacity.waitlist ? 'wait' : 'ok'
+  }
+
+  async function acceptWaitlist() {
+    if (!waitOffer) return
+    setBusy(true)
+    setError('')
+    try {
+      const saved = await salvarEtapaEvento(slug, token, { ev: { aceita_espera: 'sim' } }, Math.max(1, steps.indexOf(screen as StepId) + 1))
+      if ('error' in saved) { setError(saved.error ?? d.nav.error_generic); return }
+      setData(prev => ({ ...prev, ev: { ...(prev.ev ?? { v: 1 }), aceita_espera: 'sim' } as EvFormData['ev'] }))
+      setWaitlisted(true)
+      const resume = waitOffer.resume
+      setWaitOffer(null)
+      await resume()
+    } catch {
+      setError(d.nav.error_generic)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Antes de enviar (ou de ir pro pagamento) confere a vaga de novo: ninguém
+  // paga por vaga que acabou. Na lista de espera, envia sem pagar.
   async function submitFinal(current: EvFormData) {
+    const capacity = await checkCapacity()
+    if (capacity === 'stop') return
+    if (capacity === 'offer') { setWaitOffer({ resume: () => submitFinal(current) }); return }
     const currentPrice = priceForFormData(config, pricing, current)
-    if (currentPrice.total > 0 && (automaticPix || !!pix || !!paymentInfo)) {
-      const capacity = await conferirVagasEvento(slug, token)
-      if ('error' in capacity) { setError(capacity.error ?? d.nav.error_generic); return }
+    if (capacity !== 'wait' && currentPrice.total > 0 && (automaticPix || !!pix || !!paymentInfo)) {
       go('pagamento')
       return
     }
     const sent = await enviarInscricaoEvento(slug, token)
     if ('error' in sent) { setError(sent.error ?? d.nav.error_generic); return }
     setNames(sent.names ?? [])
+    setSentWaitlist(capacity === 'wait')
     go('enviado')
   }
 
@@ -122,19 +175,25 @@ export function FormularioEvento({
     setBusy(true)
     setError('')
     try {
-      const index = steps.indexOf(stepId)
-      const isLast = index === steps.length - 1
       const patchWithLang = patch.ev || stepId === 'dados' ? { ...patch, ev: { ...(patch.ev ?? {}), lang } } : patch
+      const merged = mergeLocal(patchWithLang)
+      // As etapas seguintes dependem do que acabou de ser escolhido (ex.: pacote com hospedagem).
+      const nextSteps = stepsFor(merged)
+      const index = nextSteps.indexOf(stepId)
+      const isLast = index === nextSteps.length - 1
       const saved = await salvarEtapaEvento(slug, token, patchWithLang, isLast ? index + 1 : index + 2)
       if ('error' in saved) { setError(saved.error ?? d.nav.error_generic); return }
-      const merged = mergeLocal(patchWithLang)
       setData(merged)
-      if (opts?.checkCapacity) {
-        const capacity = await conferirVagasEvento(slug, token)
-        if ('error' in capacity) { setError(capacity.error ?? d.nav.error_generic); return }
+      const proceed = async () => {
+        if (isLast) await submitFinal(merged)
+        else go(nextSteps[index + 1])
       }
-      if (isLast) await submitFinal(merged)
-      else go(steps[index + 1])
+      if (opts?.checkCapacity) {
+        const capacity = await checkCapacity()
+        if (capacity === 'stop') return
+        if (capacity === 'offer') { setWaitOffer({ resume: proceed }); return }
+      }
+      await proceed()
     } catch {
       setError(d.nav.error_generic)
     } finally {
@@ -151,7 +210,7 @@ export function FormularioEvento({
   if (screen === 'enviado') {
     return (
       <TelaEnviado d={d} names={names} email={data.s5?.email ?? ''} family={eventMembers(data.ev).length > 0}
-        eventInfo={eventInfo} eventInfoPdfUrl={eventInfoPdfUrl} />
+        eventInfo={eventInfo} eventInfoPdfUrl={eventInfoPdfUrl} waitlist={sentWaitlist} contact={contact} />
     )
   }
 
@@ -166,6 +225,7 @@ export function FormularioEvento({
         )}
         {header}
         <Capa d={d} config={config} pricing={pricing} event={event} full={full} resuming={resuming}
+          categoriesFull={categoriesFull} packagesFull={packagesFull} contact={contact}
           onStart={() => go(resuming ? resumeStep : 'dados')} />
       </div>
     )
@@ -191,7 +251,7 @@ export function FormularioEvento({
 
   const index = steps.indexOf(screen)
   const common: StepProps = {
-    d, slug, token, data, config, pricing, event, busy, categoriesFull,
+    d, slug, token, data, config, pricing, event, busy, categoriesFull, packagesFull, contact,
     number: index + 1,
     total: steps.length,
     onBack: index > 0 ? () => go(steps[index - 1]) : () => go('capa'),
@@ -205,10 +265,22 @@ export function FormularioEvento({
       <div key={screen}>
         {screen === 'dados' && <EtapaDados {...common} />}
         {screen === 'familia' && <EtapaFamilia {...common} />}
+        {screen === 'pacote' && <EtapaPacote {...common} />}
         {screen === 'hospedagem' && <EtapaHospedagem {...common} />}
         {screen === 'saude' && <EtapaSaude {...common} />}
-        {screen === 'termos' && <EtapaTermos {...common} guidelines={lodgingGuidelines} paymentRequired={paymentRequired} />}
+        {screen === 'termos' && <EtapaTermos {...common} guidelines={lodgingGuidelines} paymentRequired={paymentRequired} waitlisted={waitlisted} />}
       </div>
+      {waitOffer && (
+        <div className="mt-4">
+          <AvailabilityNotice d={d} tipo={null} waitlist contact={contact}>
+            <button type="button" onClick={acceptWaitlist} disabled={busy}
+              className="mt-3 inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-amber-700 disabled:opacity-60">
+              {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
+              {busy ? d.nav.saving : d.espera.join}
+            </button>
+          </AvailabilityNotice>
+        </div>
+      )}
       {error && <div className="mt-4"><ErrorBox>{error}</ErrorBox></div>}
     </div>
   )

@@ -5,6 +5,7 @@ import Link from '@/components/ui/PrefetchLink'
 import { getRolePreview } from '@/lib/role-preview'
 import { canAccessSchool, canLeadSchool } from '@/lib/auth/unit-access'
 import { EventTicketPanel } from './EventTicketPanel'
+import { OfferSpotButton, UnlinkFamilyButton } from './EventFamilyActions'
 import { ticketPageUrl } from '@/lib/events/tickets'
 import { ReferenceModal } from './ReferenceModal'
 import { IncompleteFormLinkCard } from '@/components/inscricoes/IncompleteFormLinkCard'
@@ -521,7 +522,23 @@ export default async function FormularioViewerPage({ params }: Props) {
     }
   })()
   const family = ((familyRows ?? []) as { id: string; group_role: string | null; status: string; form_data: Record<string, unknown> | null }[])
-    .map(r => ({ id: r.id, role: r.group_role ?? 'dependente', nome: (r.form_data?.s1 as Record<string, string> | undefined)?.nome ?? '—', current: r.id === app.id }))
+    .map(r => ({
+      id: r.id, role: r.group_role ?? 'dependente', nome: (r.form_data?.s1 as Record<string, string> | undefined)?.nome ?? '—', current: r.id === app.id,
+      linked: !!readEventData(r.form_data)?.membro?.vinculada,
+    }))
+  // Lista de espera: posição pela ordem de chegada (só responsáveis/individuais).
+  const waitlistPosition = await (async () => {
+    const classId = (app as { class_id?: string | null }).class_id ?? null
+    if (!eventData?.lista_espera || eventData.membro || !classId) return null
+    const { data: rows } = await sb.from('school_applications').select('id, form_data')
+      .eq('class_id', classId).in('status', ['enviado', 'em_analise', 'aprovado'])
+    const queue = (rows ?? [])
+      .map(r => ({ id: r.id as string, ev: readEventData(r.form_data as Record<string, unknown> | null) }))
+      .filter(r => r.ev?.lista_espera && !r.ev.membro)
+      .sort((a, b) => (a.ev!.lista_espera!.desde).localeCompare(b.ev!.lista_espera!.desde))
+    const index = queue.findIndex(r => r.id === app.id)
+    return index >= 0 ? index + 1 : null
+  })()
 
   // Formulário "incompleto": ou nunca chegou a ser enviado (ainda rascunho —
   // inclui os casos criados manualmente pra recuperar candidatos presos na
@@ -533,7 +550,8 @@ export default async function FormularioViewerPage({ params }: Props) {
     incompleteReason = 'O formulário ainda não foi enviado — a pessoa parou em algum ponto do preenchimento.'
   } else if ((schoolPaymentInfo || schoolPix) && !(formData.payment_receipt as { path?: string } | undefined)?.path
     // Evento: pago pelo Pix automático, familiar (paga o responsável) ou sem valor não tem comprovante.
-    && !(eventData && (eventData.pagamento || eventData.membro || (eventData.valor && eventData.valor.total <= 0)))) {
+    // Lista de espera: só paga quando a vaga for oferecida.
+    && !(eventData && (eventData.pagamento || eventData.membro || eventData.lista_espera || (eventData.valor && eventData.valor.total <= 0)))) {
     incompleteReason = 'O formulário foi preenchido, mas o comprovante de pagamento ainda não foi anexado.'
   }
   const turma = app.school_classes as unknown as { name: string } | null
@@ -731,7 +749,8 @@ export default async function FormularioViewerPage({ params }: Props) {
             )}
 
             {eventData && (
-              <EventApplicationCard slug={slug} eventData={eventData} formData={formData} family={family} />
+              <EventApplicationCard slug={slug} eventData={eventData} formData={formData} family={family}
+                organizationId={org.id} applicationId={app.id} canManage={!!ticketInfo?.canManage} waitlistPosition={waitlistPosition} />
             )}
 
             {ticketInfo && (
@@ -831,18 +850,49 @@ export default async function FormularioViewerPage({ params }: Props) {
 const FAMILY_ROLE_LABEL: Record<string, string> = { responsavel: 'Responsável', conjuge: 'Cônjuge', filho: 'Filho(a)', dependente: 'Dependente' }
 const CATEGORY_LABEL: Record<string, string> = { masculina: 'Quarto masculino', feminina: 'Quarto feminino', casal: 'Quarto de casal', familia: 'Quarto de família' }
 
-function EventApplicationCard({ slug, eventData, formData, family }: {
+function EventApplicationCard({ slug, eventData, formData, family, organizationId, applicationId, canManage, waitlistPosition }: {
   slug: string
   eventData: EventFormData
   formData: Record<string, unknown>
-  family: { id: string; role: string; nome: string; current: boolean }[]
+  family: { id: string; role: string; nome: string; current: boolean; linked: boolean }[]
+  organizationId: string
+  applicationId: string
+  canManage: boolean
+  waitlistPosition: number | null
 }) {
   const s4 = (formData.s4 as Record<string, string> | undefined) ?? {}
   const members = eventMembers(eventData)
   const valor = eventData.valor
+  const nome = (formData.s1 as Record<string, string> | undefined)?.nome ?? ''
+  const fmt = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+  const linked = eventData.membro?.vinculada
   return (
     <SectionCard title="Inscrição do evento">
       <div className="mt-2 space-y-4 text-sm">
+        {eventData.lista_espera && (
+          <div className="rounded-lg border-2 border-amber-300 bg-amber-50 p-3 space-y-2">
+            <p className="font-bold text-amber-900">
+              Lista de espera{waitlistPosition ? ` · ${waitlistPosition}º da fila` : ''}
+              <span className="ml-1 font-normal text-amber-800">desde {fmt(eventData.lista_espera.desde)}</span>
+            </p>
+            <p className="text-xs text-amber-800">Não ocupa vaga e não pagou. Quando alguém desistir, ofereça a vaga: a pessoa recebe o aviso (e o link para pagar, se houver valor).</p>
+            {canManage && !eventData.membro && <OfferSpotButton slug={slug} organizationId={organizationId} applicationId={applicationId} nome={nome} />}
+            {eventData.membro && <p className="text-xs text-amber-800">A vaga é oferecida na inscrição do responsável.</p>}
+          </div>
+        )}
+        {eventData.vaga_oferecida_em && !eventData.lista_espera && (
+          <p className="rounded-lg bg-green-50 px-3 py-2 text-xs text-green-800">Saiu da lista de espera: vaga oferecida em {fmt(eventData.vaga_oferecida_em)}.</p>
+        )}
+        {linked && eventData.membro && (
+          <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 space-y-2">
+            <p className="text-indigo-950">
+              Tinha inscrição própria e foi vinculada à família de{' '}
+              <Link href={`/${slug}/inscricoes/formulario/${eventData.membro.responsavel_application_id}`} className="font-semibold text-indigo-700 hover:underline">{eventData.membro.responsavel_nome}</Link>
+              {' '}em {fmt(linked.em)}. O pagamento e o ingresso continuam sendo desta inscrição.
+            </p>
+            {canManage && <UnlinkFamilyButton slug={slug} organizationId={organizationId} applicationId={applicationId} nome={nome} responsavel={eventData.membro.responsavel_nome} />}
+          </div>
+        )}
         {family.length > 1 && (
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
             <p className="text-xs font-bold uppercase tracking-wide text-amber-800 mb-1.5">Inscrição de família ({family.length} pessoas)</p>
@@ -853,12 +903,13 @@ function EventApplicationCard({ slug, eventData, formData, family }: {
                   {f.current
                     ? <span className="font-semibold text-gray-900">{f.nome} (esta)</span>
                     : <Link href={`/${slug}/inscricoes/formulario/${f.id}`} className="font-medium text-indigo-700 hover:underline">{f.nome}</Link>}
+                  {f.linked && <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">inscrição própria vinculada</span>}
                 </li>
               ))}
             </ul>
           </div>
         )}
-        {eventData.membro && family.length <= 1 && (
+        {eventData.membro && !linked && family.length <= 1 && (
           <p className="text-gray-700">Familiar de <Link href={`/${slug}/inscricoes/formulario/${eventData.membro.responsavel_application_id}`} className="font-semibold text-indigo-700 hover:underline">{eventData.membro.responsavel_nome}</Link></p>
         )}
         <div className="grid gap-2 sm:grid-cols-2">
@@ -884,10 +935,17 @@ function EventApplicationCard({ slug, eventData, formData, family }: {
           <div className="rounded-lg border border-green-200 bg-green-50 p-3">
             <p className="text-xs font-bold uppercase tracking-wide text-green-800 mb-1.5">Valor calculado no envio{valor.nights != null ? ` · ${valor.nights} diária(s)` : ''}</p>
             {valor.lines.map((l, i) => (
-              <p key={i} className="flex justify-between gap-3 text-green-900">
-                <span>{l.nome}{l.percent < 100 ? ` (${l.percent}%)` : ''}</span>
-                <span className="font-semibold">{l.amount > 0 ? formatBRL(l.amount) : 'gratuito'}</span>
-              </p>
+              <div key={i} className="text-green-900">
+                <p className="flex justify-between gap-3">
+                  <span>{l.nome}{l.percent < 100 ? ` (${l.percent}%)` : ''}</span>
+                  <span className="font-semibold">{l.vinculada ? 'inscrição própria' : l.amount > 0 ? formatBRL(l.amount) : 'gratuito'}</span>
+                </p>
+                {(l.pacote || l.unidades || l.adicionais?.length) && (
+                  <p className="text-xs text-green-800">
+                    {[l.pacote, l.unidades ? `${l.unidades.n} ${l.unidades.tipo === 'dia' ? 'dia(s)' : 'noite(s)'}` : null, ...(l.adicionais ?? []).map(a => `+ ${a.titulo} (${formatBRL(a.valor)})`)].filter(Boolean).join(' · ')}
+                  </p>
+                )}
+              </div>
             ))}
             <p className="mt-1 flex justify-between gap-3 border-t border-green-200 pt-1 font-bold text-green-900">
               <span>Total</span><span>{valor.total > 0 ? formatBRL(valor.total) : 'gratuito'}</span>
@@ -899,7 +957,11 @@ function EventApplicationCard({ slug, eventData, formData, family }: {
             Pago pelo Pix automático: {formatBRL(eventData.pagamento.valor)} em {new Date(eventData.pagamento.pago_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
           </p>
         )}
-        {eventData.membro && (
+        {eventData.pacote && (
+          <p><span className="text-gray-500">Pacote: </span><span className="font-medium text-gray-900">{eventData.pacote.titulo}</span>
+            {eventData.pacote.dias?.length ? <span className="text-xs text-gray-500"> · dias {eventData.pacote.dias.map(d => d.slice(8, 10) + '/' + d.slice(5, 7)).join(', ')}</span> : null}</p>
+        )}
+        {eventData.membro && !linked && (
           <p className="text-xs text-gray-500">O pagamento é feito na inscrição do responsável.</p>
         )}
         {(eventData.aceite_termos === 'sim' || eventData.aceite_menores === 'sim' || eventData.aceite_orientacoes === 'sim') && (

@@ -1,12 +1,11 @@
 'use server'
 
 import { getEditableSchoolApplication } from '@/lib/inscricoes/editableApplication'
-import { checkSubmissionCapacity } from '@/lib/students/classCapacity'
 import {
-  eventLodgingCategory, eventMembers, priceForFormData, readEventData,
-  type EventFormData, type EventMember, type EventRelation,
+  applyEventDerived, eventDays, eventMembers, priceForFormData, readEventData, TITULAR,
+  type EventChoice, type EventFormConfig, type EventFormData, type EventMember, type EventRelation,
 } from '@/lib/school/eventForm'
-import { findEventDuplicates, loadEventFormContext, type DuplicateCheckPerson } from '@/lib/school/eventFormServer'
+import { eventCapacityIssue, findEventDuplicates, isLinkableApplication, linkCandidateFrom, loadEventFormContext, type DuplicateCheckPerson } from '@/lib/school/eventFormServer'
 import { submitEventApplication } from '@/lib/school/eventSubmit'
 import { automaticPaymentReady, confirmEventPayment, getOrCreateEventCharge, type SchoolPaymentRow } from '@/lib/school/eventPayments'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -41,13 +40,70 @@ function sanitizeMembers(raw: unknown): EventMember[] {
       restricao_alimentar: str(r.restricao_alimentar),
       medicamento: str(r.medicamento),
       condicao: str(r.condicao),
+      ...(r.vinculo && typeof r.vinculo === 'object' && str((r.vinculo as Record<string, unknown>).application_id, 60)
+        ? { vinculo: { application_id: str((r.vinculo as Record<string, unknown>).application_id, 60), hospedagem: false } }
+        : {}),
     }
   })
 }
 
+// Vínculo com inscrição própria: o cliente só diz QUAL inscrição; aqui
+// confere (mesma turma, sozinha, mesmo CPF e nascimento) e copia dela nome,
+// sexo, nascimento, hospedagem e pacote. Não confere → vira familiar comum
+// (e o envio acusa o duplicado).
+async function resolveLinks(
+  sb: Parameters<typeof findEventDuplicates>[0],
+  app: { id: string; class_id: string | null },
+  members: EventMember[],
+  config: EventFormConfig | null,
+): Promise<EventMember[]> {
+  const ids = members.map(m => m.vinculo?.application_id).filter((id): id is string => !!id)
+  if (!ids.length) return members
+  const { data } = await sb.from('school_applications')
+    .select('id, class_id, status, group_id, form_data, school_interest_forms(status)').in('id', ids)
+  const rows = new Map(((data ?? []) as unknown as {
+    id: string; class_id: string | null; status: string; group_id: string | null
+    form_data: Record<string, unknown> | null; school_interest_forms: { status: string } | null
+  }[]).map(r => [r.id, r]))
+  return members.map(m => {
+    if (!m.vinculo) return m
+    const row = rows.get(m.vinculo.application_id)
+    const s5 = (row?.form_data?.s5 as Record<string, string> | undefined) ?? {}
+    const ok = !!row && row.id !== app.id && row.class_id === app.class_id && ['enviado', 'em_analise', 'aprovado'].includes(row.status)
+      && !['descartado', 'excluido'].includes(row.school_interest_forms?.status ?? '')
+      && isLinkableApplication(row)
+      && (s5.cpf ?? '').replace(/\D/g, '') === (m.cpf ?? '').replace(/\D/g, '') && !!m.cpf
+      && (s5.data_nascimento ?? '').slice(0, 10) === m.data_nascimento
+    if (!ok) { const rest = { ...m }; delete rest.vinculo; return rest }
+    const c = linkCandidateFrom(row, config)
+    return {
+      ...m, nome: c.nome || m.nome, sexo: c.sexo || m.sexo, data_nascimento: c.data_nascimento || m.data_nascimento,
+      vinculo: { application_id: c.application_id, hospedagem: c.hospedagem, pacote_id: c.pacote_id },
+    }
+  })
+}
+
+// Escolhas de pacote: só pacotes/adicionais que existem e dias do evento.
+function sanitizeChoices(raw: unknown, config: EventFormConfig, days: string[]): Record<string, EventChoice> {
+  if (!raw || typeof raw !== 'object') return {}
+  const out: Record<string, EventChoice> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>).slice(0, 21)) {
+    const v = (value ?? {}) as Record<string, unknown>
+    const pkg = config.packages.find(p => p.id === v.pacote)
+    if (!pkg) continue
+    const cleanKey = key === TITULAR ? TITULAR : str(key, 64)
+    if (!cleanKey) continue
+    const choice: EventChoice = { pacote: pkg.id }
+    if (pkg.unit === 'dia' && Array.isArray(v.dias)) choice.dias = [...new Set(v.dias.filter((d): d is string => typeof d === 'string' && days.includes(d)))].sort()
+    if (Array.isArray(v.adicionais)) choice.adicionais = [...new Set(v.adicionais.filter((a): a is string => typeof a === 'string' && config.adicionais.some(x => x.id === a)))]
+    out[cleanKey] = choice
+  }
+  return out
+}
+
 // Mescla os dados de uma etapa (seção a seção, campo a campo) e recalcula o
-// que é derivado: total de pessoas e a acomodação (pelo sexo do responsável
-// e por quem vem junto — ver eventLodgingCategory).
+// que é derivado: total de pessoas, hospedagem e acomodação (ver
+// applyEventDerived em lib/school/eventForm.ts).
 export async function salvarEtapaEvento(slug: string, token: string, patch: Patch, nextStep: number) {
   const result = await getEditableSchoolApplication(token, slug)
   if ('error' in result) return { error: result.error }
@@ -71,17 +127,16 @@ export async function salvarEtapaEvento(slug: string, token: string, patch: Patc
     if (k in evPatch) { if (evPatch[k] === 'sim') ev[k] = 'sim'; else delete ev[k] }
   }
   if (typeof evPatch.lang === 'string') ev.lang = evPatch.lang.slice(0, 5)
-  if ('familia' in evPatch) ev.familia = sanitizeMembers(evPatch.familia)
-  const members = eventMembers(ev)
-  ev.pessoas = 1 + members.length
+  if ('aceita_espera' in evPatch) { if (evPatch.aceita_espera === 'sim') ev.aceita_espera = 'sim'; else delete ev.aceita_espera }
+  const ctx = await loadEventFormContext(sb, app.school_id, app.class_id)
+  if ('familia' in evPatch) ev.familia = await resolveLinks(sb, app, sanitizeMembers(evPatch.familia), ctx?.config ?? null)
+  if ('escolhas' in evPatch && ctx?.config) {
+    ev.escolhas = sanitizeChoices(evPatch.escolhas, ctx.config, eventDays(ctx.turma?.starts_at, ctx.turma?.ends_at))
+  }
   updated.ev = ev
-
-  const s4 = { ...((updated.s4 as Record<string, string> | undefined) ?? {}) }
-  const sexo = (updated.s5 as Record<string, string> | undefined)?.sexo
-  const categoria = ev.hospedagem === 'com' ? eventLodgingCategory(sexo, members) : null
-  if (categoria) s4.categoria_hospedagem = categoria
-  else delete s4.categoria_hospedagem
-  updated.s4 = s4
+  const derived = ctx?.config ? applyEventDerived(ctx.config, updated) : updated
+  Object.assign(updated, derived)
+  const members = eventMembers(updated.ev as EventFormData)
 
   // Estado civil/cônjuge nas chaves antigas — a tela da inscrição, os
   // relatórios e a hospedagem leem daí.
@@ -100,26 +155,43 @@ export async function salvarEtapaEvento(slug: string, token: string, patch: Patc
 
 // Etapas "Seus dados" e "Quem vem com você": alguém da lista já está
 // inscrito na turma? Mostra quem e por qual inscrição, antes de seguir.
-export async function conferirDuplicidadeEvento(slug: string, token: string, people: DuplicateCheckPerson[]) {
+// `forFamily` (etapa "Quem vem com você"): quem já tem inscrição própria
+// sozinha e bate CPF + nascimento volta com `link` — o formulário oferece
+// vincular à família em vez de bloquear.
+export async function conferirDuplicidadeEvento(slug: string, token: string, people: DuplicateCheckPerson[], opts?: { forFamily?: boolean }) {
   const result = await getEditableSchoolApplication(token, slug)
   if ('error' in result) return { error: result.error, conflicts: [] }
   const { app, sb } = result
   if (!app.class_id) return { conflicts: [] }
+  const ctx = opts?.forFamily ? await loadEventFormContext(sb, app.school_id, app.class_id) : null
   const conflicts = await findEventDuplicates(sb, {
     classId: app.class_id,
     excludeApplicationId: app.id,
-    people: people.slice(0, 21).map(p => ({ nome: str(p.nome, 200), cpf: str(p.cpf, 20), email: str(p.email, 200), data_nascimento: str(p.data_nascimento, 10) })),
+    forFamily: !!opts?.forFamily,
+    config: ctx?.config ?? null,
+    people: people.slice(0, 21).map(p => ({
+      nome: str(p.nome, 200), cpf: str(p.cpf, 20), email: str(p.email, 200), data_nascimento: str(p.data_nascimento, 10),
+      linked_application_id: p.linked_application_id ? str(p.linked_application_id, 60) : null,
+    })),
   })
   return { conflicts }
 }
 
-// Antes da tela de pagamento: ninguém paga por uma vaga que já acabou.
-export async function conferirVagasEvento(slug: string, token: string) {
+// Antes da tela de pagamento: ninguém paga por uma vaga que já acabou. Com
+// vaga esgotada e lista de espera ligada, `waitlist` deixa o formulário
+// oferecer a lista (ou, se a pessoa já aceitou, seguir pra ela sem pagar).
+export async function conferirVagasEvento(slug: string, token: string): Promise<
+  { error: string; waitlist?: boolean } | { success: true; waitlist?: boolean }
+> {
   const result = await getEditableSchoolApplication(token, slug)
-  if ('error' in result) return { error: result.error }
-  const capacityError = await checkSubmissionCapacity(result.sb, result.app)
-  if (capacityError) return { error: capacityError }
-  return { success: true }
+  if ('error' in result) return { error: result.error ?? 'Formulário não encontrado.' }
+  const ctx = await loadEventFormContext(result.sb, result.app.school_id, result.app.class_id)
+  if (!ctx?.config) return { error: 'Formulário não encontrado.' }
+  const issue = await eventCapacityIssue(result.sb, result.app, ctx.config)
+  if (!issue) return { success: true }
+  const canWait = issue.full && ctx.config.waitlist
+  if (canWait && readEventData(result.app.form_data as Record<string, unknown>)?.aceita_espera === 'sim') return { success: true, waitlist: true }
+  return { error: issue.message, waitlist: canWait }
 }
 
 // Envio da inscrição (lógica em lib/school/eventSubmit.ts). Com Pix
@@ -143,8 +215,8 @@ export async function iniciarPagamentoPix(slug: string, token: string): Promise<
   const formData = (app.form_data as Record<string, unknown>) ?? {}
   const s1 = (formData.s1 as Record<string, string> | undefined) ?? {}
   if (readEventData(formData)?.aceite_termos !== 'sim') return { error: 'Confirme os termos do evento antes de pagar.' }
-  const capacityError = await checkSubmissionCapacity(sb, app)
-  if (capacityError) return { error: capacityError }
+  const capacity = await eventCapacityIssue(sb, app, ctx.config)
+  if (capacity) return { error: capacity.message }
   if (!(await automaticPaymentReady(sb, app.organization_id, ctx.config))) return { error: 'O pagamento automático não está disponível. Fale com a organização do evento.' }
   const price = priceForFormData(ctx.config, ctx.pricing, formData)
   if (price.total <= 0) return { error: 'Esta inscrição não tem valor a pagar.' }

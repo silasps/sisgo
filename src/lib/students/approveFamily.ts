@@ -52,15 +52,26 @@ export async function refuseFamilyMembers(params: {
   const { data: resp } = await db.from('school_applications')
     .select('id').eq('interest_form_id', params.responsibleInterestFormId).eq('group_role', 'responsavel').maybeSingle()
   if (!resp) return []
-  const { data: members } = await db.from('school_applications')
-    .select('id, interest_form_id').eq('group_id', resp.id).neq('id', resp.id)
-  const interestIds = (members ?? []).map(m => m.interest_form_id).filter((x): x is string => !!x)
-  if (!interestIds.length) return []
+  const { data: rows } = await db.from('school_applications')
+    .select('id, interest_form_id, form_data').eq('group_id', resp.id).neq('id', resp.id)
+  // Quem tinha inscrição própria e foi vinculado à família não cai junto:
+  // volta a ser inscrição individual, com o pagamento e o ingresso dele.
+  const members: { id: string; interest_form_id: string | null }[] = []
+  for (const row of rows ?? []) {
+    if ((row.form_data as { ev?: { membro?: { vinculada?: unknown } } } | null)?.ev?.membro?.vinculada) {
+      const { unlinkFamilyMember } = await import('@/lib/events/familyLink')
+      await unlinkFamilyMember(db, row.id, { responsibleGone: true })
+    } else {
+      members.push(row)
+    }
+  }
+  const interestIds = members.map(m => m.interest_form_id).filter((x): x is string => !!x)
+  if (!interestIds.length) return members.map(m => m.id)
   const now = new Date().toISOString()
   await db.from('school_interest_forms')
     .update({ status: params.status, refusal_reason: params.reason, responded_at: now, reviewed_at: now, reviewed_by: params.reviewedBy })
     .in('id', interestIds)
     .eq('organization_id', params.organizationId)
     .not('status', 'in', '(convertido,descartado,excluido)')
-  return (members ?? []).map(m => m.id)
+  return members.map(m => m.id)
 }

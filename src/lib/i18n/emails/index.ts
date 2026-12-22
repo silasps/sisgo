@@ -256,6 +256,8 @@ const applicationReceivedDict = {
     disclaimer: 'Este e-mail foi enviado automaticamente após o envio da sua inscrição.',
     subject: 'Recebemos sua inscrição — {school}',
     participantsTitle: 'Pessoas inscritas',
+    waitlistTitle: 'Você está na lista de espera',
+    waitlistBody: 'As vagas para a sua inscrição estavam esgotadas, então ela entrou na lista de espera. Não é preciso pagar agora. Se alguém desistir, a organização avisa você por e-mail com o link para concluir o pagamento.',
   },
   en: {
     title: 'We received your application!',
@@ -267,6 +269,8 @@ const applicationReceivedDict = {
     disclaimer: 'This email was sent automatically after your application was submitted.',
     subject: 'We received your application — {school}',
     participantsTitle: 'Registered people',
+    waitlistTitle: 'You are on the waiting list',
+    waitlistBody: 'There were no spots left for your registration, so it joined the waiting list. You do not need to pay now. If someone cancels, the organizers will email you a link to complete the payment.',
   },
   es: {
     title: '¡Recibimos tu inscripción!',
@@ -278,6 +282,8 @@ const applicationReceivedDict = {
     disclaimer: 'Este correo fue enviado automáticamente después del envío de tu inscripción.',
     subject: 'Recibimos tu inscripción — {school}',
     participantsTitle: 'Personas inscritas',
+    waitlistTitle: 'Estás en la lista de espera',
+    waitlistBody: 'No quedaban cupos para tu inscripción, así que entró en la lista de espera. No es necesario pagar ahora. Si alguien desiste, la organización te avisará por correo con el enlace para completar el pago.',
   },
 }
 

@@ -3,26 +3,33 @@
 import { useState } from 'react'
 import { BedDouble } from 'lucide-react'
 import { formatBRL } from '@/lib/school/lodgingPrice'
-import { computeEventPrice, eventLodgingCategory, eventMembers, eventPeople } from '@/lib/school/eventForm'
-import { addDays, ChoiceCards, ErrorBox, formatDateBR, SelectField, StepNav, StepTitle, TextAreaField, TextField, tr } from './ui'
+import { eventLodgingCategory, eventMembers, packageLodging, priceForFormData, usesPackages } from '@/lib/school/eventForm'
+import { addDays, AvailabilityNotice, categoryPlural, ChoiceCards, ContactLine, ErrorBox, formatDateBR, SelectField, StepNav, StepTitle, TextAreaField, TextField, tr } from './ui'
 import type { StepProps } from './types'
 
-export function EtapaHospedagem({ d, data, config, pricing, event, busy, number, total, onBack, onSave, categoriesFull }: StepProps) {
+export function EtapaHospedagem({ d, data, config, pricing, event, busy, number, total, onBack, onSave, categoriesFull, contact }: StepProps) {
   const s4 = data.s4 ?? {}
   const ev = data.ev ?? { v: 1 as const }
-  const hasDayUse = config.day_use_price != null
-  const [hosp, setHosp] = useState<'com' | 'sem' | undefined>(ev.hospedagem ?? (hasDayUse ? undefined : 'com'))
+  // Com pacotes, quem se hospeda já foi decidido na escolha do pacote.
+  const packages = usesPackages(config)
+  const hasDayUse = !packages && config.day_use_price != null
+  const [hosp, setHosp] = useState<'com' | 'sem' | undefined>(packages ? 'com' : ev.hospedagem ?? (hasDayUse ? undefined : 'com'))
   const [arrival, setArrival] = useState(s4.data_chegada || event.start?.slice(0, 10) || '')
   const [departure, setDeparture] = useState(s4.data_saida || event.end?.slice(0, 10) || '')
   const [error, setError] = useState('')
 
-  const category = eventLodgingCategory(data.s5?.sexo, eventMembers(ev))
+  const category = packages
+    ? packageLodging(config, data as Record<string, unknown>).categoria
+    : eventLodgingCategory(data.s5?.sexo, eventMembers(ev).filter(m => !m.vinculo || m.vinculo.hospedagem))
   const categoryLabel = category ? {
     masculina: d.hospedagem.cat_masculina, feminina: d.hospedagem.cat_feminina,
     casal: d.hospedagem.cat_casal, familia: d.hospedagem.cat_familia,
   }[category] : ''
   const categoryFull = hosp === 'com' && !!category && !!categoriesFull?.[category]
-  const price = computeEventPrice(pricing, { lodgingBlock: true, withLodging: hosp !== 'sem', arrival, departure, people: eventPeople(data) })
+  const price = priceForFormData(config, pricing, {
+    ...data, s4: { ...s4, data_chegada: arrival, data_saida: departure },
+    ev: { ...ev, ...(packages ? {} : { hospedagem: hosp }) },
+  } as Record<string, unknown>)
   // Véspera do primeiro dia até o dia seguinte ao último — quem chega antes
   // paga a diária a mais (com teto do pacote, ver lodgingPrice).
   const minDate = addDays(event.start, -1)
@@ -32,12 +39,13 @@ export function EtapaHospedagem({ d, data, config, pricing, event, busy, number,
     e.preventDefault()
     setError('')
     if (!hosp) return
-    if (categoryFull) { setError(tr(d.hospedagem.full, { tipo: categoryLabel })); return }
+    // Sem lista de espera, para aqui; com ela, o servidor confere e oferece a lista.
+    if (categoryFull && !config.waitlist) { setError(tr(d.hospedagem.full, { tipo: categoryLabel })); return }
     if (hosp === 'com' && arrival && departure && departure < arrival) { setError(d.hospedagem.departure_before); return }
     const fd = new FormData(e.currentTarget)
     const get = (k: string) => ((fd.get(k) as string | null) ?? '').trim()
     await onSave({
-      ev: { hospedagem: hosp },
+      ...(packages ? {} : { ev: { hospedagem: hosp } }),
       s4: {
         data_chegada: hosp === 'com' ? arrival : '',
         horario_chegada: hosp === 'com' ? get('horario_chegada') : '',
@@ -70,8 +78,12 @@ export function EtapaHospedagem({ d, data, config, pricing, event, busy, number,
               <p className="mt-0.5 text-xs text-gray-600">
                 {categoryFull ? tr(d.hospedagem.full, { tipo: categoryLabel }) : d.hospedagem.type_hint}
               </p>
+              {categoryFull && !config.waitlist && <ContactLine d={d} contact={contact} className="mt-1 text-gray-600" />}
             </div>
           </div>
+        )}
+        {categoryFull && config.waitlist && category && (
+          <AvailabilityNotice d={d} tipo={categoryPlural(d, category)} waitlist contact={contact} />
         )}
         {event.start && event.end && (
           <p className="text-sm text-gray-600">{tr(d.hospedagem.dates_hint, { start: formatDateBR(event.start), end: formatDateBR(event.end) })}</p>

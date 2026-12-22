@@ -5,13 +5,14 @@ import { formatBRL } from '@/lib/school/lodgingPrice'
 import { StepNav, StepTitle, formatDateBR, tr } from './ui'
 import type { EvFormData, StepProps } from './types'
 
-export function PriceSummary({ d, data, price, lodgingBlock }: { d: StepProps['d']; data: EvFormData; price: EventPrice; lodgingBlock: boolean }) {
+export function PriceSummary({ d, data, price, lodgingBlock, waitlisted }: { d: StepProps['d']; data: EvFormData; price: EventPrice; lodgingBlock: boolean; waitlisted?: boolean }) {
   const s4 = data.s4 ?? {}
   const withLodging = data.ev?.hospedagem !== 'sem'
+  const withPackages = price.lines.some(l => l.pacote || l.vinculada)
   return (
     <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 space-y-2">
       <h3 className="font-bold text-gray-900">{d.termos.summary_title}</h3>
-      {lodgingBlock && (
+      {(lodgingBlock || withPackages) && (!withPackages || withLodging) && (
         <p className="text-xs text-gray-600">
           {withLodging
             ? tr(d.termos.summary_lodging_with, { arrival: formatDateBR(s4.data_chegada), departure: formatDateBR(s4.data_saida) })
@@ -25,9 +26,19 @@ export function PriceSummary({ d, data, price, lodgingBlock }: { d: StepProps['d
             <dt className="text-gray-700">
               {line.nome}
               {line.percent < 100 && line.age != null && <span className="ml-1 text-xs text-gray-500">({tr(d.familia.age, { n: line.age })})</span>}
+              {(line.pacote || line.vinculada) && (
+                <span className="block text-xs text-gray-500">
+                  {[
+                    line.vinculada ? d.termos.summary_linked : null,
+                    line.pacote ?? null,
+                    line.unidades ? tr(line.unidades.tipo === 'dia' ? d.termos.summary_days : d.termos.summary_nights_n, { n: line.unidades.n }) : null,
+                    ...(line.adicionais ?? []).map(a => `+ ${a.titulo}`),
+                  ].filter(Boolean).join(' · ')}
+                </span>
+              )}
             </dt>
             <dd className="shrink-0 font-semibold text-gray-900">
-              {line.amount > 0 ? formatBRL(line.amount) : d.termos.summary_free}
+              {line.vinculada ? '—' : line.amount > 0 ? formatBRL(line.amount) : d.termos.summary_free}
             </dd>
           </div>
         ))}
@@ -40,13 +51,15 @@ export function PriceSummary({ d, data, price, lodgingBlock }: { d: StepProps['d
         <p className="text-xs text-gray-500">{tr(d.termos.summary_capped, { cap: formatBRL(price.lines[0]?.base ?? 0) })}</p>
       )}
       {price.missingDates && <p className="text-xs text-amber-700">{d.termos.summary_missing_dates}</p>}
+      {waitlisted && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">{d.termos.summary_waitlist}</p>}
     </div>
   )
 }
 
-export function EtapaTermos({ d, data, config, pricing, event, busy, number, total, onBack, onSave, guidelines, paymentRequired }: StepProps & {
+export function EtapaTermos({ d, data, config, pricing, event, busy, number, total, onBack, onSave, guidelines, paymentRequired, waitlisted }: StepProps & {
   guidelines: string[]
   paymentRequired: boolean
+  waitlisted: boolean
 }) {
   const ev = data.ev ?? { v: 1 as const }
   const terms = config.terms.length ? config.terms : d.termos.defaults
@@ -72,7 +85,7 @@ export function EtapaTermos({ d, data, config, pricing, event, busy, number, tot
     <form onSubmit={handleSubmit} className="space-y-5">
       <StepTitle number={number} total={total} title={d.steps.termos} d={d} />
 
-      <PriceSummary d={d} data={data} price={price} lodgingBlock={config.blocks.hospedagem} />
+      <PriceSummary d={d} data={data} price={price} lodgingBlock={config.blocks.hospedagem} waitlisted={waitlisted} />
 
       <section className="space-y-3">
         <div>

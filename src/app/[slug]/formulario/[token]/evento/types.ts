@@ -1,6 +1,7 @@
 import type { EventFormDict } from '@/lib/i18n/eventForm'
 import type { EventFormConfig, EventFormData, EventPricingInput } from '@/lib/school/eventForm'
 import type { CategoriaHospedagem } from '@/lib/students/classCapacity'
+import type { OrganizerContactInfo } from '@/components/forms/OrganizerContact'
 
 export type EvFormData = {
   s1?: Record<string, string>
@@ -14,7 +15,7 @@ export type EvFormData = {
 
 export type Patch = Partial<Record<'s1' | 's4' | 's5' | 's8' | 's12', Record<string, string>>> & { ev?: Partial<EventFormData> }
 
-export type StepId = 'dados' | 'familia' | 'hospedagem' | 'saude' | 'termos'
+export type StepId = 'dados' | 'familia' | 'pacote' | 'hospedagem' | 'saude' | 'termos'
 
 export type EventInfo = {
   start: string | null
@@ -40,4 +41,8 @@ export type StepProps = {
   /** Salva a etapa e avança. `checkCapacity` confere as vagas no servidor depois de salvar. */
   onSave: (patch: Patch, opts?: { checkCapacity?: boolean }) => Promise<void>
   categoriesFull: Record<CategoriaHospedagem, boolean> | null
+  /** Pacotes sem vaga (id → esgotado). */
+  packagesFull: Record<string, boolean>
+  /** E-mail e telefone da organização, onde o formulário manda falar com ela. */
+  contact: OrganizerContactInfo | null
 }

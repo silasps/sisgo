@@ -86,6 +86,8 @@ type InscricaoItem = {
   lodgingSpouseName?: string | null
   /** Inscrição de família do formulário de evento (school_applications.group_id). */
   familyGroup?: FamilyGroupInfo | null
+  /** Inscrição de evento na lista de espera (não ocupa vaga). */
+  waitlist?: boolean
   financeSummary?: PersonFinanceSummary | null
   /** Pré-inscrição que veio do pedido de um aluno da ETED (migration 178), com o parecer do líder da escola. */
   studentRequest?: StudentRequestInfo | null
@@ -412,6 +414,9 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       // (se existir) ligada à candidatura desse aluno, mesmo padrão do obreiro.
       const { data: alunoApps } = await db.from('school_applications').select('id').eq('interest_form_id', id)
       const alunoAppIds = (alunoApps ?? []).map(a => a.id)
+      // Quem tinha inscrição própria e foi vinculado à família volta a ser individual.
+      const { releaseLinkedMembers } = await import('@/lib/events/familyLink')
+      await releaseLinkedMembers(db, alunoAppIds)
       // Inscrição de família (formulário de evento): mesma decisão pros familiares.
       if (formData.get('group_too') === 'on') {
         const { refuseFamilyMembers } = await import('@/lib/students/approveFamily')
@@ -557,6 +562,10 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
           .eq('interest_form_id', id)
           .maybeSingle()
         candidateAppId = candidateApp?.id ?? null
+        // Na lista de espera não ocupa vaga: primeiro "Oferecer vaga" (que confere se cabe).
+        if ((candidateApp?.form_data as { ev?: { lista_espera?: unknown } } | null)?.ev?.lista_espera) {
+          redirect(`/${slug}/inscricoes?flash_error=${encodeURIComponent('Esta inscrição está na lista de espera. Abra a inscrição e use "Oferecer vaga" antes de aceitar.')}`)
+        }
         const cotaErro = await checkClassCategoryQuota(db, classId, (candidateApp?.form_data as Record<string, unknown> | null) ?? null)
         if (cotaErro) redirect(`/${slug}/inscricoes?flash_error=${encodeURIComponent(cotaErro)}`)
       }
@@ -1367,6 +1376,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
             ? ((appRow?.form_data as Record<string, Record<string, string>>).s5?.conjuge_nome?.trim() || 'cônjuge')
             : null,
           familyGroup: familyInfo(appRow, r.full_name),
+          waitlist: !!(appRow?.form_data as { ev?: { lista_espera?: unknown } } | null)?.ev?.lista_espera,
         })
       }
     }

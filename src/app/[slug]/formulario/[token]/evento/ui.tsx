@@ -2,6 +2,7 @@
 
 import type { EventFormDict } from '@/lib/i18n/eventForm'
 import { Loader2 } from 'lucide-react'
+import { OrganizerContact, type OrganizerContactInfo } from '@/components/forms/OrganizerContact'
 
 // Peças visuais do formulário de evento — mesmo estilo do formulário de
 // escola (indigo, campos arredondados), mas sem os contextos de campo oculto/
@@ -149,4 +150,37 @@ export function addDays(date: string | null | undefined, days: number): string |
 
 export function tr(str: string, vars: Record<string, string | number>): string {
   return str.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : `{${k}}`))
+}
+
+/** Rótulo da acomodação no plural, para os avisos de vaga ("mulheres", "casais"...). */
+export function categoryPlural(d: EventFormDict, cat: 'masculina' | 'feminina' | 'casal' | 'familia'): string {
+  return { masculina: d.cover.av_masculina, feminina: d.cover.av_feminina, casal: d.cover.av_casal, familia: d.cover.av_familia }[cat]
+}
+
+/** Aviso de vaga esgotada, mostrado assim que a categoria da pessoa é conhecida
+ * (capa, "Seus dados", "Quem vem com você", hospedagem) — com a lista de
+ * espera, ou com o contato da organização se o evento não tiver lista. */
+export function AvailabilityNotice({ d, tipo, waitlist, contact, children }: {
+  d: EventFormDict; tipo: string | null; waitlist: boolean
+  contact: OrganizerContactInfo | null; children?: React.ReactNode
+}) {
+  return (
+    <div role="status" className="rounded-xl border-2 border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+      <p className="font-bold">{tipo ? tr(d.espera.title_cat, { tipo }) : d.espera.title_generic}</p>
+      <p className="mt-1">{waitlist ? d.espera.body : d.espera.no_waitlist}</p>
+      {!waitlist && <ContactLine d={d} contact={contact} className="mt-2" />}
+      {children}
+    </div>
+  )
+}
+
+/** "Fale com a organização: e-mail · telefone" — some se não houver contato. */
+export function ContactLine({ d, contact, className = '' }: { d: EventFormDict; contact: OrganizerContactInfo | null; className?: string }) {
+  if (!contact?.email && !contact?.phone) return null
+  return (
+    <p className={`text-xs ${className}`}>
+      <span className="mr-1">{d.contato.label}</span>
+      <OrganizerContact contact={contact} />
+    </p>
+  )
 }
