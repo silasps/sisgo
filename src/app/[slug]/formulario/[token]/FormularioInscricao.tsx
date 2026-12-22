@@ -1061,13 +1061,17 @@ function HistoricoOrgField({ data }: { data?: Record<string, string> }) {
               <label className="block text-xs text-gray-500 mb-0.5">{d.s10.hist_lider_nome}</label>
               <input type="text" value={row.lider_nome} onChange={e => updateRow(i, { lider_nome: e.target.value })} className={inputClass} />
             </div>
-            <div data-field="hist_lider_email">
+            <div data-field="hist_lider_email" className="sm:col-span-2">
               <label className="block text-xs text-gray-500 mb-0.5">{d.s10.hist_lider_email}</label>
               <input type="email" value={row.lider_email} onChange={e => updateRow(i, { lider_email: e.target.value })} className={inputClass} />
             </div>
-            <div data-field="hist_lider_tel">
-              <label className="block text-xs text-gray-500 mb-0.5">{d.s10.hist_lider_tel}</label>
-              <input type="tel" value={row.lider_tel} onChange={e => updateRow(i, { lider_tel: e.target.value })} className={inputClass} />
+            {/* DDI + máscara do país. Sem phoneName: o telefone vai só no JSON da
+                lista (historico), não vira campo solto na seção. A key com o total
+                de linhas remonta o campo ao remover uma linha (as linhas usam índice). */}
+            <div data-field="hist_lider_tel" className="col-span-2 sm:col-span-3">
+              <InternationalPhoneField key={`tel-${i}-${rows.length}`} label={d.s10.hist_lider_tel}
+                defaultPhone={row.lider_tel} accentRing="ring-indigo-400"
+                onChange={v => updateRow(i, { lider_tel: v })} />
             </div>
           </div>
         </div>

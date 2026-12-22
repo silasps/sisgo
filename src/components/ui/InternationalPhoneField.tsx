@@ -180,7 +180,9 @@ export function InternationalPhoneField({
   optionalLabel,
   onChange,
 }: {
-  phoneName: string
+  /** Nome do campo escondido com "+DDI dígitos". Sem ele, o valor sai só pelo
+   * onChange (listas que se gravam em JSON, ex.: histórico do formulário de escola). */
+  phoneName?: string
   countryName?: string
   label?: string
   defaultCountryIso?: string | null
@@ -243,7 +245,7 @@ export function InternationalPhoneField({
         />
       </div>
       {countryName && <input type="hidden" name={countryName} value={countryIso} />}
-      <input type="hidden" name={phoneName} value={normalized} />
+      {phoneName && <input type="hidden" name={phoneName} value={normalized} />}
     </div>
   )
 }
