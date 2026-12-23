@@ -144,10 +144,15 @@ export async function findEventDuplicates(
     const email = (person.email ?? '').trim().toLowerCase()
     const nascimento = (person.data_nascimento ?? '').slice(0, 10)
     if (!nome && !cpf) return
-    const match = rows.find(r =>
+    const matches = rows.filter(r =>
       (cpf.length === 11 && r.cpf === cpf)
       || (!!nome && r.nome === nome && ((!!nascimento && r.nascimento === nascimento) || (!!email && r.email === email))))
-    if (!match || match.row.id === person.linked_application_id) return
+    // Vinculada à família: se a inscrição própria dela está entre as que
+    // batem, não é duplicidade, mesmo que exista outra inscrição com os
+    // mesmos dados (ex.: a pessoa se inscreveu duas vezes sozinha).
+    if (person.linked_application_id && matches.some(r => r.row.id === person.linked_application_id)) return
+    const match = matches[0]
+    if (!match) return
     const canLink = !!params.forFamily && cpf.length === 11 && match.cpf === cpf && !!nascimento && match.nascimento === nascimento
       && isLinkableApplication(match.row)
     conflicts.push({ index, nome: person.nome, por: match.por, ...(canLink ? { link: linkCandidateFrom(match.row, params.config ?? null) } : {}) })

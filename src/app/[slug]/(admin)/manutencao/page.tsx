@@ -79,8 +79,9 @@ export default async function SolicitacoesPage({ params, searchParams }: Props) 
   let nameMap = new Map<string, string>()
   if (isManagement || isDeptRole) {
     const userIds = new Set<string>()
-    for (const r of (rawRequests ?? []) as Array<{ requester_id: string; assigned_to: string | null }>) {
-      userIds.add(r.requester_id)
+    for (const r of (rawRequests ?? []) as Array<{ requester_id: string | null; assigned_to: string | null }>) {
+      // Aviso automático (ex.: mudança de hospedagem vinda do formulário) não tem solicitante.
+      if (r.requester_id) userIds.add(r.requester_id)
       if (r.assigned_to) userIds.add(r.assigned_to)
     }
     if (userIds.size > 0) {

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { InternationalPhoneField } from '@/components/ui/InternationalPhoneField'
 import { Link2, Loader2, Plus, Trash2, Users } from 'lucide-react'
 import {
-  ageOn, bandFor, eventLodgingCategory, formatCpf, isValidCpf, usesPackages,
+  ageOn, bandFor, eventLodgingCategory, formatCpf, isValidCpf, linkNeedsLodgingChoice, memberLodgesWithFamily, usesPackages,
   type EventMember, type EventRelation,
 } from '@/lib/school/eventForm'
 import type { DuplicateConflict, LinkCandidate } from '@/lib/school/eventFormServer'
@@ -75,6 +75,14 @@ export function EtapaFamilia({ d, slug, token, data, config, pricing, busy, numb
       vinculo: { application_id: c.application_id, hospedagem: c.hospedagem, pacote_id: c.pacote_id },
     })
     setConflicts(list => list.filter(x => x.link?.application_id !== c.application_id))
+    // O aviso "clique em Vincular" já foi atendido; se faltar outra pessoa,
+    // o próximo "Continuar" confere de novo e avisa.
+    setError('')
+  }
+  // Filho/dependente vinculado com hospedagem própria: fica com a família ou separado.
+  function setJunto(key: string, junto: boolean) {
+    setMembers(list => list.map(m => (m.key === key && m.vinculo ? { ...m, vinculo: { ...m.vinculo, junto } } : m)))
+    setError('')
   }
   function unlink(key: string) {
     setMembers(list => list.map(m => {
@@ -88,7 +96,7 @@ export function EtapaFamilia({ d, slug, token, data, config, pricing, busy, numb
   }
 
   // Acomodação da família como está agora — avisa já se ela esgotou.
-  const lodgers = members.filter(m => m.nome.trim() && (!m.vinculo || m.vinculo.hospedagem))
+  const lodgers = members.filter(m => m.nome.trim() && memberLodgesWithFamily(m))
   const category = modo ? eventLodgingCategory(data.s5?.sexo, modo === 'familia' ? lodgers : []) : null
   const soldOut = !usesPackages(config) && everyoneLodges(config) && !!category && !!categoriesFull?.[category]
 
@@ -102,6 +110,8 @@ export function EtapaFamilia({ d, slug, token, data, config, pricing, busy, numb
       if (!list.length) { setError(d.familia.empty); return }
       if (list.some(m => !m.nome.trim() || !m.data_nascimento || !m.sexo)) { setError(d.familia.required_fields); return }
       if (list.some(m => m.cpf && !isValidCpf(m.cpf))) { setError('CPF inválido'); return }
+      const undecided = list.find(m => linkNeedsLodgingChoice(m) && typeof m.vinculo?.junto !== 'boolean')
+      if (undecided) { setError(tr(d.familia.lodging_choice_required, { nome: undecided.nome.split(' ')[0] || undecided.nome })); return }
       setChecking(true)
       const dup = await conferirDuplicidadeEvento(slug, token, list.map(m => ({
         nome: m.nome, cpf: m.cpf, email: m.email, data_nascimento: m.data_nascimento, linked_application_id: m.vinculo?.application_id ?? null,
@@ -173,6 +183,27 @@ export function EtapaFamilia({ d, slug, token, data, config, pricing, busy, numb
                     <Link2 className="size-3.5" aria-hidden /> {d.familia.linked_badge}
                   </p>
                   <p className="text-xs text-gray-600">{d.familia.linked_note}</p>
+                  {/* Tinha hospedagem própria: cônjuge fica com a família; filho/dependente escolhe. */}
+                  {m.vinculo.hospedagem && (m.parentesco === 'conjuge' ? (
+                    <p className="text-xs text-gray-600">{tr(d.familia.lodging_spouse, { nome: m.nome.split(' ')[0] || m.nome })}</p>
+                  ) : (
+                    <div className="space-y-1.5 pt-1">
+                      <p className="text-sm font-semibold text-gray-900">{tr(d.familia.lodging_question, { nome: m.nome.split(' ')[0] || m.nome })}</p>
+                      <div className="flex flex-wrap gap-2">
+                        {([true, false] as const).map(value => {
+                          const active = m.vinculo?.junto === value
+                          return (
+                            <button key={String(value)} type="button" aria-pressed={active} onClick={() => setJunto(m.key, value)}
+                              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${active ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-indigo-200 bg-white text-indigo-800 hover:bg-indigo-50'}`}>
+                              {value ? d.familia.lodging_together : d.familia.lodging_separate}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      {m.vinculo.junto === true && <p className="text-xs text-gray-600">{d.familia.lodging_together_note}</p>}
+                      {m.vinculo.junto === false && <p className="text-xs text-gray-600">{d.familia.lodging_separate_note}</p>}
+                    </div>
+                  ))}
                   <button type="button" onClick={() => unlink(m.key)} className="text-xs font-semibold text-indigo-700 underline underline-offset-2 hover:text-indigo-900">
                     {d.familia.unlink}
                   </button>

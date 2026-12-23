@@ -260,6 +260,10 @@ export async function submitEventApplication(
       ev,
       eventName: ctx.turma?.name || ctx.school.name,
       contactLine: [replyTo, ctx.school.contact_phone].filter(Boolean).join(' · ') || null,
+      familyLodging: (() => {
+        const s4 = ((finalFormData as Record<string, unknown>).s4 as Record<string, string> | undefined) ?? {}
+        return { categoria: s4.categoria_hospedagem ?? null, chegada: s4.data_chegada ?? null, saida: s4.data_saida ?? null }
+      })(),
     })
   }
   if (replyTo) {

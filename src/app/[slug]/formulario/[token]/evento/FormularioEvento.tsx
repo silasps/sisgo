@@ -122,6 +122,18 @@ export function FormularioEvento({
     return applyEventDerived(config, next as Record<string, unknown>) as EvFormData
   }
 
+  // Rede oscilando (a chamada nem chega ao servidor): salvar a etapa é
+  // idempotente — o mesmo patch grava o mesmo — então tenta mais uma vez
+  // antes de mostrar "confira sua conexão".
+  async function saveWithRetry(patch: Patch, nextStep: number) {
+    try {
+      return await salvarEtapaEvento(slug, token, patch, nextStep)
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, 1500))
+      return await salvarEtapaEvento(slug, token, patch, nextStep)
+    }
+  }
+
   /** Confere as vagas no servidor: ok, segue na lista de espera, oferece a lista ou para com erro. */
   async function checkCapacity(): Promise<'ok' | 'wait' | 'offer' | 'stop'> {
     const capacity = await conferirVagasEvento(slug, token)
@@ -139,7 +151,7 @@ export function FormularioEvento({
     setBusy(true)
     setError('')
     try {
-      const saved = await salvarEtapaEvento(slug, token, { ev: { aceita_espera: 'sim' } }, Math.max(1, steps.indexOf(screen as StepId) + 1))
+      const saved = await saveWithRetry({ ev: { aceita_espera: 'sim' } }, Math.max(1, steps.indexOf(screen as StepId) + 1))
       if ('error' in saved) { setError(saved.error ?? d.nav.error_generic); return }
       setData(prev => ({ ...prev, ev: { ...(prev.ev ?? { v: 1 }), aceita_espera: 'sim' } as EvFormData['ev'] }))
       setWaitlisted(true)
@@ -181,7 +193,7 @@ export function FormularioEvento({
       const nextSteps = stepsFor(merged)
       const index = nextSteps.indexOf(stepId)
       const isLast = index === nextSteps.length - 1
-      const saved = await salvarEtapaEvento(slug, token, patchWithLang, isLast ? index + 1 : index + 2)
+      const saved = await saveWithRetry(patchWithLang, isLast ? index + 1 : index + 2)
       if ('error' in saved) { setError(saved.error ?? d.nav.error_generic); return }
       setData(merged)
       const proceed = async () => {

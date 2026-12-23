@@ -41,7 +41,11 @@ function sanitizeMembers(raw: unknown): EventMember[] {
       medicamento: str(r.medicamento),
       condicao: str(r.condicao),
       ...(r.vinculo && typeof r.vinculo === 'object' && str((r.vinculo as Record<string, unknown>).application_id, 60)
-        ? { vinculo: { application_id: str((r.vinculo as Record<string, unknown>).application_id, 60), hospedagem: false } }
+        ? { vinculo: {
+            application_id: str((r.vinculo as Record<string, unknown>).application_id, 60), hospedagem: false,
+            // Só a escolha de onde se hospeda vem do cliente; o resto sai da inscrição (resolveLinks).
+            ...(typeof (r.vinculo as Record<string, unknown>).junto === 'boolean' ? { junto: (r.vinculo as Record<string, unknown>).junto as boolean } : {}),
+          } }
         : {}),
     }
   })
@@ -76,9 +80,11 @@ async function resolveLinks(
       && (s5.data_nascimento ?? '').slice(0, 10) === m.data_nascimento
     if (!ok) { const rest = { ...m }; delete rest.vinculo; return rest }
     const c = linkCandidateFrom(row, config)
+    // "Fica com a família?" só vale pra filho/dependente com hospedagem própria.
+    const junto = c.hospedagem && m.parentesco !== 'conjuge' && typeof m.vinculo.junto === 'boolean' ? { junto: m.vinculo.junto } : {}
     return {
       ...m, nome: c.nome || m.nome, sexo: c.sexo || m.sexo, data_nascimento: c.data_nascimento || m.data_nascimento,
-      vinculo: { application_id: c.application_id, hospedagem: c.hospedagem, pacote_id: c.pacote_id },
+      vinculo: { application_id: c.application_id, hospedagem: c.hospedagem, pacote_id: c.pacote_id, ...junto },
     }
   })
 }

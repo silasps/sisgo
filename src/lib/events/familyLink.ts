@@ -1,6 +1,7 @@
 import type { createAdminClient } from '@/lib/supabase/admin'
-import { applyEventDerived, readEventData, type EventFormData, type EventMember } from '@/lib/school/eventForm'
+import { applyEventDerived, linkNeedsLodgingChoice, memberLodgesWithFamily, readEventData, type EventFormData, type EventMember } from '@/lib/school/eventForm'
 import { isLinkableApplication, loadEventFormContext } from '@/lib/school/eventFormServer'
+import { alertHospitalityLodgingChange, closeOpenLodgingChangeAlert, formatStay, lodgingCategoryLabel } from '@/lib/events/lodgingAlerts'
 
 type Db = ReturnType<typeof createAdminClient>
 
@@ -41,9 +42,14 @@ export async function validateFamilyLinks(db: Db, params: { classId: string; res
       && (s5.cpf ?? '').replace(/\D/g, '') === (member.cpf ?? '').replace(/\D/g, '')
       && (s5.data_nascimento ?? '').slice(0, 10) === (member.data_nascimento ?? '').slice(0, 10)
     if (!ok) return `Não foi possível vincular a inscrição de ${member.nome}. Volte à etapa "Quem vem com você", remova e adicione de novo.`
+    if (linkNeedsLodgingChoice(member) && typeof member.vinculo!.junto !== 'boolean') {
+      return `Volte à etapa "Quem vem com você" e escolha onde ${member.nome} vai se hospedar.`
+    }
   }
   return null
 }
+
+const RELATION_LABEL: Record<string, string> = { conjuge: 'cônjuge', filho: 'filho(a)', dependente: 'dependente' }
 
 /** Depois do envio: põe as inscrições próprias no grupo da família e avisa cada pessoa por e-mail. Devolve os ids vinculados. */
 export async function applyFamilyLinks(db: Db, params: {
@@ -53,6 +59,8 @@ export async function applyFamilyLinks(db: Db, params: {
   ev: EventFormData | null | undefined
   eventName: string
   contactLine?: string | null
+  /** Acomodação e datas da família (s4 do responsável) — vão no aviso à hospitalidade. */
+  familyLodging?: { categoria?: string | null; chegada?: string | null; saida?: string | null }
 }): Promise<string[]> {
   const members = linkedMembers(params.ev)
   const linked: string[] = []
@@ -64,6 +72,8 @@ export async function applyFamilyLinks(db: Db, params: {
     const fd = (row.form_data as Record<string, unknown> | null) ?? {}
     const ev = readEventData(fd)
     if (ev?.membro) continue
+    // Tinha hospedagem própria: passa a ficar no quarto da família ou continua separado.
+    const lodging = member.vinculo!.hospedagem ? (memberLodgesWithFamily(member) ? 'familia' as const : 'separada' as const) : null
     const { data: updated } = await db.from('school_applications').update({
       group_id: params.responsibleApplicationId,
       group_role: member.parentesco,
@@ -75,13 +85,36 @@ export async function applyFamilyLinks(db: Db, params: {
             responsavel_application_id: params.responsibleApplicationId,
             responsavel_nome: params.responsibleName,
             parentesco: member.parentesco,
-            vinculada: { em: now, anterior_group_id: null, anterior_group_role: null, ...(ev ? {} : { sem_ev: true }) },
+            vinculada: {
+              em: now, anterior_group_id: null, anterior_group_role: null,
+              ...(ev ? {} : { sem_ev: true }),
+              ...(lodging ? { hospedagem: lodging } : {}),
+            },
           },
         },
       },
     }).eq('id', id).is('group_id', null).select('id')
     if (!updated?.length) continue
     linked.push(id)
+
+    if (lodging === 'familia') {
+      const s4 = (fd.s4 as Record<string, string> | undefined) ?? {}
+      const own = [lodgingCategoryLabel(s4.categoria_hospedagem), formatStay(s4.data_chegada, s4.data_saida)].filter(Boolean).join(', ')
+      const family = [lodgingCategoryLabel(params.familyLodging?.categoria), formatStay(params.familyLodging?.chegada, params.familyLodging?.saida)].filter(Boolean).join(', ')
+      const first = member.nome.split(' ')[0] || member.nome
+      await alertHospitalityLodgingChange(db, {
+        organizationId: params.organizationId,
+        applicationId: id,
+        subject: `Mudança de hospedagem — ${member.nome}`,
+        description: [
+          `${member.nome} tinha inscrição própria com hospedagem${own ? ` (${own})` : ''} e foi vinculado(a) à família de ${params.responsibleName} como ${RELATION_LABEL[member.parentesco] ?? member.parentesco}.`,
+          `Agora vai se hospedar com a família${family ? ` (${family})` : ''}.`,
+          `Se já havia quarto ou cama definidos para ${first}, ajuste a hospedagem.`,
+        ].join('\n\n'),
+        arrivalDate: params.familyLodging?.chegada ?? s4.data_chegada,
+        departureDate: params.familyLodging?.saida ?? s4.data_saida,
+      })
+    }
 
     const email = ((fd.s5 as Record<string, string> | undefined)?.email ?? '').trim()
     if (email) {
@@ -145,6 +178,32 @@ export async function unlinkFamilyMember(db: Db, applicationId: string, opts?: {
     form_data: restFd,
   }).eq('id', applicationId)
   if (error) return { error: 'Não foi possível desvincular. Tente de novo.' }
+
+  // Tinha ido para o quarto da família: volta para a acomodação da própria
+  // inscrição. Aviso ainda aberto → só fecha; já tratado → avisa a volta.
+  if (vinculada.hospedagem === 'familia') {
+    const closed = await closeOpenLodgingChangeAlert(db, applicationId, 'Vínculo com a família desfeito: a pessoa continua na acomodação da própria inscrição.')
+    if (!closed) {
+      const s1 = (fd.s1 as Record<string, string> | undefined) ?? {}
+      const s4 = (fd.s4 as Record<string, string> | undefined) ?? {}
+      const nome = (s1.nome ?? '').trim() || 'A pessoa'
+      const own = [lodgingCategoryLabel(s4.categoria_hospedagem), formatStay(s4.data_chegada, s4.data_saida)].filter(Boolean).join(', ')
+      const { data: orgRow } = await db.from('school_applications').select('organization_id').eq('id', applicationId).maybeSingle()
+      if (orgRow?.organization_id) {
+        await alertHospitalityLodgingChange(db, {
+          organizationId: orgRow.organization_id as string,
+          applicationId,
+          subject: `Mudança de hospedagem — ${nome}`,
+          description: [
+            `${nome} foi desvinculado(a) da família de ${ev.membro.responsavel_nome} e volta para a hospedagem da própria inscrição${own ? ` (${own})` : ''}.`,
+            'Se a pessoa já estava no quarto da família, ajuste a hospedagem.',
+          ].join('\n\n'),
+          arrivalDate: s4.data_chegada,
+          departureDate: s4.data_saida,
+        })
+      }
+    }
+  }
 
   if (responsibleId && !opts?.responsibleGone) {
     const { data: resp } = await db.from('school_applications')

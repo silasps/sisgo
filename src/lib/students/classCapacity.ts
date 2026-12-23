@@ -1,6 +1,6 @@
 import type { createAdminClient } from '@/lib/supabase/admin'
 import { isDirectEnrollmentType } from '@/lib/schools'
-import { readEventData } from '@/lib/school/eventForm'
+import { linkLodgesSeparately, readEventData } from '@/lib/school/eventForm'
 
 type Db = ReturnType<typeof createAdminClient>
 
@@ -48,7 +48,10 @@ function explicitCategory(formData: Record<string, unknown> | null | undefined):
 function eventCategory(formData: Record<string, unknown> | null | undefined): CategoriaHospedagem | null | undefined {
   const ev = readEventData(formData)
   if (!ev) return undefined
-  if (ev.membro || ev.hospedagem !== 'com') return null
+  // Vinculada à família que escolheu se hospedar separado: continua
+  // ocupando a vaga na acomodação da própria inscrição.
+  if (ev.membro) return ev.membro.vinculada?.hospedagem === 'separada' ? explicitCategory(formData) : null
+  if (ev.hospedagem !== 'com') return null
   return explicitCategory(formData)
 }
 
@@ -84,6 +87,7 @@ export function applicationPeople(formData: Record<string, unknown> | null | und
 // casos, todo mundo da inscrição.
 function lodgingPeople(formData: Record<string, unknown> | null | undefined): number {
   const ev = readEventData(formData)
+  if (ev?.membro?.vinculada?.hospedagem === 'separada') return 1
   if (ev && !ev.membro && typeof ev.hospedes === 'number') return ev.hospedes
   return applicationPeople(formData)
 }
@@ -93,6 +97,13 @@ export function linkedApplicationIds(formData: Record<string, unknown> | null | 
   const ev = readEventData(formData)
   if (!ev || ev.modo !== 'familia') return []
   return (ev.familia ?? []).map(m => m.vinculo?.application_id).filter((id): id is string => !!id)
+}
+
+/** Vinculados desta família que se hospedam separado (continuam na acomodação da própria inscrição). */
+function separatedLinkedApplicationIds(formData: Record<string, unknown> | null | undefined): string[] {
+  const ev = readEventData(formData)
+  if (!ev || ev.modo !== 'familia') return []
+  return (ev.familia ?? []).filter(linkLodgesSeparately).map(m => m.vinculo!.application_id)
 }
 
 /** Inscrição de evento na lista de espera: não ocupa vaga até a equipe oferecer. */
@@ -218,6 +229,16 @@ export async function submissionCapacityIssue(
   // Quem já tinha inscrição própria e está sendo vinculado à família desta
   // passa a contar aqui (na família), então sai da conta das outras.
   const occupancy = await getSubmittedOccupancy(db, app.class_id, [app.id, ...linkedApplicationIds(formData)])
+  // ...menos a vaga de quarto de quem fica separado: essa continua na
+  // acomodação da inscrição própria (a vaga de pessoa a família já conta).
+  const separatedIds = separatedLinkedApplicationIds(formData)
+  if (separatedIds.length) {
+    const { data: separated } = await db.from('school_applications').select('form_data').in('id', separatedIds)
+    for (const row of (separated ?? []) as { form_data: Record<string, unknown> | null }[]) {
+      const own = explicitCategory(row.form_data)
+      if (own) occupancy.byCategory[CATEGORIA_DA_HOSPEDAGEM[own]] += 1
+    }
+  }
   const people = applicationPeople(formData)
   if (turma.max_students != null && occupancy.total + people > turma.max_students) {
     return { message: 'As vagas desta turma estão esgotadas.', full: true }

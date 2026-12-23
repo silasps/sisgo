@@ -104,6 +104,13 @@ export const eventFormEs: EventFormDict = {
     unlink: 'Deshacer vínculo',
     cpf_link_hint: '¿Ya se inscribió solo(a) en este evento? Informa el CPF y la fecha de nacimiento para vincularlo(a) a tu familia.',
     link_pending: '{nomes} ya tiene inscripción en este evento. Para continuar, haz clic en "Vincular a mi familia" en su tarjeta, o quítala de la lista.',
+    lodging_question: '¿Dónde se hospedará {nome}?',
+    lodging_together: 'Con la familia',
+    lodging_separate: 'Por separado, como en su inscripción propia',
+    lodging_together_note: 'Pasa a la habitación de la familia. El equipo de hospitalidad será avisado del cambio.',
+    lodging_separate_note: 'Mantiene el hospedaje de su inscripción propia.',
+    lodging_spouse: '{nome} se hospedará con ustedes. El equipo de hospitalidad será avisado del cambio.',
+    lodging_choice_required: 'Elige dónde se hospedará {nome}.',
     link_blocked: 'Para unir las inscripciones, habla con la organización.',
   },
   hospedagem: {

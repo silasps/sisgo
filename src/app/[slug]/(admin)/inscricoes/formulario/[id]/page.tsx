@@ -525,6 +525,7 @@ export default async function FormularioViewerPage({ params }: Props) {
     .map(r => ({
       id: r.id, role: r.group_role ?? 'dependente', nome: (r.form_data?.s1 as Record<string, string> | undefined)?.nome ?? '—', current: r.id === app.id,
       linked: !!readEventData(r.form_data)?.membro?.vinculada,
+      lodging: readEventData(r.form_data)?.membro?.vinculada?.hospedagem ?? null,
     }))
   // Lista de espera: posição pela ordem de chegada (só responsáveis/individuais).
   const waitlistPosition = await (async () => {
@@ -854,7 +855,7 @@ function EventApplicationCard({ slug, eventData, formData, family, organizationI
   slug: string
   eventData: EventFormData
   formData: Record<string, unknown>
-  family: { id: string; role: string; nome: string; current: boolean; linked: boolean }[]
+  family: { id: string; role: string; nome: string; current: boolean; linked: boolean; lodging: 'familia' | 'separada' | null }[]
   organizationId: string
   applicationId: string
   canManage: boolean
@@ -890,6 +891,13 @@ function EventApplicationCard({ slug, eventData, formData, family, organizationI
               <Link href={`/${slug}/inscricoes/formulario/${eventData.membro.responsavel_application_id}`} className="font-semibold text-indigo-700 hover:underline">{eventData.membro.responsavel_nome}</Link>
               {' '}em {fmt(linked.em)}. O pagamento e o ingresso continuam sendo desta inscrição.
             </p>
+            {linked.hospedagem && (
+              <p className="text-xs text-indigo-900">
+                {linked.hospedagem === 'familia'
+                  ? 'Hospedagem: passou a ficar no quarto da família (a hospitalidade foi avisada).'
+                  : 'Hospedagem: continua separada, na acomodação desta inscrição.'}
+              </p>
+            )}
             {canManage && <UnlinkFamilyButton slug={slug} organizationId={organizationId} applicationId={applicationId} nome={nome} responsavel={eventData.membro.responsavel_nome} />}
           </div>
         )}
@@ -904,6 +912,7 @@ function EventApplicationCard({ slug, eventData, formData, family, organizationI
                     ? <span className="font-semibold text-gray-900">{f.nome} (esta)</span>
                     : <Link href={`/${slug}/inscricoes/formulario/${f.id}`} className="font-medium text-indigo-700 hover:underline">{f.nome}</Link>}
                   {f.linked && <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">inscrição própria vinculada</span>}
+                  {f.lodging === 'separada' && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700">hospeda separado</span>}
                 </li>
               ))}
             </ul>

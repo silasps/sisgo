@@ -104,6 +104,13 @@ export const eventFormEn: EventFormDict = {
     unlink: 'Undo link',
     cpf_link_hint: 'Already registered on their own for this event? Enter their CPF and date of birth to link them to your family.',
     link_pending: '{nomes} already has a registration for this event. To continue, click "Link to my family" on their card, or remove them from the list.',
+    lodging_question: 'Where will {nome} stay?',
+    lodging_together: 'With the family',
+    lodging_separate: 'Separately, as in their own registration',
+    lodging_together_note: 'Moves to the family room. The hospitality team will be notified of the change.',
+    lodging_separate_note: 'Keeps the lodging from their own registration.',
+    lodging_spouse: '{nome} will stay with you. The hospitality team will be notified of the change.',
+    lodging_choice_required: 'Choose where {nome} will stay.',
     link_blocked: 'To join the registrations, contact the organizers.',
   },
   hospedagem: {

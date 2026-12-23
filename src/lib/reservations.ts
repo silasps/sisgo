@@ -70,6 +70,11 @@ export async function getReservationRooms(sb: AdminClient, reservationIds: strin
  * pedido fica sem ninguém avisado.
  */
 async function getReservationReviewerIds(sb: AdminClient, orgId: string): Promise<string[]> {
+  return getHospitalityUserIds(sb, orgId)
+}
+
+/** Quem cuida da hospedagem na base (mesmo critério das reservas, acima). */
+export async function getHospitalityUserIds(sb: AdminClient, orgId: string): Promise<string[]> {
   const [{ data: org }, { data: roles }, { data: orgUsers }, { data: ministries }] = await Promise.all([
     sb.from('organizations').select('role_accumulations').eq('id', orgId).single(),
     sb.from('roles').select('id, name'),

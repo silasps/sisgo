@@ -107,6 +107,13 @@ export const eventFormPt = {
     unlink: 'Desfazer vínculo',
     cpf_link_hint: 'Já se inscreveu sozinho(a) neste evento? Informe o CPF e a data de nascimento para vincular à sua família.',
     link_pending: '{nomes} já tem inscrição neste evento. Para continuar, clique em "Vincular à minha família" no cartão da pessoa, ou remova-a da lista.',
+    lodging_question: 'Onde {nome} vai se hospedar?',
+    lodging_together: 'Com a família',
+    lodging_separate: 'Separado(a), como na inscrição própria',
+    lodging_together_note: 'Vai para o quarto da família. A equipe de hospitalidade será avisada da mudança.',
+    lodging_separate_note: 'Continua na hospedagem da própria inscrição.',
+    lodging_spouse: '{nome} vai se hospedar com vocês. A equipe de hospitalidade será avisada da mudança.',
+    lodging_choice_required: 'Escolha onde {nome} vai se hospedar.',
     link_blocked: 'Para juntar as inscrições, fale com a organização.',
   },
   hospedagem: {

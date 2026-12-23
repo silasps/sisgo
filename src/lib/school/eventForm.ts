@@ -340,6 +340,27 @@ export type EventMemberLink = {
   hospedagem: boolean
   /** Com pacotes: o pacote escolhido na inscrição própria. */
   pacote_id?: string | null
+  /** Só com hospedagem própria e filho/dependente: se vai se hospedar com a
+   * família (true) ou continuar na acomodação da própria inscrição (false).
+   * Cônjuge fica sempre com a família (exceção, a organização resolve). */
+  junto?: boolean
+}
+
+/** Filho/dependente vinculado com hospedagem própria: precisa dizer se fica com a família. */
+export function linkNeedsLodgingChoice(m: EventMember): boolean {
+  return !!m.vinculo?.hospedagem && m.parentesco !== 'conjuge'
+}
+
+/** Vinculado que vai se hospedar separado (na acomodação da própria inscrição). */
+export function linkLodgesSeparately(m: EventMember): boolean {
+  return linkNeedsLodgingChoice(m) && m.vinculo?.junto === false
+}
+
+/** Entra no quarto da família? Familiar comum, sim; vinculado, só com
+ * hospedagem própria e sem ter escolhido ficar separado. */
+export function memberLodgesWithFamily(m: EventMember): boolean {
+  if (!m.vinculo) return true
+  return m.vinculo.hospedagem && !linkLodgesSeparately(m)
 }
 
 export type EventFormData = {
@@ -363,6 +384,8 @@ export type EventFormData = {
       em: string; anterior_group_id: string | null; anterior_group_role: string | null
       /** Era do formulário antigo (sem `ev`): ao desvincular, o `ev` sai inteiro. */
       sem_ev?: boolean
+      /** Tinha hospedagem própria: passou a ficar no quarto da família ou continua separada. */
+      hospedagem?: 'familia' | 'separada'
     }
   }
   /** Pago pelo Pix automático (gateway) — sem comprovante. */
@@ -463,6 +486,8 @@ export type EventPersonChoice = {
   key: string
   /** Inscrição própria vinculada: o pacote é o dela e não se escolhe aqui. */
   vinculada?: boolean
+  /** Vinculada que se hospeda separado: não entra no quarto da família. */
+  separada?: boolean
   nome: string
   data_nascimento?: string
   sexo?: string
@@ -490,7 +515,7 @@ export function personChoices(config: EventFormConfig, formData: Record<string, 
       const base = { key: m.key, nome: m.nome, data_nascimento: m.data_nascimento, sexo: m.sexo, parentesco: m.parentesco }
       if (m.vinculo) {
         const pkg = config.packages.find(p => p.id === m.vinculo?.pacote_id) ?? null
-        return { ...base, vinculada: true, choice: pkg ? { pacote: pkg.id } : null, pkg }
+        return { ...base, vinculada: true, ...(linkLodgesSeparately(m) ? { separada: true } : {}), choice: pkg ? { pacote: pkg.id } : null, pkg }
       }
       return { ...base, ...resolve(m.key) }
     }),
@@ -540,7 +565,7 @@ type LodgingCategory = 'masculina' | 'feminina' | 'casal' | 'familia'
 /** Com pacotes: quem se hospeda (pacote com hospedagem) e em qual acomodação. */
 export function packageLodging(config: EventFormConfig, formData: Record<string, unknown> | null | undefined): { hospedes: number; categoria: LodgingCategory | null } {
   const people = personChoices(config, formData)
-  const lodgers = people.filter(p => p.pkg?.lodging)
+  const lodgers = people.filter(p => p.pkg?.lodging && !p.separada)
   if (!lodgers.length) return { hospedes: 0, categoria: null }
   const bySex = (sexo?: string): LodgingCategory | null => sexo === 'M' ? 'masculina' : sexo === 'F' ? 'feminina' : null
   const titularLodges = lodgers[0].key === TITULAR
@@ -574,11 +599,14 @@ export function applyEventDerived(config: EventFormConfig, formData: Record<stri
     ev.hospedes = lodging.hospedes
     categoria = lodging.categoria
   } else {
-    delete ev.hospedes
     const sexo = (formData.s5 as Record<string, string> | undefined)?.sexo
-    // Vinculado cuja inscrição própria é sem hospedagem não entra no quarto.
-    const lodgers = members.filter(m => !m.vinculo || m.vinculo.hospedagem)
+    // Vinculado cuja inscrição própria é sem hospedagem, ou que escolheu
+    // ficar separado, não entra no quarto da família.
+    const lodgers = members.filter(memberLodgesWithFamily)
     categoria = ev.hospedagem === 'com' ? eventLodgingCategory(sexo, lodgers) : null
+    // Quem conta na cota de quarto (o responsável + quem fica com ele).
+    if (ev.hospedagem === 'com') ev.hospedes = 1 + lodgers.length
+    else delete ev.hospedes
   }
   if (categoria) s4.categoria_hospedagem = categoria
   else delete s4.categoria_hospedagem
