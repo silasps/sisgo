@@ -1,3 +1,4 @@
+import { isManagementRole } from '@/lib/auth/permissions'
 import Link from '@/components/ui/PrefetchLink'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -177,6 +178,13 @@ export default async function ConfiguracoesPage({ params }: Props) {
             <Row label="E-mail" value={org.email} />
           )}
         </Section>
+
+        {isManagementRole(roleName) && (
+          <Link href={`/${slug}/configuracoes/uso-do-sistema`} className="block bg-white rounded-xl border border-gray-200 p-5 hover:border-brand-300">
+            <h2 className="font-semibold text-gray-900 mb-1">Uso do sistema →</h2>
+            <p className="text-sm text-gray-500">Questionário trimestral dos líderes, teste de navegação do menu e telas mais abertas — sem dados pessoais.</p>
+          </Link>
+        )}
 
         {canEditReferenceContact && (
           <Link href={`/${slug}/configuracoes/pagamentos-inscricoes`} className="block bg-white rounded-xl border border-gray-200 p-5 hover:border-brand-300">

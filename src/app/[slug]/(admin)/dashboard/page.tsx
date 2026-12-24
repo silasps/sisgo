@@ -5,6 +5,7 @@ import { Header } from '@/components/layout/Header'
 import { FinancialMiniChart } from '@/components/ui/FinancialMiniChart'
 import Link from '@/components/ui/PrefetchLink'
 import { getRolePreview } from '@/lib/role-preview'
+import { SusPrompt } from '@/components/research/SusPrompt'
 import { isManagementRole } from '@/lib/auth/permissions'
 import { getStudentSchoolIds } from '@/lib/school-scope'
 import { getVerseOfDay } from '@/lib/votd'
@@ -304,6 +305,13 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
       <>
         <Header title="Início" />
         <main className="p-4 md:p-6 space-y-5 overflow-y-auto flex-1">
+          {/* Questionário trimestral dos líderes (lib/research): só aparece
+              para quem ainda não respondeu; não segura o resto da tela. */}
+          {user && (
+            <Suspense fallback={null}>
+              <SusPrompt slug={slug} ctx={{ userId: user.id, orgId, role: userRole, preview }} />
+            </Suspense>
+          )}
           {/* Faixa da área ativa (AreaHero) sempre no topo — antes dos
               anúncios e do versículo — mesma posição em qualquer perfil,
               acompanhando a aba selecionada. */}

@@ -49,3 +49,39 @@ spinner; `pendingText` sobrescreve). Confirmação antes de enviar:
 `ConfirmSubmitButton`. Botão de clique com `useTransition`: use o `isPending`
 no `disabled` e no texto. O botão precisa estar DENTRO do `<form>` (com
 `form="id"` de fora, o React não informa o "processando").
+
+## Princípios de tela (aprovados em 2026-12-24)
+
+Valem para toda tela nova ou alterada. O estudo que fundamenta cada um
+(pesquisa, fontes, aplicação por área) está em
+https://claude.ai/artifact/5fku8PBA9SwhzZx4T9pRkm.
+
+1. **Um lugar certo para cada coisa.** Uma tela por finalidade; vários links
+   podem levar até ela. Antes de criar tela, procure a que já faz aquilo; ao
+   juntar duas, redirecione a rota antiga.
+2. **O contexto vai junto.** Quem chega de dentro de uma unidade/turma vê só
+   o dela, com etiqueta para ver tudo (`/inscricoes?unidade=escola:<id>`,
+   `?unidade=ministerio:<id>`, `?turma=<id>`).
+3. **"Você está aqui".** Aba certa marcada (`WorkspaceTabBar`, sub-abas com
+   `variant="sub"`), nome da unidade no topo, "voltar" para onde a pessoa
+   estava.
+4. **Operar antes de configurar.** O trabalho do dia a dia na frente;
+   configuração na última aba.
+5. **Menu por papel.** Cada papel vê suas tarefas; nada some, fica guardado
+   em abas ou "ver mais". O menu lateral só muda depois do teste de
+   navegação (`/[slug]/avaliacao/navegacao`).
+6. **O nome que quem usa usa.** Palavras do dia a dia, verbo nos botões, a
+   mesma palavra para a mesma coisa (turma × edição de evento: `participantNoun`).
+7. **Tela vazia que explica.** Por que está vazia e o próximo passo, com link.
+8. **Mesmo molde para unidades.** Escola, ministério, evento, turma e pessoa:
+   mesmo cabeçalho, abas na ordem Geral → trabalho → pessoas → configurações
+   (turma/evento: `src/lib/classTabs.ts`).
+9. **Uma ação principal por tela.** Um botão principal; destrutivo só com
+   modal; todo botão com estado de processando (seção acima).
+10. **Acessível e rápido.** Contraste ≥ 4,5:1, alvo de toque ≥ 24 px (44 px
+    nos botões principais no celular), ação principal ao alcance do polegar,
+    topo da tela primeiro.
+
+Medição de uso (sem dados pessoais): contagem de telas abertas por grupo de
+papel (`screen_view_counts`), questionário SUS trimestral dos líderes e teste
+de navegação — resultados em Configurações → Uso do sistema.
