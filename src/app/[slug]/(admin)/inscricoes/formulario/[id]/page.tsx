@@ -10,7 +10,7 @@ import { ticketPageUrl } from '@/lib/events/tickets'
 import { ReferenceModal } from './ReferenceModal'
 import { IncompleteFormLinkCard } from '@/components/inscricoes/IncompleteFormLinkCard'
 import { DocumentPreviewGrid } from '@/components/inscricoes/DocumentPreviewGrid'
-import { Pencil, FileText, ReceiptText } from 'lucide-react'
+import { FileText, ReceiptText, Paperclip } from 'lucide-react'
 import { PipelineStepper } from '@/components/inscricoes/PipelineStepper'
 import { ContactButtons } from '@/components/inscricoes/ContactButtons'
 import { CrossOrgHistoryCard } from '@/components/people/CrossOrgHistoryCard'
@@ -463,17 +463,6 @@ export default async function FormularioViewerPage({ params }: Props) {
           <p className="text-indigo-300 text-xs mt-2">
             Enviado em {new Date(app.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })}
           </p>
-          {editAccess.canEdit && (
-            <div className="mt-4 pt-4 border-t border-indigo-500">
-              <Link
-                href={`/${slug}/inscricoes/formulario/${id}/editar`}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-white text-indigo-700 font-semibold text-sm rounded-xl hover:bg-indigo-50 transition-colors"
-              >
-                <Pencil className="size-3.5 inline -mt-0.5" /> Preencher / editar formulário
-              </Link>
-              <p className="text-indigo-300 text-xs mt-1.5">Ou use o lápis de cada seção para corrigir ali mesmo.</p>
-            </div>
-          )}
           {editAccess.lockedForLeader && (
             <p className="mt-4 pt-4 border-t border-indigo-500 text-indigo-200 text-xs">
               Processo de inscrição encerrado: a partir de agora só o DH pode alterar os dados.
@@ -520,9 +509,18 @@ export default async function FormularioViewerPage({ params }: Props) {
               </div>
             )}
 
-            {documentEntries.length > 0 && (
+            {(documentEntries.length > 0 || editAccess.canEdit) && (
               <div className="rounded-xl border border-gray-200 bg-white px-4 py-3">
-                <p className="text-sm font-semibold text-gray-900 mb-2.5">Documentos enviados</p>
+                <div className="flex items-center justify-between gap-3 mb-2.5">
+                  <p className="text-sm font-semibold text-gray-900">Documentos enviados</p>
+                  {editAccess.canEdit && (
+                    <Link href={`/${slug}/inscricoes/formulario/${id}/editar`}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-gray-500 hover:bg-indigo-50 hover:text-indigo-700 transition-colors">
+                      <Paperclip className="size-3.5" /> Anexar documentos / comprovante
+                    </Link>
+                  )}
+                </div>
+                {documentEntries.length === 0 && <p className="text-sm text-gray-400">Nenhum documento enviado.</p>}
                 <DocumentPreviewGrid
                   documents={documentEntries.map(({ key, label, doc, url }) => ({
                     key, label, url, isImage: !!doc.type?.startsWith('image/'), fileName: doc.name ?? null,
@@ -538,7 +536,7 @@ export default async function FormularioViewerPage({ params }: Props) {
                   <p className="text-sm font-semibold text-amber-800">Formulário recebido por outro meio</p>
                   <p className="text-xs text-amber-700 mt-0.5">
                     Este candidato entregou o formulário preenchido fora do sistema (impresso, PDF ou outra plataforma).
-                    Use o botão acima para digitar as respostas aqui.
+                    Use o lápis de cada seção para digitar as respostas aqui.
                   </p>
                 </div>
               </div>

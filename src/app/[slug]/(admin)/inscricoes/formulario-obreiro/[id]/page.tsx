@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
 import { getRolePreview } from '@/lib/role-preview'
 import { canReviewStaffApplication } from '@/lib/auth/unit-access'
-import { Pencil, KeyRound } from 'lucide-react'
+import { KeyRound, Paperclip } from 'lucide-react'
 import { PipelineStepper } from '@/components/inscricoes/PipelineStepper'
 import { ContactButtons } from '@/components/inscricoes/ContactButtons'
 import { stagesFromFlags } from '@/components/inscricoes/pipelineStages'
@@ -580,13 +580,17 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const stages = stagesFromFlags(STAGE_LABELS, naturalFlags.map((f, i) => f || advancedLabels.has(STAGE_LABELS[i])))
   const currentStageLabel = stages.find(s => s.status === 'current')?.label ?? null
 
-  const visibleSections = SECTIONS.map((section, sIdx) => ({ section, sIdx, sKey: `s${sIdx + 1}` })).filter(({ section, sIdx, sKey }) => {
+  const sectionHasData = (section: (typeof SECTIONS)[number], sKey: string) => {
     const sData = sectionData[sKey] ?? {}
-    return sIdx === 0 || section.fields.some(f => {
+    return section.fields.some(f => {
       const v = sData[f.key] ?? allFields[f.key]
       return typeof v === 'string' && v.trim()
     })
-  })
+  }
+  // Seção vazia fica escondida — menos pra quem edita (DH), que preenche pelo lápis.
+  const visibleSections = SECTIONS.map((section, sIdx) => ({ section, sIdx, sKey: `s${sIdx + 1}` }))
+    .filter(({ section, sIdx, sKey }) => canEditForm || sIdx === 0 || sectionHasData(section, sKey))
+  const showDocumentos = documentEntries.length > 0 || canEditForm
   // Pastor pendente (mesmo nunca solicitado) também mostra a seção: é lá que o DH registra o "pular etapa".
   const pastorPendente = pastorRef?.status !== 'enviado' && !app.pastor_reference_skip_reason && !['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
   const showReferencias = !!(pastorRef || amigoRef || liderancaRef || app.pastor_reference_skip_reason || responsavelRef || isMinorCandidate || pastorPendente)
@@ -609,7 +613,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
     ...(studentRequest ? [{ id: 'pedido-aluno', label: 'Pedido do aluno' }] : []),
     ...(showExAlunoFinance ? [{ id: 'financeiro-ex-aluno', label: 'Financeiro (ex-aluno)' }] : []),
     ...visibleSections.map(({ section, sKey }) => ({ id: `sec-${sKey}`, label: section.title })),
-    ...(documentEntries.length > 0 ? [{ id: 'documentos', label: 'Documentos' }] : []),
+    ...(showDocumentos ? [{ id: 'documentos', label: 'Documentos' }] : []),
     ...(showReferencias ? [{ id: 'referencias', label: 'Referências' }] : []),
     { id: 'antecedentes', label: 'Antecedentes' },
     ...(showHospitalidade ? [{ id: 'hospitalidade', label: 'Hospitalidade' }] : []),
@@ -691,14 +695,6 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                 addPhoneAction={adicionarTelefonePessoa.bind(null, app.person_id!)}
                 markSentAction={marcarCredencialEnviada}
               />
-            )}
-            {canEditForm && (
-              <Link
-                href={`/${slug}/inscricoes/formulario-obreiro/${id}/editar`}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-white text-amber-700 font-semibold text-sm rounded-xl border border-amber-200 hover:bg-amber-50 transition-colors"
-              >
-                <Pencil className="size-3.5 inline -mt-0.5" /> Preencher / editar formulário
-              </Link>
             )}
           </div>
         </div>
@@ -830,18 +826,26 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
             <EditableFormSection key={sKey} id={`sec-${sKey}`} title={section.title}
               canEdit={canEditForm} fields={editableFields}
               save={editarSecaoObreiro.bind(null, { slug, organizationId: app.organization_id, applicationId: id, sectionKey: sKey })}>
-              {section.fields.map(f => (
-                <FieldRow key={f.key} label={f.label}
-                  value={f.key === 'ministerio_escolhido' ? (ministry?.name ?? sData[f.key]) : (sData[f.key] ?? allFields[f.key])}
-                  type={f.type} />
-              ))}
+              {sectionHasData(section, sKey) || section.fields.some(f => f.key === 'ministerio_escolhido' && ministry?.name)
+                ? section.fields.map(f => (
+                  <FieldRow key={f.key} label={f.label}
+                    value={f.key === 'ministerio_escolhido' ? (ministry?.name ?? sData[f.key]) : (sData[f.key] ?? allFields[f.key])}
+                    type={f.type} />
+                ))
+                : <p className="pt-3 text-sm text-gray-400">Nada preenchido nesta seção.</p>}
             </EditableFormSection>
           )
         })}
 
-        {documentEntries.length > 0 && (
-          <SectionCard id="documentos" title="Documentos enviados">
+        {showDocumentos && (
+          <SectionCard id="documentos" title="Documentos enviados" headerAction={canEditForm ? (
+            <Link href={`/${slug}/inscricoes/formulario-obreiro/${id}/editar`}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-gray-500 hover:bg-amber-50 hover:text-amber-700 transition-colors">
+              <Paperclip className="size-3.5" /> Anexar / substituir
+            </Link>
+          ) : undefined}>
             <div className="pt-3">
+              {documentEntries.length === 0 && <p className="text-sm text-gray-400">Nenhum documento enviado.</p>}
               <DocumentPreviewGrid
                 documents={documentEntries.map(({ key, label, doc, url }) => ({
                   key, label, url, isImage: !!doc.type?.startsWith('image/'), fileName: doc.name ?? null,
