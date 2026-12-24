@@ -1364,10 +1364,10 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
   - o aviso "Esta escola ainda não tem um líder" na visão geral leva a
     `equipe#lideranca`.
 
-  Ainda resta um caminho fora do bloco: em "Funções adicionais" (ficha da
-  pessoa e Obreiros), marcar "Líder de ministério" escolhe o ministério e
-  chama o mesmo `assignLeader`. As regras valem iguais, mas é uma segunda
-  tela para a mesma coisa; ainda não foi revisto.
+  - "Funções adicionais" (ficha da pessoa, aba Acesso) não oferece mais
+    "Líder de ministério" nem "Líder de escola": tem só a escolha do
+    ministério e o link "Abrir Quadro de Obreiros" (`?lider=<personId>`).
+    O `updateExtraRoles` descarta esses dois papéis se chegarem.
 
 ---
 

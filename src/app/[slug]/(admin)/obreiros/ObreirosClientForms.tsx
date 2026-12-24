@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { ChevronDown, Loader2, X } from 'lucide-react'
 import { useSidebarLeftClass } from '@/components/layout/account-context'
 import { useRouter } from 'next/navigation'
+import Link from '@/components/ui/PrefetchLink'
 import { changeRole, createStaffUser, toggleActive, updateExtraRoles, type CreatedStaffUser } from './actions'
 import { AccountCredentialsCard } from '@/components/staff/AccountCredentialsCard'
 import { adicionarTelefonePessoa, marcarCredencialEnviada } from '../pessoas/[personId]/acesso/actions'
@@ -326,7 +327,7 @@ export function ObreiroCard({
   orgUserId, userId, currentRoleId, currentRoleName, currentArea, currentRoleTitle,
   roles, schools, ministries, slug, orgId, fullName, email, active, isCurrentUser,
   accumulatedRoleLabels = [], currentExtraRoles = [], viewerIsDH = false, readOnly = false,
-  redirectTo,
+  redirectTo, personId,
 }: {
   orgUserId: string; userId: string; currentRoleId: string; currentRoleName: string
   currentArea?: string | null; currentRoleTitle?: string | null
@@ -338,6 +339,8 @@ export function ObreiroCard({
   readOnly?: boolean
   /** pra onde voltar depois de salvar — se omitido, mantém o comportamento padrão (lista de obreiros) */
   redirectTo?: string
+  /** pessoa do cadastro: o link para o Quadro de Obreiros já abre "Definir líder" com ela */
+  personId?: string
 }) {
   const isPending = currentRoleName === 'pendente_alocacao'
   const [open, setOpen] = useState(isPending)
@@ -458,6 +461,7 @@ export function ObreiroCard({
               ministries={ministries}
               currentRoleName={currentRoleName}
               currentExtraRoles={currentExtraRoles}
+              personId={personId}
             />
           )}
         </>
@@ -466,13 +470,23 @@ export function ObreiroCard({
   )
 }
 
+// Papéis de líder de unidade não entram como função adicional: liderança se
+// define só no bloco "Liderança" do Quadro de Obreiros (princípio 1, ver
+// SYSTEM_ARCHITECTURE.md seções 1-ter e 5-sexies). Daqui só há o link.
+const LEADER_ROLE_NAMES = ['lider_ministerio', 'lider_eted']
+
 function ExtraRolesForm({
-  orgUserId, orgId, slug, redirectTo, roles, ministries, currentRoleName, currentExtraRoles,
+  orgUserId, orgId, slug, redirectTo, roles, ministries, currentRoleName, currentExtraRoles, personId,
 }: {
   orgUserId: string; orgId: string; slug: string; redirectTo?: string
   roles: RoleRow[]; ministries: OptionRow[]; currentRoleName: string; currentExtraRoles: string[]
+  personId?: string
 }) {
   const [checked, setChecked] = useState<Set<string>>(new Set(currentExtraRoles))
+  const [leaderMinistryId, setLeaderMinistryId] = useState('')
+  const quadroHref = leaderMinistryId
+    ? `/${slug}/ministerios/${leaderMinistryId}/equipe${personId ? `?lider=${personId}` : ''}#lideranca`
+    : null
 
   function toggle(name: string, on: boolean) {
     setChecked(prev => {
@@ -492,7 +506,7 @@ function ExtraRolesForm({
       <p className="text-xs text-gray-400 -mt-2">Áreas extras que esta pessoa também cobre individualmente.</p>
       <div className="flex flex-wrap gap-2">
         {roles
-          .filter(r => r.name !== currentRoleName && !['superadmin', 'admin_base', 'lider_base', 'pendente_alocacao'].includes(r.name))
+          .filter(r => r.name !== currentRoleName && !['superadmin', 'admin_base', 'lider_base', 'pendente_alocacao', ...LEADER_ROLE_NAMES].includes(r.name))
           .map(r => (
             <label key={r.name} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs hover:border-amber-300 hover:bg-amber-50">
               <input
@@ -507,20 +521,29 @@ function ExtraRolesForm({
             </label>
           ))}
       </div>
-      {checked.has('lider_ministerio') && (
-        <div>
-          <label className="mb-1 block text-xs font-medium text-gray-600">Líder de qual ministério?</label>
+      <div className="rounded-lg border border-gray-200 bg-white p-3 space-y-2">
+        <p className="text-xs text-gray-600">
+          <span className="font-medium text-gray-700">Líder de ministério?</span> Liderança se define no Quadro de Obreiros do ministério.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
           <select
-            name="lider_ministerio_id"
-            required
-            defaultValue=""
-            className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-amber-400"
+            value={leaderMinistryId}
+            onChange={e => setLeaderMinistryId(e.target.value)}
+            aria-label="Ministério"
+            className="min-h-[36px] rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-amber-400"
           >
-            <option value="" disabled>Selecionar ministério...</option>
+            <option value="">Escolher ministério...</option>
             {ministries.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
+          {quadroHref ? (
+            <Link href={quadroHref} className="inline-flex min-h-[36px] items-center rounded-lg border border-brand-200 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50">
+              Abrir Quadro de Obreiros →
+            </Link>
+          ) : (
+            <span className="text-xs text-gray-400">Escolha o ministério para abrir o Quadro.</span>
+          )}
         </div>
-      )}
+      </div>
       <SubmitButton className="rounded-lg bg-amber-500 hover:bg-amber-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors">
         Salvar funções adicionais
       </SubmitButton>

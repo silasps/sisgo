@@ -292,6 +292,7 @@ export default async function PessoaAcessoPage({ params }: Props) {
         viewerIsDH={viewerIsDH}
         readOnly={!isOperationalManager(role)}
         redirectTo={base}
+        personId={personId}
       />
       {canAssignLeader && (
         <SetAsLeaderCard

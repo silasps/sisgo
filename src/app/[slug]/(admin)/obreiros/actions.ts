@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { triggerSiteRevalidation } from '@/lib/revalidate-webhook'
 import { getStaffLockError } from '@/lib/staff/leave'
-import { assignLeader, addMember } from '../ministerios/[id]/actions'
+import { addMember } from '../ministerios/[id]/actions'
 import { addSchoolStaff } from '../escolas/[id]/actions'
 
 type AdminClient = ReturnType<typeof createAdminClient>
@@ -252,8 +252,9 @@ export async function updateExtraRoles(formData: FormData) {
   const orgId = formData.get('org_id') as string
   const slug = formData.get('slug') as string
   const redirectTo = (formData.get('redirect_to') as string | null) || `/${slug}/obreiros`
-  const extraRoles = formData.getAll('extra_roles').map(String).filter(Boolean)
-  const liderMinisterioId = (formData.get('lider_ministerio_id') as string | null) || null
+  // Papéis de líder de unidade não entram por aqui: liderança se define só no
+  // Quadro de Obreiros (assignLeader com as regras de lib/units/leadership).
+  const extraRoles = formData.getAll('extra_roles').map(String).filter(r => r && r !== 'lider_ministerio' && r !== 'lider_eted')
 
   if (!orgUserId || !orgId) return
 
@@ -279,16 +280,6 @@ export async function updateExtraRoles(formData: FormData) {
     .update({ extra_roles: extraRoles, updated_at: new Date().toISOString() })
     .eq('id', orgUserId)
     .eq('organization_id', orgId)
-
-  // "Líder de Ministério" como função adicional precisa saber de QUAL
-  // ministério — reaproveita o mesmo assignLeader() da tela do ministério
-  // (substitui quem já era líder desse ministério, igual lá).
-  if (extraRoles.includes('lider_ministerio') && liderMinisterioId) {
-    const { data: orgUser } = await admin.from('organization_users').select('user_id').eq('id', orgUserId).single()
-    if (orgUser?.user_id) {
-      await assignLeader(orgId, liderMinisterioId, orgUser.user_id)
-    }
-  }
 
   redirect(redirectTo)
 }
