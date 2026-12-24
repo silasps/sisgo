@@ -138,14 +138,16 @@ export default async function PessoaWorkspaceLayout({ children, params }: Props)
   ]
 
   const base = `/${slug}/pessoas/${personId}`
+  // Mesmo molde das unidades (princípio 8): Geral → o dia a dia da pessoa →
+  // histórico → Acesso (o ajuste da conta) por último.
   const tabs = [
-    ...(MANAGEMENT_ROLES.includes(role as never) ? [{ href: `${base}/dados`, label: 'Geral' }] : []),
-    { href: `${base}/carteirinha`, label: 'Carteirinha' },
-    { href: `${base}/financeiro`, label: 'Financeiro' },
-    { href: `${base}/hospedagem`, label: 'Hospedagem' },
-    ...(MANAGEMENT_ROLES.includes(role as never) ? [{ href: `${base}/historico`, label: 'Histórico' }] : []),
-    ...(MANAGEMENT_ROLES.includes(role as never) ? [{ href: `${base}/acesso`, label: 'Acesso' }] : []),
-    ...(HEALTH_ROLES.includes(role as never) ? [{ href: `${base}/saude`, label: 'Saúde' }] : []),
+    ...(MANAGEMENT_ROLES.includes(role as never) ? [{ href: `${base}/dados`, label: 'Geral', icon: 'geral' as const }] : []),
+    { href: `${base}/carteirinha`, label: 'Carteirinha', icon: 'carteirinha' as const },
+    { href: `${base}/financeiro`, label: 'Financeiro', icon: 'financeiro' as const },
+    { href: `${base}/hospedagem`, label: 'Hospedagem', icon: 'hospedagem' as const },
+    ...(HEALTH_ROLES.includes(role as never) ? [{ href: `${base}/saude`, label: 'Saúde', icon: 'saude' as const }] : []),
+    ...(MANAGEMENT_ROLES.includes(role as never) ? [{ href: `${base}/historico`, label: 'Histórico', icon: 'historico' as const }] : []),
+    ...(MANAGEMENT_ROLES.includes(role as never) ? [{ href: `${base}/acesso`, label: 'Acesso', icon: 'acesso' as const }] : []),
   ]
 
   return (

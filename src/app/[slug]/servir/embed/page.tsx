@@ -66,7 +66,7 @@ export default async function ServirEmbedPage({ params, searchParams }: Props) {
             initialLang={lang}
           />
 
-          <p className="text-center text-xs text-gray-300 mt-8">
+          <p className="text-center text-xs text-gray-500 mt-8">
             {d.standaloneChrome.powered_by} <span className="font-semibold">SISGO</span>
           </p>
         </div>

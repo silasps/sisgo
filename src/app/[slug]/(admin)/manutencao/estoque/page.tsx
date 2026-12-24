@@ -7,6 +7,7 @@ import Link from '@/components/ui/PrefetchLink'
 import { userHasAnyRole, MANUTENCAO_ROLES } from '@/lib/auth/permissions'
 import { AlertTriangle, MapPin } from 'lucide-react'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 
 type Props = {
   params: Promise<{ slug: string }>
@@ -273,7 +274,7 @@ export default async function EstoqueManutencaoPage({ params, searchParams }: Pr
 
             {/* Lista de itens */}
             {items.length === 0 ? (
-              <p className="text-sm text-gray-400 text-center py-10">Nenhum item no estoque.</p>
+              <p className="text-sm text-gray-500 text-center py-10">Nenhum item no estoque. Use &ldquo;+ Novo item&rdquo; acima para cadastrar o primeiro.</p>
             ) : (
               <div className="flex flex-col gap-3">
                 {items.map(item => {
@@ -328,9 +329,9 @@ export default async function EstoqueManutencaoPage({ params, searchParams }: Pr
                             <SubmitButton className="px-3 py-1.5 rounded-lg bg-[var(--accent)] text-white text-xs font-medium hover:opacity-90 transition-opacity">
                               Registrar
                             </SubmitButton>
-                            <SubmitButton formAction={handleRemoveItem} className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 text-xs hover:bg-red-50 transition-colors">
+                            <ConfirmSubmitButton formAction={handleRemoveItem} formNoValidate confirmMessage="Remover este item do estoque?" className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 text-xs hover:bg-red-50 transition-colors">
                               Remover item
-                            </SubmitButton>
+                            </ConfirmSubmitButton>
                           </div>
                         </form>
                       </details>

@@ -2,17 +2,10 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { notFound, redirect } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
-import {
-  assignSchoolLeaderByPerson, addSchoolCoLeaderByPerson, removeSchoolLeader,
-  removeSchoolStaff,
-  approveSchoolObreiroRequest,
-  rejectSchoolObreiroRequest, cancelSchoolObreiroRequest,
-} from '../actions'
+import { assignSchoolLeaderByPerson, addSchoolCoLeaderByPerson, removeSchoolLeader } from '../actions'
 import { InternationalPhoneField } from '@/components/ui/InternationalPhoneField'
 import { EmbedCodeBox } from '@/components/ui/EmbedCodeBox'
 import { SearchableSelectModal } from '@/components/ui/SearchableSelectModal'
-import { StaffRequestPersonField } from '@/components/staff/StaffRequestPersonField'
-import { getServingUnitNames } from '@/lib/processes'
 
 import { isManagementRole, isOperationalManager, canAssignLeadership } from '@/lib/auth/permissions'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
@@ -24,38 +17,11 @@ import { CheckCircle2, AlertTriangle, Settings, Image as ImageIcon } from 'lucid
 import { FileInputField } from '@/components/ui/FileInputField'
 import { HoursField } from '@/components/ui/HoursField'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 
 type Props = {
   params: Promise<{ slug: string; id: string }>
   searchParams: Promise<{ msg?: string; tab?: string; erro?: string }>
-}
-
-function whatsappDigits(value: string | null | undefined): string | null {
-  const digits = (value ?? '').replace(/\D/g, '')
-  if (digits.length === 10 || digits.length === 11) return `55${digits}`
-  if (digits.length >= 12 && digits.length <= 15) return digits
-  return null
-}
-
-function WhatsAppButton({ phone }: { phone?: string | null }) {
-  const digits = whatsappDigits(phone)
-  if (!digits) {
-    return (
-      <span className="inline-flex cursor-not-allowed rounded-lg border border-gray-200 bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-400">
-        WhatsApp
-      </span>
-    )
-  }
-  return (
-    <a
-      href={`https://wa.me/${digits}`}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex rounded-lg border border-green-200 bg-green-50 px-3 py-1 text-xs font-semibold text-green-700 hover:bg-green-100"
-    >
-      WhatsApp
-    </a>
-  )
 }
 
 export default async function EditarEscolaPage({ params, searchParams }: Props) {
@@ -88,7 +54,6 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
   ])
   if (!escola) notFound()
   const existingTypeNames = [...new Set((typeNameRows ?? []).map(r => r.type_name).filter(Boolean))].sort()
-  const todayStr = new Date().toISOString().slice(0, 10)
 
   if (!isManagement && !link) redirect(`/${slug}/escolas`)
   const isLiderEted   = link === 'lider'
@@ -97,11 +62,7 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
   // Daqui em diante só se depende da escola/vínculo: tudo junto.
   const [
     { data: turmas },
-    { data: staffData },
-    { data: allPeople },
-    servingUnitNames,
     { data: pendingReqData },
-    { data: myReqData },
     { data: leaderRows },
   ] = await Promise.all([
     supabase
@@ -109,28 +70,13 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
       .select('id, name, year, semester, starts_at, active')
       .eq('school_id', id)
       .order('starts_at', { ascending: false }),
-    supabase
-      .from('school_staff').select('id, person_id, role, people(full_name)')
-      .eq('school_id', id).eq('active', true).order('joined_at', { ascending: true }),
-    supabase
-      .from('people').select('id, full_name').eq('organization_id', org.id).order('full_name'),
-    // Pro "Solicitar adição" do líder e o "Adicionar diretamente" do DH: avisa
-    // quem já serve em outro lugar (aí vira pedido pro líder de lá).
-    (isLiderEted || canWrite) ? getServingUnitNames(org.id, { type: 'school', id }) : Promise.resolve(new Map<string, string>()),
-    // Solicitações pendentes (DH/admin vê para aprovar — lider_base só visualiza)
+    // Pedidos de obreiro pendentes: só a contagem, no atalho pro Quadro de
+    // Obreiros (é lá que se aprova).
     canWrite
       ? supabase
         .from('school_pending_requests')
-        .select('id, role, notes, status, requested_by, person_id, created_at, review_notes, people(full_name)')
-        .eq('school_id', id).eq('status', 'pendente').order('created_at', { ascending: true })
-      : Promise.resolve({ data: [] }),
-    // Minhas solicitações (líder vê status + motivo de recusa)
-    isLiderEted
-      ? supabase
-        .from('school_pending_requests')
-        .select('id, role, notes, status, requested_by, person_id, created_at, review_notes, people(full_name)')
-        .eq('school_id', id).eq('requested_by', user.id)
-        .not('status', 'in', '("cancelado")').order('created_at', { ascending: false }).limit(10)
+        .select('id')
+        .eq('school_id', id).eq('status', 'pendente')
       : Promise.resolve({ data: [] }),
     supabase
       .from('school_leaders')
@@ -139,56 +85,7 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
   ])
 
 
-  // ── Obreiros da escola ───────────────────────────────────────────────────────
-  type StaffRow = { id: string; person_id: string; role: string; people: { full_name: string } | null }
-  type ObreiroReqRow = {
-    id: string; role: string; notes: string | null; status: string
-    requested_by: string; person_id: string | null; created_at: string; review_notes: string | null
-    people: { full_name: string } | null
-  }
-
-  const staffMembers = (staffData ?? []) as unknown as StaffRow[]
-  const staffPersonIds = new Set(staffMembers.map(s => s.person_id))
-
-  const availablePeople = (allPeople ?? []).filter(p => !staffPersonIds.has(p.id))
-  const pendingObreiroRequests = (pendingReqData ?? []) as unknown as ObreiroReqRow[]
-  const myObreiroRequests = (myReqData ?? []) as unknown as ObreiroReqRow[]
-
-  const requestUserIds = [...new Set(pendingObreiroRequests.map(req => req.requested_by).filter(Boolean))]
-  const requestPhoneByUser = new Map<string, string | null>()
-  if (requestUserIds.length > 0) {
-    const { data: profiles } = await sbAdmin
-      .from('staff_profiles')
-      .select('user_id, person_id')
-      .eq('organization_id', org.id)
-      .in('user_id', requestUserIds)
-    const personByUser = new Map<string, string>()
-    for (const profile of (profiles ?? []) as Array<{ user_id: string | null; person_id: string }>) {
-      if (profile.user_id) personByUser.set(profile.user_id, profile.person_id)
-    }
-    const personIds = [...new Set([...personByUser.values()])]
-    if (personIds.length > 0) {
-      const { data: contacts } = await sbAdmin
-        .from('person_contacts')
-        .select('person_id, type, value, is_primary')
-        .in('person_id', personIds)
-        .in('type', ['whatsapp', 'phone'])
-      const contactsByPerson = new Map<string, Array<{ type: string; value: string; is_primary: boolean }>>()
-      for (const contact of (contacts ?? []) as Array<{ person_id: string; type: string; value: string; is_primary: boolean }>) {
-        const list = contactsByPerson.get(contact.person_id) ?? []
-        list.push(contact)
-        contactsByPerson.set(contact.person_id, list)
-      }
-      for (const [userId, personId] of personByUser.entries()) {
-        const personContacts = contactsByPerson.get(personId) ?? []
-        const chosen = personContacts.find(c => c.type === 'whatsapp' && c.is_primary)
-          ?? personContacts.find(c => c.type === 'whatsapp')
-          ?? personContacts.find(c => c.type === 'phone' && c.is_primary)
-          ?? personContacts.find(c => c.type === 'phone')
-        requestPhoneByUser.set(userId, chosen?.value ?? null)
-      }
-    }
-  }
+  const pendingObreiroRequests = pendingReqData ?? []
 
   // ── Dados de liderança (management) — uma escola pode ter vários líderes
   // (colíderes): school_leaders só tem unique(school_id, user_id), não um
@@ -380,74 +277,6 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
     if (!userId) return
     await removeSchoolLeader(id, userId, org.id)
     redirect(`/${slug}/escolas/${id}/configuracoes`)
-  }
-
-  const handleAddStaff = async (formData: FormData) => {
-    'use server'
-    const personId = formData.get('person_id') as string
-    if (!personId) return
-    // Tipo e período só vêm quando a pessoa já serve em outro lugar (ver StaffRequestPersonField).
-    const startsOn = (formData.get('starts_on') as string) || new Date().toISOString().slice(0, 10)
-    const endsOn = (formData.get('ends_on') as string) || null
-    if (endsOn && endsOn < startsOn) {
-      redirect(`/${slug}/escolas/${id}/configuracoes?erro=${encodeURIComponent('A data final do acúmulo é antes da data de início.')}`)
-    }
-    const { addSchoolStaffChecked } = await import('../actions')
-    const result = await addSchoolStaffChecked({
-      orgId: org.id, schoolId: id, personId, role: (formData.get('role') as string).trim() || 'Obreiro',
-      requestedBy: user.id, moveType: formData.get('move_type') === 'transferencia' ? 'transferencia' : 'acumulo',
-      startsOn, endsOn,
-    })
-    redirect(result === 'pending_loan' ? `/${slug}/escolas/${id}?pending=1` : `/${slug}/escolas/${id}`)
-  }
-
-  const handleRemoveStaff = async (formData: FormData) => {
-    'use server'
-    await removeSchoolStaff(formData.get('staff_id') as string)
-    redirect(`/${slug}/escolas/${id}`)
-  }
-
-  // Mesmo fluxo do "Solicitar adição" da aba Equipe (ver requestStaffForUnit):
-  // quem já serve em outro lugar vira pedido pro líder de lá. O retorno vai
-  // pra Equipe, que mostra a mensagem e os pedidos em andamento.
-  const handleRequestObreiro = async (formData: FormData) => {
-    'use server'
-    const personId = formData.get('person_id') as string
-    if (!personId) return
-    const { requestStaffForUnit } = await import('@/lib/staff-loans')
-    const result = await requestStaffForUnit({
-      orgId: org.id, to: { type: 'school', id }, personId, requestedBy: user.id,
-      role: (formData.get('role') as string)?.trim() || 'Obreiro', ministryRoleId: null,
-      notes: (formData.get('notes') as string)?.trim() || null,
-      moveType: formData.get('move_type') === 'transferencia' ? 'transferencia' : 'acumulo',
-      startsOn: (formData.get('starts_on') as string) || null,
-      endsOn: (formData.get('ends_on') as string) || null,
-    })
-    if (result === 'invalid_period') {
-      redirect(`/${slug}/escolas/${id}/equipe?erro=${encodeURIComponent('A data final do acúmulo é antes da data de início.')}`)
-    }
-    redirect(`/${slug}/escolas/${id}/equipe?msg=${result === 'pending_loan' ? 'pedido_lider' : 'enviada'}`)
-  }
-
-  const handleApproveObreiro = async (formData: FormData) => {
-    'use server'
-    await approveSchoolObreiroRequest(formData.get('request_id') as string, user.id)
-    redirect(`/${slug}/escolas/${id}`)
-  }
-
-  const handleRejectObreiro = async (formData: FormData) => {
-    'use server'
-    await rejectSchoolObreiroRequest(
-      formData.get('request_id') as string, user.id,
-      (formData.get('review_notes') as string) || null,
-    )
-    redirect(`/${slug}/escolas/${id}`)
-  }
-
-  const handleCancelObreiro = async (formData: FormData) => {
-    'use server'
-    await cancelSchoolObreiroRequest(formData.get('request_id') as string)
-    redirect(`/${slug}/escolas/${id}`)
   }
 
   const publicUrl = (escola as unknown as { slug: string | null }).slug
@@ -696,9 +525,9 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
                         <p className="text-sm font-medium text-gray-900">{l.email}</p>
                         <form action={handleRemoveLeader}>
                           <input type="hidden" name="user_id" value={l.userId} />
-                          <SubmitButton className="text-xs text-red-400 hover:text-red-600 transition-colors">
+                          <ConfirmSubmitButton confirmMessage={`Tirar ${l.email} da liderança desta escola?`} className="text-xs text-red-400 hover:text-red-600 transition-colors">
                             Remover
-                          </SubmitButton>
+                          </ConfirmSubmitButton>
                         </form>
                       </li>
                     ))}
@@ -733,98 +562,22 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
                 )}
               </div>
 
-              {/* Obreiros da Escola */}
+              {/* Obreiros: um lugar só (princípio 1) — a gestão da equipe, os pedidos
+                  e as aprovações ficam no Quadro de Obreiros da escola. */}
               <div className="bg-white rounded-xl border border-gray-200 p-5">
-                <h2 className="text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
-                  Obreiros da Escola
-                  {pendingObreiroRequests.length > 0 && (
-                    <span className="text-xs bg-yellow-100 text-yellow-700 px-1.5 py-0.5 rounded-full">
-                      {pendingObreiroRequests.length}
-                    </span>
-                  )}
-                </h2>
-
-                {/* Membros ativos */}
-                {staffMembers.length > 0 && (
-                  <ul className="divide-y divide-gray-100 mb-3">
-                    {staffMembers.map(s => (
-                      <li key={s.id} className="py-2 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="text-sm font-medium text-gray-900">{s.people?.full_name ?? '—'}</span>
-                          <span className="ml-1.5 text-xs bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded-full">{s.role}</span>
-                        </div>
-                        <form action={handleRemoveStaff} className="flex-shrink-0">
-                          <input type="hidden" name="staff_id" value={s.id} />
-                          <SubmitButton className="text-xs text-red-400 hover:text-red-600">Remover</SubmitButton>
-                        </form>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                {/* Solicitações pendentes do líder */}
-                {pendingObreiroRequests.length > 0 && (
-                  <div className={`space-y-2 ${staffMembers.length > 0 ? 'border-t border-gray-100 pt-3 mb-3' : 'mb-3'}`}>
-                    <p className="text-xs font-medium text-gray-500">Solicitações pendentes</p>
-                    {pendingObreiroRequests.map(req => (
-                      <div key={req.id} className="border border-gray-100 rounded-lg p-2.5 space-y-2">
-                        <div className="text-sm">
-                          <p className="font-medium text-gray-800">{req.people?.full_name ?? '—'}</p>
-                          <p className="text-xs text-gray-500">{req.role}{req.notes ? ` · "${req.notes}"` : ''}</p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <WhatsAppButton phone={requestPhoneByUser.get(req.requested_by)} />
-                          <form action={handleApproveObreiro}>
-                            <input type="hidden" name="request_id" value={req.id} />
-                            <SubmitButton className="px-3 py-1 bg-green-500 text-white text-xs font-medium rounded-lg hover:bg-green-600">
-                              Aprovar
-                            </SubmitButton>
-                          </form>
-                          <form action={handleRejectObreiro} className="flex gap-1">
-                            <input type="hidden" name="request_id" value={req.id} />
-                            <input name="review_notes" placeholder="Motivo" required
-                              className="w-24 border border-gray-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-400" />
-                            <SubmitButton className="px-3 py-1 border border-red-200 text-red-500 text-xs font-medium rounded-lg hover:bg-red-50">
-                              Recusar
-                            </SubmitButton>
-                          </form>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Adicionar diretamente (DH) */}
-                {availablePeople.length > 0 && (
-                  <details className={(staffMembers.length > 0 || pendingObreiroRequests.length > 0) ? 'border-t border-gray-100 pt-3' : ''}>
-                    <summary className="text-sm text-brand-600 cursor-pointer select-none font-medium">+ Adicionar diretamente</summary>
-                    <form action={handleAddStaff} className="mt-2 space-y-2">
-                      <StaffRequestPersonField
-                        options={availablePeople.map(p => ({ id: p.id, label: p.full_name, servesIn: servingUnitNames.get(p.id) ?? null }))}
-                        inputClassName="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400"
-                        todayStr={todayStr}
-                      />
-                      <div className="flex gap-2">
-                        <input name="role" placeholder="Papel" defaultValue="Obreiro"
-                          className="flex-1 min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400" />
-                        <SubmitButton className="px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white text-sm font-medium rounded-lg transition-colors">
-                          Adicionar
-                        </SubmitButton>
-                      </div>
-                    </form>
-                  </details>
-                )}
-
-                {staffMembers.length === 0 && pendingObreiroRequests.length === 0 && availablePeople.length === 0 && (
-                  <p className="text-sm text-gray-400">Nenhum obreiro ainda.</p>
-                )}
+                <h2 className="text-sm font-semibold text-gray-700 mb-1">Obreiros da Escola</h2>
+                <p className="text-xs text-gray-500 mb-3">Adicionar, aprovar pedidos e tirar obreiros fica no Quadro de Obreiros.</p>
+                <Link href={`/${slug}/escolas/${id}/equipe`}
+                  className="block text-center px-4 py-2 border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition-colors">
+                  Abrir Quadro de Obreiros{pendingObreiroRequests.length > 0 ? ` (${pendingObreiroRequests.length} pedido${pendingObreiroRequests.length > 1 ? 's' : ''})` : ''} →
+                </Link>
               </div>
 
               {/* Link rápido para Reservas */}
               <div className="bg-white rounded-xl border border-gray-200 p-5">
                 <h2 className="text-sm font-semibold text-gray-700 mb-2">Reservas</h2>
                 <p className="text-xs text-gray-400 mb-3">Solicitações de espaço e quarto feitas por esta escola.</p>
-                <Link href={`/${slug}/reservas`}
+                <Link href={`/${slug}/reservas?unidade=escola:${id}`}
                   className="block text-center px-4 py-2 border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition-colors">
                   Ver Reservas →
                 </Link>
@@ -1027,83 +780,15 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
             <p className="text-xs text-gray-400">Ative ou desative campos do formulário que os candidatos preenchem.</p>
           </div>
 
-          {/* Obreiros da Escola */}
+          {/* Obreiros: um lugar só (princípio 1) — a gestão da equipe, os pedidos
+              e as aprovações ficam no Quadro de Obreiros da escola. */}
           <div className="bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="text-sm font-semibold text-gray-700 mb-3">Obreiros da Escola ({staffMembers.length})</h2>
-
-            {/* Lista atual (read-only) */}
-            {staffMembers.length > 0 ? (
-              <ul className="divide-y divide-gray-100 mb-3">
-                {staffMembers.map(s => (
-                  <li key={s.id} className="py-2.5 flex items-center gap-2">
-                    <span className="text-sm font-medium text-gray-900 flex-1">{s.people?.full_name ?? '—'}</span>
-                    <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">{s.role}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-gray-400 mb-3">Nenhum obreiro ainda.</p>
-            )}
-
-            {/* Solicitar adição */}
-            {availablePeople.length > 0 && (
-              <details className={staffMembers.length > 0 ? 'border-t border-gray-100 pt-3' : ''}>
-                <summary className="text-sm text-brand-600 cursor-pointer select-none font-medium">+ Solicitar adição de obreiro</summary>
-                <form action={handleRequestObreiro} className="mt-3 space-y-2">
-                  <StaffRequestPersonField
-                    options={availablePeople.map(p => ({ id: p.id, label: p.full_name, servesIn: servingUnitNames.get(p.id) ?? null }))}
-                    inputClassName="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400"
-                    todayStr={todayStr}
-                  />
-                  <input name="role" placeholder="Papel (ex: Instrutor, Monitor)" defaultValue="Obreiro"
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400" />
-                  <input name="notes" placeholder="Observação (opcional)"
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400" />
-                  <SubmitButton className="w-full px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white text-sm font-medium rounded-lg transition-colors">
-                    Enviar solicitação
-                  </SubmitButton>
-                </form>
-              </details>
-            )}
-
-            {/* Minhas solicitações — status e motivo de recusa */}
-            {myObreiroRequests.length > 0 && (
-              <div className="border-t border-gray-100 pt-3 mt-3">
-                <p className="text-xs font-medium text-gray-500 mb-2">Minhas solicitações</p>
-                <ul className="space-y-2">
-                  {myObreiroRequests.map(req => {
-                    const isPending = req.status === 'pendente'
-                    const isRejected = req.status === 'rejeitado'
-                    return (
-                      <li key={req.id} className={`rounded-lg p-2.5 text-sm border ${isRejected ? 'border-red-100 bg-red-50' : 'border-gray-100'}`}>
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <span className="font-medium text-gray-800">{req.people?.full_name ?? '—'}</span>
-                            <span className="ml-1.5 text-xs text-gray-500">{req.role}</span>
-                          </div>
-                          <span className={`text-xs px-1.5 py-0.5 rounded-full whitespace-nowrap ${
-                            isPending ? 'bg-yellow-100 text-yellow-700' :
-                            isRejected ? 'bg-red-100 text-red-600' :
-                            'bg-green-100 text-green-700'
-                          }`}>
-                            {isPending ? 'Aguardando' : isRejected ? 'Recusado' : 'Aprovado'}
-                          </span>
-                        </div>
-                        {isRejected && req.review_notes && (
-                          <p className="text-xs text-red-600 mt-1">Motivo: {req.review_notes}</p>
-                        )}
-                        {isPending && (
-                          <form action={handleCancelObreiro} className="mt-1">
-                            <input type="hidden" name="request_id" value={req.id} />
-                            <SubmitButton className="text-xs text-gray-400 hover:text-red-500">Cancelar</SubmitButton>
-                          </form>
-                        )}
-                      </li>
-                    )
-                  })}
-                </ul>
-              </div>
-            )}
+            <h2 className="text-sm font-semibold text-gray-700 mb-1">Obreiros da Escola</h2>
+            <p className="text-xs text-gray-500 mb-3">Adicionar, aprovar pedidos e tirar obreiros fica no Quadro de Obreiros.</p>
+            <Link href={`/${slug}/escolas/${id}/equipe`}
+              className="block text-center px-4 py-2 border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition-colors">
+              Abrir Quadro de Obreiros{pendingObreiroRequests.length > 0 ? ` (${pendingObreiroRequests.length} pedido${pendingObreiroRequests.length > 1 ? 's' : ''})` : ''} →
+            </Link>
           </div>
 
           {/* Incorporar no site */}
@@ -1123,7 +808,7 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
             <p className="text-xs text-gray-400 mb-3">
               Solicite espaços para atividades ou quartos para professores convidados.
             </p>
-            <Link href={`/${slug}/reservas`}
+            <Link href={`/${slug}/reservas?unidade=escola:${id}`}
               className="block text-center w-full px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white text-sm font-medium rounded-lg transition-colors">
               Solicitar / Ver Reservas →
             </Link>
@@ -1192,7 +877,7 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
             <p className="text-xs text-gray-400 mb-3">
               Solicite espaços para atividades ou quartos para professores convidados.
             </p>
-            <Link href={`/${slug}/reservas`}
+            <Link href={`/${slug}/reservas?unidade=escola:${id}`}
               className="block text-center w-full px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white text-sm font-medium rounded-lg transition-colors">
               Solicitar / Ver Reservas →
             </Link>

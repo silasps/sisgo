@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { useFormStatus } from 'react-dom'
-import { Search, ClipboardList, Mail, MessageCircle, ChevronDown, Link2, Loader2, RefreshCw, X } from 'lucide-react'
+import { Search, ClipboardList, Mail, MessageCircle, ChevronDown, Link2, Loader2, RefreshCw } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { RecusarModal, ExcluirModal } from './RecusarModal'
 import { DisponibilizarFormularioButton } from './DisponibilizarFormularioButton'
 import { PipelineStepper } from '@/components/inscricoes/PipelineStepper'
 import { stagesFromFlags, obreiroStagesFrom, OBREIRO_STAGE_ANCHOR } from '@/components/inscricoes/pipelineStages'
 import Link from '@/components/ui/PrefetchLink'
+import { ScopeChip } from '@/components/ui/ScopeChip'
 import BackgroundChecksSection, { type BackgroundCheck } from './formulario-obreiro/[id]/BackgroundChecksSection'
 import { solicitarHospedagemObreiro, reenviarEmailFormularioObreiro } from './formulario-obreiro/[id]/actions'
 import { toast } from 'sonner'
@@ -723,14 +724,7 @@ export function InscricoesList({
 
   return (
     <div className="space-y-4">
-      {scope && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-200 bg-brand-50/60 px-3 py-2 text-sm">
-          <span className="text-brand-800">Mostrando só: <Link href={scope.backHref} className="font-semibold underline-offset-2 hover:underline" title="Voltar para lá">{scope.label}</Link></span>
-          <Link href={scopeClearHref} className="ml-auto inline-flex items-center gap-1 rounded-full border border-brand-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-brand-700 hover:bg-brand-100">
-            <X size={12} aria-hidden /> Ver todas
-          </Link>
-        </div>
-      )}
+      {scope && <ScopeChip label={scope.label} backHref={scope.backHref} clearHref={scopeClearHref} clearLabel="Ver todas" />}
       {/* Tabs: tipo de pessoa (quem) — some se só houver um tipo possível (ex: líder de ministério só vê obreiros) */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         {visibleTipoTabs.length > 1 && (
@@ -1049,7 +1043,7 @@ export function InscricoesList({
                       </div>
                     )}
                     {/* Formulário preenchido, links de recomendação etc. — só em Detalhes (link do stepper) */}
-                    <p className="text-xs text-gray-300 mt-1.5">
+                    <p className="text-xs text-gray-500 mt-1.5">
                       {new Date(item.criadoEm).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })}
                     </p>
 
@@ -1520,7 +1514,7 @@ export function InscricoesList({
                     </div>
                   )}
 
-                  {finalizado && <div className="text-xs text-gray-300">concluído</div>}
+                  {finalizado && <div className="text-xs text-gray-500">concluído</div>}
                 </div>
                 )}
               </div>

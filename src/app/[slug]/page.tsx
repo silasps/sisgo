@@ -132,12 +132,12 @@ export default async function PublicBasePage({ params, searchParams }: Props) {
         <div className="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6 sm:gap-8">
           <div>
             <p className="font-bold text-lg mb-2">{org.name}</p>
-            <p className="text-gray-400 text-sm">{orgShortName(org.name, 'Organização Missionária')}</p>
-            {org.city && <p className="text-gray-400 text-sm mt-1">{org.city}{org.state ? `, ${org.state}` : ''}</p>}
+            <p className="text-dark-muted text-sm">{orgShortName(org.name, 'Organização Missionária')}</p>
+            {org.city && <p className="text-dark-muted text-sm mt-1">{org.city}{org.state ? `, ${org.state}` : ''}</p>}
           </div>
           <div>
             <p className="font-semibold mb-3 text-brand-400">Programas</p>
-            <ul className="space-y-2 text-sm text-gray-400">
+            <ul className="space-y-2 text-sm text-dark-muted">
               <li><a href={`/${slug}#escolas`} className="hover:text-white transition-colors">ETEDs</a></li>
               <li><a href={`/${slug}#escolas`} className="hover:text-white transition-colors">Escolas de 2º Nível</a></li>
               <li><a href={`/${slug}/servir`} className="hover:text-white transition-colors">Seja Voluntário(a)</a></li>
@@ -145,7 +145,7 @@ export default async function PublicBasePage({ params, searchParams }: Props) {
           </div>
           <div>
             <p className="font-semibold mb-3 text-brand-400">Contato</p>
-            <ul className="space-y-2 text-sm text-gray-400">
+            <ul className="space-y-2 text-sm text-dark-muted">
               {org.email && <li>{org.email}</li>}
               {org.phone && <li>{org.phone}</li>}
               {org.website && (
@@ -158,7 +158,7 @@ export default async function PublicBasePage({ params, searchParams }: Props) {
             </ul>
           </div>
         </div>
-        <div className="max-w-6xl mx-auto mt-8 pt-8 border-t border-dark-800 text-center text-xs text-gray-500">
+        <div className="max-w-6xl mx-auto mt-8 pt-8 border-t border-dark-800 text-center text-xs text-dark-muted">
           © {new Date().getFullYear()} {org.name} · Todos os direitos reservados
         </div>
       </footer>

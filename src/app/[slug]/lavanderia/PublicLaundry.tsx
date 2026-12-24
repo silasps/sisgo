@@ -505,7 +505,7 @@ export function PublicLaundry({ slug, orgName, machines, pricing, paymentsEnable
           </section>
         )}
 
-        <p className="text-[10px] text-gray-300 text-center pt-2">
+        <p className="text-[10px] text-gray-500 text-center pt-2">
           Pague com PIX e a máquina liga automaticamente · {orgName}
         </p>
       </main>

@@ -6,6 +6,7 @@ import { notFound, redirect } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
 import { userHasAnyRole, GENERAL_FINANCE_ROLES } from '@/lib/auth/permissions'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ status?: string; month?: string }> }
 
@@ -404,9 +405,9 @@ export default async function CobrancasPage({ params, searchParams }: Props) {
                         </div>
                         <form action={handleDeleteFeeRule}>
                           <input type="hidden" name="rule_id" value={r.id} />
-                          <SubmitButton className="text-gray-300 hover:text-red-400 transition-colors p-1">
+                          <ConfirmSubmitButton title="Excluir regra" confirmMessage={`Excluir a regra "${r.description}"? As cobranças já geradas continuam.`} className="inline-flex min-h-6 min-w-6 items-center justify-center text-gray-500 hover:text-red-500 transition-colors p-1">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
-                          </SubmitButton>
+                          </ConfirmSubmitButton>
                         </form>
                       </div>
                     ))}

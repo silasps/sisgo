@@ -145,7 +145,8 @@ export default async function TabelaValoresPage({ params }: Props) {
         {/* Tabelas existentes */}
         {tables.length === 0 ? (
           <div className="rounded-xl border border-dashed border-gray-300 p-10 text-center">
-            <p className="text-gray-400 text-sm">Nenhuma tabela criada ainda.</p>
+            <p className="text-gray-500 text-sm">Nenhuma tabela criada ainda.</p>
+            <p className="text-gray-500 text-xs mt-1">Crie uma em &ldquo;Nova tabela de valores&rdquo; para padronizar os preços cobrados (hospedagem, refeições, taxas).</p>
           </div>
         ) : tables.map(table => {
           const byCategory = CATEGORIES.map(cat => ({

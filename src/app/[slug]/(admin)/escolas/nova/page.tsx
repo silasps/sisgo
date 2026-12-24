@@ -143,7 +143,7 @@ export default async function NovaEscolaPage({ params, searchParams }: Props) {
 
   return (
     <>
-      <Header title={isEvent ? 'Novo evento' : 'Nova escola'} backHref={isEvent ? `/${slug}/eventos?todos=1` : `/${slug}/escolas`} />
+      <Header title={isEvent ? 'Novo evento' : 'Nova escola'} trail={[isEvent ? { label: 'Eventos', href: `/${slug}/eventos?todos=1` } : { label: 'Escolas', href: `/${slug}/escolas` }]} />
       <main className="p-4 md:p-6">
         <form action={createSchool} className="bg-white rounded-xl border border-gray-200 p-6 max-w-lg mx-auto space-y-4">
           <p className="text-sm text-gray-500">Preencha os dados básicos para criar {isEvent ? 'o evento' : 'a escola'}. Você poderá editar todos os detalhes na próxima etapa{isEvent ? ', e depois criar a edição (data e vagas) na aba Edições' : ''}.</p>

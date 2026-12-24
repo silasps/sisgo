@@ -357,7 +357,7 @@ export default async function FinanceiroPage({ params }: Props) {
             </details>
 
             {budgetUsage.length === 0 ? (
-              <p className="p-6 text-center text-sm text-gray-400">Nenhum orçamento cadastrado.</p>
+              <p className="p-6 text-center text-sm text-gray-500">Nenhum orçamento cadastrado. Use &ldquo;+ Novo orçamento&rdquo; para definir quanto cada área pode gastar.</p>
             ) : (
               <div className="divide-y divide-gray-100">
                 {budgetUsage.map(b => (
@@ -406,7 +406,7 @@ export default async function FinanceiroPage({ params }: Props) {
             </details>
 
             {fundBalances.length === 0 ? (
-              <p className="p-6 text-center text-sm text-gray-400">Nenhum fundo criado.</p>
+              <p className="p-6 text-center text-sm text-gray-500">Nenhum fundo criado. Use &ldquo;Criar fundo&rdquo; para separar dinheiro com destino certo (ex.: reforma, missões).</p>
             ) : (
               <div className="grid gap-px bg-gray-100">
                 {fundBalances.map(fund => (
@@ -460,7 +460,7 @@ export default async function FinanceiroPage({ params }: Props) {
             </Link>
           </div>
           {transactions.length === 0 ? (
-            <p className="p-10 text-center text-sm text-gray-400">Nenhum lançamento registrado ainda.</p>
+            <p className="p-10 text-center text-sm text-gray-500">Nenhum lançamento registrado ainda. Use &ldquo;Novo lançamento&rdquo; acima para registrar a primeira entrada ou saída.</p>
           ) : (
             <table className="w-full text-sm">
               <thead className="bg-gray-50 border-b border-gray-200">

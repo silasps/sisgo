@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback, useTransition } from 'react'
-import { Send, Trash2, Type, Palette, ALargeSmall, MessageCircle, HelpCircle, X, ChevronDown, Copy, Pencil } from 'lucide-react'
+import { Send, Trash2, Type, MessageCircle, HelpCircle, X, ChevronDown, Copy, Pencil } from 'lucide-react'
 
 type Message = {
   id: string
@@ -284,7 +284,7 @@ export function MuralClient({ messages: serverMessages, members, currentUserId, 
           <div className="text-center py-16">
             <p className="text-4xl mb-3">📌</p>
             <p className="text-sm text-gray-400">Nenhuma mensagem ainda.</p>
-            <p className="text-xs text-gray-300 mt-1">Escreva algo para a equipe!</p>
+            <p className="text-xs text-gray-500 mt-1">Escreva algo para a equipe!</p>
           </div>
         ) : (
           <div className="max-w-2xl mx-auto space-y-2.5 md:space-y-3">

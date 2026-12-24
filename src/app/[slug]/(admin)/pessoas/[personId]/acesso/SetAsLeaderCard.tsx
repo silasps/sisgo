@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 
 type OptionRow = { id: string; name: string }
 export type Leadership = { type: 'school' | 'ministry'; id: string; name: string }
@@ -49,9 +50,9 @@ export function SetAsLeaderCard({
               <form action={removeAction} className="shrink-0">
                 <input type="hidden" name="unit_type" value={l.type} />
                 <input type="hidden" name="unit_id" value={l.id} />
-                <SubmitButton className="text-xs text-red-400 hover:text-red-600 transition-colors">
+                <ConfirmSubmitButton confirmMessage={`Tirar esta pessoa da liderança de ${l.name}?`} className="text-xs text-red-400 hover:text-red-600 transition-colors">
                   Remover
-                </SubmitButton>
+                </ConfirmSubmitButton>
               </form>
             </li>
           ))}

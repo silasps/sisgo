@@ -398,7 +398,7 @@ function MinistrySummary({ slug, ministry, pending, transfersIn, transfersAccept
           note={pendingNote}
         />
       )}
-      <StatCard label="Reservas" value={reservations} icon={Home} href={`/${slug}/reservas`} color="orange" />
+      <StatCard label="Reservas" value={reservations} icon={Home} href={`/${slug}/reservas?unidade=ministerio:${ministry.id}`} color="orange" />
     </StatSummary>
   )
 }

@@ -297,7 +297,7 @@ export default async function ConfiguracoesPage({ params }: Props) {
                   <h3 className="text-xs font-semibold uppercase tracking-widest text-gray-400 mb-3">Escolas</h3>
                   <div className="space-y-2">
                     {(schools ?? []).length === 0 ? (
-                      <p className="rounded-lg border border-dashed border-gray-200 p-4 text-sm text-gray-400">Nenhuma escola cadastrada.</p>
+                      <p className="rounded-lg border border-dashed border-gray-200 p-4 text-sm text-gray-500">Nenhuma escola cadastrada. <Link href={`/${slug}/escolas/nova`} className="font-medium text-brand-600 hover:underline">Criar escola →</Link></p>
                     ) : (schools ?? []).map(school => (
                       <CashScopeOption
                         key={school.id}
@@ -315,7 +315,7 @@ export default async function ConfiguracoesPage({ params }: Props) {
                   <h3 className="text-xs font-semibold uppercase tracking-widest text-gray-400 mb-3">Ministérios</h3>
                   <div className="space-y-2">
                     {(ministries ?? []).length === 0 ? (
-                      <p className="rounded-lg border border-dashed border-gray-200 p-4 text-sm text-gray-400">Nenhum ministério cadastrado.</p>
+                      <p className="rounded-lg border border-dashed border-gray-200 p-4 text-sm text-gray-500">Nenhum ministério cadastrado. <Link href={`/${slug}/ministerios/nova`} className="font-medium text-brand-600 hover:underline">Criar ministério →</Link></p>
                     ) : (ministries ?? []).map(ministry => (
                       <CashScopeOption
                         key={ministry.id}

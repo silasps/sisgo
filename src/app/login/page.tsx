@@ -221,7 +221,7 @@ function LoginPageInner() {
               key={t}
               onClick={() => { setTab(t); setError(null); setSuccess(null) }}
               className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors ${
-                tab === t ? 'bg-white text-gray-900' : 'text-gray-400 hover:text-white'
+                tab === t ? 'bg-white text-gray-900' : 'text-dark-muted hover:text-white'
               }`}
             >
               {t === 'login' ? 'Entrar' : 'Criar conta'}
@@ -254,7 +254,7 @@ function LoginPageInner() {
 
         <div className="flex items-center gap-3 mb-4">
           <div className="flex-1 h-px bg-white/10" />
-          <span className="text-xs text-gray-500">ou</span>
+          <span className="text-xs text-dark-muted">ou</span>
           <div className="flex-1 h-px bg-white/10" />
         </div>
 
@@ -265,7 +265,7 @@ function LoginPageInner() {
             <div>
               <Field label="Senha" name="password" type="password" placeholder="••••••••" />
               <button type="button" onClick={() => { setForgot(true); setForgotSent(false); setError(null) }}
-                className="mt-1.5 text-xs font-medium text-gray-400 hover:text-white transition-colors">
+                className="mt-1.5 text-xs font-medium text-dark-muted hover:text-white transition-colors">
                 Esqueci minha senha
               </button>
             </div>
@@ -281,7 +281,7 @@ function LoginPageInner() {
               <p className="text-sm text-green-300 bg-green-500/10 border border-green-500/20 rounded-lg px-3 py-2.5">
                 Se esse e-mail estiver cadastrado, enviamos um link para você criar uma senha nova. Confira também a caixa de spam.
               </p>
-              <button type="button" onClick={() => setForgot(false)} className="w-full text-sm text-gray-400 hover:text-white">← Voltar ao login</button>
+              <button type="button" onClick={() => setForgot(false)} className="w-full text-sm text-dark-muted hover:text-white">← Voltar ao login</button>
             </div>
           ) : (
             <form className="space-y-4" onSubmit={async e => {
@@ -297,7 +297,7 @@ function LoginPageInner() {
               <Field label="E-mail" name="email" type="email" placeholder="seu@email.com" />
               {error && <Err msg={error} />}
               <SubmitBtn loading={loading} label="Enviar link" loadingLabel="Enviando..." />
-              <button type="button" onClick={() => { setForgot(false); setError(null) }} className="w-full text-sm text-gray-400 hover:text-white">← Voltar ao login</button>
+              <button type="button" onClick={() => { setForgot(false); setError(null) }} className="w-full text-sm text-dark-muted hover:text-white">← Voltar ao login</button>
             </form>
           )
         )}
@@ -328,14 +328,14 @@ function LoginPageInner() {
               </p>
             )}
             <SubmitBtn loading={loading} label="Criar conta" loadingLabel="Criando..." />
-            <p className="text-xs text-gray-500 text-center">
+            <p className="text-xs text-dark-muted text-center">
               Após criar sua conta, um administrador irá vinculá-la à sua base.
             </p>
           </form>
         )}
 
         <p className="text-center mt-6">
-          <Link href="/" className="text-xs text-gray-600 hover:text-gray-400 transition-colors">
+          <Link href="/" className="text-xs text-dark-muted hover:text-white transition-colors">
             ← Voltar ao início
           </Link>
         </p>
@@ -360,7 +360,7 @@ function Field({ label, name, type = 'text', placeholder }: {
       <label className="block text-sm font-medium text-gray-300 mb-1.5">{label}</label>
       <input
         type={type} name={name} required placeholder={placeholder}
-        className="w-full px-3 py-2.5 bg-white/10 border border-white/20 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
+        className="w-full px-3 py-2.5 bg-white/10 border border-white/20 rounded-lg text-sm text-white placeholder-dark-muted focus:outline-none focus:ring-2 focus:ring-brand-500"
       />
     </div>
   )
@@ -378,12 +378,12 @@ function PasswordField({ label, name, placeholder, show, onToggle }: {
           name={name}
           required
           placeholder={placeholder}
-          className="w-full px-3 py-2.5 pr-10 bg-white/10 border border-white/20 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
+          className="w-full px-3 py-2.5 pr-10 bg-white/10 border border-white/20 rounded-lg text-sm text-white placeholder-dark-muted focus:outline-none focus:ring-2 focus:ring-brand-500"
         />
         <button
           type="button"
           onClick={onToggle}
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200 transition-colors"
+          className="absolute right-3 top-1/2 -translate-y-1/2 text-dark-muted hover:text-gray-200 transition-colors"
           tabIndex={-1}
           aria-label={show ? 'Ocultar senha' : 'Mostrar senha'}
         >

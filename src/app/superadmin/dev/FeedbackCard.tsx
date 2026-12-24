@@ -56,7 +56,7 @@ export function FeedbackCard({ item }: { item: Feedback }) {
         </div>
         <div className="text-right shrink-0">
           <p className="text-xs text-gray-400">{date}</p>
-          <p className="text-xs text-gray-300">{time}</p>
+          <p className="text-xs text-gray-500">{time}</p>
         </div>
       </div>
 

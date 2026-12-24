@@ -143,7 +143,7 @@ export function Sidebar({ items, isOpen = false, onClose, user, collapsed = fals
             return (
               <div key={`div-${idx}`} className="pt-3 pb-1 mx-1">
                 <div className="border-t border-dark-800 mb-2" />
-                <span className={`px-2 text-[10px] font-semibold uppercase tracking-widest text-gray-600 select-none whitespace-nowrap ${!expanded ? 'md:hidden' : ''}`}>
+                <span className={`px-2 text-[10px] font-semibold uppercase tracking-widest text-dark-muted/80 select-none whitespace-nowrap ${!expanded ? 'md:hidden' : ''}`}>
                   {item.label}
                 </span>
               </div>
@@ -161,7 +161,7 @@ export function Sidebar({ items, isOpen = false, onClose, user, collapsed = fals
               } ${
                 active
                   ? 'bg-brand-500 text-white font-medium'
-                  : 'text-gray-400 hover:bg-brand-500/10 hover:text-white'
+                  : 'text-dark-muted hover:bg-brand-500/10 hover:text-white'
               }`}
             >
               {item.alert && !active && (
@@ -185,7 +185,7 @@ export function Sidebar({ items, isOpen = false, onClose, user, collapsed = fals
             </div>
             <div className={`min-w-0 flex-1 ${!expanded ? 'md:hidden' : ''}`}>
               {user.name && <p className="text-xs font-medium text-gray-200 truncate">{user.name}</p>}
-              <p className="text-[11px] text-gray-500 truncate">{user.email}</p>
+              <p className="text-[11px] text-dark-muted truncate">{user.email}</p>
             </div>
           </div>
           {user.badge && expanded && (
@@ -211,7 +211,7 @@ function LogoutButton({ expanded }: { expanded?: boolean }) {
       <button
         onClick={logout}
         title={!expanded ? 'Sair' : undefined}
-        className={`flex items-center gap-3 px-3 py-2.5 w-full rounded-lg text-sm text-gray-500 hover:bg-dark-800 hover:text-white transition-colors ${!expanded ? 'md:justify-center md:px-0' : ''}`}
+        className={`flex items-center gap-3 px-3 py-2.5 w-full rounded-lg text-sm text-dark-muted hover:bg-dark-800 hover:text-white transition-colors ${!expanded ? 'md:justify-center md:px-0' : ''}`}
       >
         <LogOut size={16} aria-hidden className="shrink-0" />
         <span className={`whitespace-nowrap ${!expanded ? 'md:hidden' : ''}`}>Sair</span>

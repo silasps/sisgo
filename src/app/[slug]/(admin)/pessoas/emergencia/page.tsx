@@ -6,7 +6,7 @@ import { MANAGEMENT_ROLES } from '@/lib/auth/permissions'
 import { notFound, redirect } from 'next/navigation'
 import { revokeEmergencyAccess } from '../[personId]/emergencia/actions'
 import { REASON_LABELS } from '../[personId]/emergencia/constants'
-import { SubmitButton } from '@/components/ui/SubmitButton'
+import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 
 type Props = { params: Promise<{ slug: string }> }
 
@@ -84,9 +84,9 @@ export default async function EmergenciaPage({ params }: Props) {
                     <form action={revokeEmergencyAccess} className="mt-2">
                       <input type="hidden" name="grant_id" value={g.id} />
                       <input type="hidden" name="slug" value={slug} />
-                      <SubmitButton className="text-xs text-red-500 hover:text-red-700 font-medium">
+                      <ConfirmSubmitButton confirmMessage="Revogar este acesso de emergência agora?" className="text-xs text-red-500 hover:text-red-700 font-medium">
                         Revogar agora
-                      </SubmitButton>
+                      </ConfirmSubmitButton>
                     </form>
                   )}
                 </div>

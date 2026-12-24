@@ -166,7 +166,8 @@ export function KanbanBoard({
       {columns.length === 0 && !isLeader && (
         <div className="flex flex-col items-center justify-center gap-2 py-16 text-gray-400">
           <Kanban size={28} className="opacity-40" />
-          <p className="text-sm">Nenhuma coluna criada ainda.</p>
+          <p className="text-sm text-gray-600">Nenhuma coluna criada ainda.</p>
+          <p className="text-xs text-gray-500">O líder monta o quadro (ex.: A fazer, Fazendo, Feito); as tarefas aparecem aqui depois disso.</p>
         </div>
       )}
       <div className="flex gap-3 overflow-x-auto pb-2 items-start">

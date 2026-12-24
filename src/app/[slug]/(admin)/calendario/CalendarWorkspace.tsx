@@ -3,6 +3,7 @@
 import Link from '@/components/ui/PrefetchLink'
 import { AlertTriangle, CalendarDays, CalendarPlus, CalendarRange, ChevronLeft, ChevronRight, Clock, LayoutList, Plus, Save, Trash2, X } from 'lucide-react'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 import { useCallback, useMemo, useRef, useState, useTransition } from 'react'
 import { AUDIENCE_ROLES } from '@/lib/audience-roles'
 import { useSidebarLeftClass } from '@/components/layout/account-context'
@@ -522,7 +523,7 @@ function WeekView({
           {hasAllDay && (
             <div className="flex border-b border-gray-100">
               <div className="w-14 shrink-0 flex items-center justify-end pr-2 py-1">
-                <span className="text-[9px] font-semibold uppercase tracking-wider text-gray-300">Dia todo</span>
+                <span className="text-[9px] font-semibold uppercase tracking-wider text-gray-500">Dia todo</span>
               </div>
               {weekDays.map(day => {
                 const allDay = (eventsByDay.get(day) ?? []).filter(e => !e.starts_at)
@@ -898,9 +899,10 @@ function SchoolDayModal({
                   <form action={actions.deleteEvent} className="ml-2 shrink-0">
                     <input type="hidden" name="event_id" value={event.id} />
                     <input type="hidden" name="layer"    value={event.layer} />
-                    <SubmitButton className="rounded p-1 opacity-60 hover:opacity-100 hover:text-red-600 disabled:opacity-40" title="Remover">
+                    <ConfirmSubmitButton className="inline-flex min-h-6 min-w-6 items-center justify-center rounded p-1 opacity-60 hover:opacity-100 hover:text-red-600 disabled:opacity-40" title="Remover"
+                      confirmMessage={`Remover "${event.title}" do calendário?`}>
                       <Trash2 size={13} />
-                    </SubmitButton>
+                    </ConfirmSubmitButton>
                   </form>
                 </div>
               ))}
@@ -1169,12 +1171,13 @@ function DayEventCard({
             <form action={deleteAction}>
               <input type="hidden" name="event_id" value={event.id} />
               <input type="hidden" name="layer"    value={event.layer} />
-              <SubmitButton
+              <ConfirmSubmitButton
                 className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-white/70 text-gray-600 transition-colors hover:bg-red-50 hover:text-red-600"
                 title="Remover"
+                confirmMessage={`Remover "${event.title}" do calendário?`}
               >
                 <Trash2 size={14} />
-              </SubmitButton>
+              </ConfirmSubmitButton>
             </form>
           </div>
         )}
@@ -1361,9 +1364,9 @@ function EditEventForm({ event, schools, ministries = [], updateAction, deleteAc
   // Excluir troca a action via formAction, sem validar os campos.
   const actionsRow = (
     <div className="flex gap-2 pt-1">
-      <SubmitButton formAction={deleteAction} formNoValidate className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-60">
+      <ConfirmSubmitButton formAction={deleteAction} formNoValidate confirmMessage="Excluir este evento do calendário?" className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-60">
         <Trash2 size={14} /> Excluir
-      </SubmitButton>
+      </ConfirmSubmitButton>
       <SaveButton label="Salvar" />
     </div>
   )

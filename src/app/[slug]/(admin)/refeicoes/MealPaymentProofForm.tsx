@@ -1,6 +1,6 @@
 'use client'
 
-import { SubmitButton } from '@/components/ui/SubmitButton'
+import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 
 type MealPaymentProofFormProps = {
   action: (formData: FormData) => void | Promise<void>
@@ -13,10 +13,6 @@ export function MealPaymentProofForm({ action, purchaseGroupId, highlighted, pro
   return (
     <form
       action={action}
-      onSubmit={event => {
-        const ok = window.confirm('Tem certeza que deseja enviar este arquivo como comprovante de pagamento?')
-        if (!ok) event.preventDefault()
-      }}
       className={highlighted
         ? 'mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3'
         : 'mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3'}
@@ -34,9 +30,11 @@ export function MealPaymentProofForm({ action, purchaseGroupId, highlighted, pro
           required
           className="max-w-full text-xs text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-2 file:text-xs file:font-semibold file:text-gray-700"
         />
-        <SubmitButton className="rounded-lg bg-gray-900 px-3 py-2 text-xs font-semibold text-white hover:bg-gray-800 disabled:opacity-60">
-          Enviar
-        </SubmitButton>
+        <ConfirmSubmitButton
+          confirmMessage="Enviar este arquivo como comprovante de pagamento?"
+          className="rounded-lg bg-gray-900 px-3 py-2 text-xs font-semibold text-white hover:bg-gray-800 disabled:opacity-60">
+          Enviar comprovante
+        </ConfirmSubmitButton>
       </div>
       {proofName && (
         <p className="mt-2 text-xs text-green-700">

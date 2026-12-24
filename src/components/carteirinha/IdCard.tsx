@@ -42,7 +42,7 @@ export function IdCard({ personName, photoUrl, orgName, orgLogoUrl, role, active
               /* eslint-disable-next-line @next/next/no-img-element */
               <img src={photoUrl} alt={personName} className="h-full w-full object-cover" />
             ) : (
-              <span className="text-2xl font-bold text-gray-300">{initials}</span>
+              <span className="text-2xl font-bold text-gray-500">{initials}</span>
             )}
           </div>
 

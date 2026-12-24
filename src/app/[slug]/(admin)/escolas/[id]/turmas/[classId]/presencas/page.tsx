@@ -83,7 +83,7 @@ export default async function PresencasTurmaPage({ params, searchParams }: Props
                 className="px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-400"
               />
               <button type="submit" className="px-3 py-2 bg-brand-500 text-white text-sm font-medium rounded-lg hover:bg-brand-600 transition-colors">
-                Ir
+                Ver dia
               </button>
             </div>
           </form>
@@ -97,7 +97,9 @@ export default async function PresencasTurmaPage({ params, searchParams }: Props
         {/* Attendance form */}
         {!rows.length ? (
           <div className="bg-white rounded-xl border border-dashed border-gray-300 p-8 text-center">
-            <p className="text-gray-400 text-sm">Nenhum aluno ativo nesta turma.</p>
+            <p className="text-gray-500 text-sm">Nenhum aluno ativo nesta turma.</p>
+            <p className="text-gray-500 text-xs mt-1">A chamada aparece quando houver inscrições aprovadas.</p>
+            <Link href={`/${slug}/inscricoes?turma=${classId}`} className="mt-3 inline-flex min-h-[40px] items-center rounded-lg bg-brand-50 px-4 text-sm font-medium text-brand-700 hover:bg-brand-100">Ver inscrições da turma →</Link>
           </div>
         ) : (
           <form action={saveAttendance} className="space-y-3">

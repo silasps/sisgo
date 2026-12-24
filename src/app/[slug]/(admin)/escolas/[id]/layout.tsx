@@ -42,18 +42,18 @@ export default async function EscolaWorkspaceLayout({ children, params }: Props)
   const canConfigure = isManagement || link === 'lider'
   const isEvent = escola.school_type === 'evento'
   const base = `/${slug}/escolas/${id}`
-  // Ordem: o dia a dia primeiro (turmas, participantes, equipe), ajustes no
-  // fim. Turma é coisa do dia a dia — tem aba própria, não fica dentro de
+  // Mesmo molde das unidades (princípio 8): Geral → trabalho (turmas,
+  // tarefas) → pessoas → relatórios → configurações. Turma é coisa do dia a dia — tem aba própria, não fica dentro de
   // Configurações (antes o alsoMatches de turmas deixava "Configurações"
   // acesa dentro da turma e o menu nunca mudava).
   const tabs = [
     { href: base, label: 'Geral', icon: 'geral' as const },
     { href: `${base}/turmas`, label: isEvent ? 'Edições' : 'Turmas', icon: 'turmas' as const },
-    { href: `${base}/alunos`, label: participantNoun(escola.school_type, { plural: true }), icon: 'alunos' as const },
-    { href: `${base}/equipe`, label: 'Quadro de Obreiros', icon: 'equipe' as const },
     // Tarefas é da escola em si: só quem tem vínculo (líder/obreiro) — a
     // gestão sem vínculo entra no resto da escola, não aqui.
     ...(link ? [{ href: `${base}/tarefas`, label: 'Tarefas', icon: 'tarefas' as const }] : []),
+    { href: `${base}/alunos`, label: participantNoun(escola.school_type, { plural: true }), icon: 'alunos' as const },
+    { href: `${base}/equipe`, label: 'Quadro de Obreiros', icon: 'equipe' as const },
     // Balanço de fim de ano (lib/annual-report): líder da escola e gestão.
     ...(canConfigure || isManagement ? [{ href: `${base}/balanco`, label: 'Balanço', icon: 'balanco' as const }] : []),
     ...(canConfigure ? [
@@ -64,8 +64,13 @@ export default async function EscolaWorkspaceLayout({ children, params }: Props)
 
   return (
     <>
-      {/* Evento é área própria (menu Eventos): voltar leva pra lá, não pra Escolas. */}
-      <Header title={escola.name} backHref={isEvent ? `/${slug}/eventos?todos=1` : isManagement ? `/${slug}/escolas` : undefined} />
+      {/* "Você está aqui": evento é área própria (menu Eventos); fora da
+          gestão a lista de escolas devolveria a pessoa pra cá — volta ao Início. */}
+      <Header title={escola.name} trail={[
+        isEvent ? { label: 'Eventos', href: `/${slug}/eventos?todos=1` }
+          : isManagement ? { label: 'Escolas', href: `/${slug}/escolas` }
+          : { label: 'Início', href: `/${slug}/dashboard` },
+      ]} />
       <WorkspaceTabBar tabs={tabs} />
       {children}
     </>

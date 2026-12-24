@@ -483,7 +483,7 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
             })}
           </ul>
         ) : (
-          <p className="text-sm text-gray-400 mb-3">Nenhum obreiro ainda.</p>
+          <p className="text-sm text-gray-500 mb-3">Nenhum obreiro ainda. Quem tiver a inscrição de obreiro aprovada para esta escola entra aqui{canWrite && availablePeople.length > 0 ? ' — ou adicione alguém da base abaixo' : ''}.</p>
         )}
 
         {/* DH: add direto — seleção múltipla, tipo escolher participantes de um grupo */}

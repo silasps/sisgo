@@ -76,7 +76,7 @@ export default async function EscolasPage({ params }: Props) {
   return (
     <>
       <Header
-        title="Escolas Missionárias"
+        title="Escolas"
         actions={
           canCreate ? (
             <Link href={`/${slug}/escolas/nova`}
@@ -137,7 +137,7 @@ function SchoolSection({ title, schools, slug, isManagement, schoolsWithTurmas, 
       </div>
       {schools.length === 0 ? (
         <div className="rounded-xl border border-dashed border-gray-300 bg-white p-6 text-sm text-gray-400">
-          Nenhuma escola cadastrada nesta area.
+          Nenhuma escola cadastrada nesta área. Escolas novas aparecem aqui assim que forem criadas em &ldquo;Nova escola&rdquo;.
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 animate-stagger">

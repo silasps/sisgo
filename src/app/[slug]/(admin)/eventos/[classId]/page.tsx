@@ -194,7 +194,10 @@ export default async function EventoPainelPage({ params }: Props) {
           <p className="text-xs text-gray-500">Para aprovar, use &quot;Aprovar&quot; (abre em Inscrições).</p>
         </div>
         {list.length === 0 ? (
-          <p className="px-4 py-5 text-sm text-gray-500">Nenhuma inscrição enviada ainda.</p>
+          <p className="px-4 py-5 text-sm text-gray-500">
+            Nenhuma inscrição enviada ainda.{' '}
+            {turma.registrations_open ? 'Compartilhe o link de inscrição acima para começar a receber.' : 'As inscrições desta edição estão fechadas — abra em Configurar para receber.'}
+          </p>
         ) : (
           <ul className="divide-y divide-gray-100">
             {list.map(i => (

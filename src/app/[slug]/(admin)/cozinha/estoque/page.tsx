@@ -12,6 +12,7 @@ import { createStockEntry, createStockItem, createStockMovement, createStockSupp
 import { InternationalPhoneField } from '@/components/ui/InternationalPhoneField'
 import { userHasAnyRole, KITCHEN_ROLES } from '@/lib/auth/permissions'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 
 type Props = {
   params: Promise<{ slug: string }>
@@ -361,7 +362,7 @@ export default async function EstoqueCozinhaPage({ params, searchParams }: Props
             {/* ── Lista de itens por categoria ───────────────────────── */}
             {items.length === 0 ? (
               <div className="rounded-xl border border-dashed border-gray-300 p-10 text-center">
-                <p className="text-gray-400 text-sm">{q ? 'Nenhum item encontrado.' : 'Nenhum item cadastrado ainda.'}</p>
+                <p className="text-gray-500 text-sm">{q ? 'Nenhum item encontrado com essa busca.' : 'Nenhum item cadastrado ainda. Use “Novo item” acima para cadastrar o primeiro produto.'}</p>
               </div>
             ) : categories.map(cat => {
               const catItems = items.filter(i => (i.category ?? 'Sem categoria') === cat)
@@ -553,12 +554,13 @@ export default async function EstoqueCozinhaPage({ params, searchParams }: Props
                           <SubmitButton className="flex-1 rounded-lg bg-brand-500 hover:bg-brand-600 px-4 py-2 text-sm font-medium text-white transition-colors">
                             Salvar alterações
                           </SubmitButton>
-                          <form action={handleRemoveStockSupplier}>
-                            <input type="hidden" name="supplier_id" value={sup.id} />
-                            <SubmitButton className="rounded-lg border border-red-200 text-red-500 hover:bg-red-50 px-3 py-2 text-sm transition-colors">
-                              Remover
-                            </SubmitButton>
-                          </form>
+                          {/* Dentro do form de edição (que já leva supplier_id): form
+                              dentro de form some no HTML e o botão salvava em vez de remover. */}
+                          <ConfirmSubmitButton formAction={handleRemoveStockSupplier} formNoValidate
+                            confirmMessage={`Remover o fornecedor "${sup.name}"?`}
+                            className="rounded-lg border border-red-200 text-red-500 hover:bg-red-50 px-3 py-2 text-sm transition-colors">
+                            Remover
+                          </ConfirmSubmitButton>
                         </div>
                       </form>
                     </div>

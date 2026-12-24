@@ -251,7 +251,7 @@ export function DevBoard({ initialItems }: { initialItems: Feedback[] }) {
                     <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${STATUS_CFG[item.status].pill} shrink-0`}>
                       {pageLabel(item)}
                     </span>
-                    <span className="text-xs text-gray-300 shrink-0">{cardDate(item.created_at)}</span>
+                    <span className="text-xs text-gray-500 shrink-0">{cardDate(item.created_at)}</span>
                   </div>
                   <p className="text-sm text-gray-700 leading-relaxed line-clamp-3">{item.suggestion}</p>
                 </button>

@@ -66,6 +66,7 @@ export default async function EscolaPesquisaPage({ params }: Props) {
         <div className="bg-white rounded-xl border border-dashed border-gray-300 p-10 text-center">
           <MessageCircle className="size-8 mx-auto mb-3 text-gray-300" />
           <p className="text-gray-500 text-sm">Nenhuma resposta recebida ainda.</p>
+          <p className="text-gray-500 text-xs mt-1">As respostas aparecem aqui assim que alguém responder pelo link acima.</p>
         </div>
       ) : (
         <div className="space-y-4">

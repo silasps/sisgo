@@ -82,6 +82,18 @@ https://claude.ai/artifact/5fku8PBA9SwhzZx4T9pRkm.
     nos botões principais no celular), ação principal ao alcance do polegar,
     topo da tela primeiro.
 
+Peças prontas para seguir os princípios (use em vez de recriar):
+- Trilha "você está aqui" e "voltar": o `Header` monta sozinho a partir do
+  endereço (`src/lib/navTrail.ts` — tela nova com subtelas entra no mapa, com o
+  mesmo nome do menu); `trail={[...]}` para sobrescrever.
+- Filtro de unidade numa lista geral: `ScopeChip` (`src/components/ui/`), com
+  `?unidade=escola:<id>|ministerio:<id>` (Inscrições e Reservas já aceitam).
+- Tela vazia: `EmptyState` (motivo + próximo passo; `compact` dentro de cartão).
+- Destrutivo: `ConfirmSubmitButton` (aceita `formAction` para excluir de dentro
+  de um form de edição — nunca form dentro de form).
+- Contraste: o `gray-400` do tema já passa 4,5:1 no branco; texto secundário
+  sobre fundo escuro (menu, topo, login) usa `text-dark-muted`.
+
 Medição de uso (sem dados pessoais): contagem de telas abertas por grupo de
 papel (`screen_view_counts`), questionário SUS trimestral dos líderes e teste
 de navegação — resultados em Configurações → Uso do sistema.

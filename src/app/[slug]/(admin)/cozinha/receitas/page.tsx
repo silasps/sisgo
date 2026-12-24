@@ -157,7 +157,7 @@ export default async function ReceitasPage({ params, searchParams }: Props) {
   return (
     <>
       <Header
-        title="Fichas Técnicas"
+        title="Receitas"
         actions={
           <Link href={`/${slug}/cozinha`} className="text-sm text-gray-300 hover:text-white px-3 py-2 rounded-lg hover:bg-white/10 transition-colors">
             ← Cozinha

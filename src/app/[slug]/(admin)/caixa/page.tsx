@@ -196,7 +196,7 @@ export default async function AreaCashPage({ params }: Props) {
               <h2 className="text-sm font-semibold text-gray-800">Movimentações</h2>
             </div>
             {transactions.length === 0 ? (
-              <div className="p-8 text-center text-sm text-gray-400">Nenhum lançamento nesse caixa ainda.</div>
+              <div className="p-8 text-center text-sm text-gray-500">Nenhum lançamento neste caixa ainda. Use &ldquo;Novo lançamento da área&rdquo; acima para registrar a primeira entrada ou saída.</div>
             ) : (
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 text-left text-xs font-medium text-gray-500">

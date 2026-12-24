@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import Link from '@/components/ui/PrefetchLink'
+import { ScopeChip } from '@/components/ui/ScopeChip'
 import { BedDouble } from 'lucide-react'
 import { after } from 'next/server'
 import { Header } from '@/components/layout/Header'
@@ -19,7 +20,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton'
 
 type Props = {
   params: Promise<{ slug: string }>
-  searchParams: Promise<{ tab?: string; msg?: string; q?: string; date_from?: string; date_to?: string }>
+  searchParams: Promise<{ tab?: string; msg?: string; q?: string; date_from?: string; date_to?: string; unidade?: string }>
 }
 
 const STATUS_LABELS: Record<string, { label: string; cls: string }> = {
@@ -124,7 +125,12 @@ function fmtDateTime(d: string) {
 
 export default async function ReservasPage({ params, searchParams }: Props) {
   const { slug } = await params
-  const { tab = 'todas', msg, q, date_from, date_to } = await searchParams
+  const { tab = 'todas', msg, q, date_from, date_to, unidade } = await searchParams
+  // "O contexto vai junto" (princípio 2): vindo de uma escola/ministério, só
+  // os pedidos dela — ?unidade=escola:<id> | ministerio:<id>.
+  const scopeMatch = unidade?.match(/^(escola|ministerio):([0-9a-f-]{36})$/i)
+  const scope = scopeMatch ? { kind: scopeMatch[1] as 'escola' | 'ministerio', id: scopeMatch[2] } : null
+  const scopeQs = scope ? `&unidade=${scope.kind}:${scope.id}` : ''
 
   const supabase = await createClient()
 
@@ -167,14 +173,22 @@ export default async function ReservasPage({ params, searchParams }: Props) {
     ])
     : null
   const pReservations = (() => {
-    if (!canReview) {
-      return Promise.resolve(supabase.from('reservations').select('*')
-        .eq('organization_id', org.id).eq('requested_by', user.id).order('created_at', { ascending: false }))
-    }
+    let mine = supabase.from('reservations').select('*')
+      .eq('organization_id', org.id).eq('requested_by', user.id).order('created_at', { ascending: false })
     // Hospitalidade gerencia todo pedido (espaço e quarto), igual à gestão.
-    const baseQuery = supabase.from('reservations').select('*').eq('organization_id', org.id).order('created_at', { ascending: false })
-    return Promise.resolve(tab === 'espacos' ? baseQuery.eq('type', 'espaco') : tab === 'quartos' ? baseQuery.eq('type', 'quarto') : baseQuery)
+    let all = supabase.from('reservations').select('*').eq('organization_id', org.id).order('created_at', { ascending: false })
+    if (scope) {
+      const requesterType = scope.kind === 'escola' ? 'school' : 'ministry'
+      mine = mine.eq('requester_type', requesterType).eq('requester_id', scope.id)
+      all = all.eq('requester_type', requesterType).eq('requester_id', scope.id)
+    }
+    if (!canReview) return Promise.resolve(mine)
+    return Promise.resolve(tab === 'espacos' ? all.eq('type', 'espaco') : tab === 'quartos' ? all.eq('type', 'quarto') : all)
   })()
+  const pScopeName = scope
+    ? supabase.from(scope.kind === 'escola' ? 'schools' : 'ministries').select('name')
+      .eq('id', scope.id).eq('organization_id', org.id).maybeSingle()
+    : Promise.resolve({ data: null as { name: string } | null })
   const pAllocRows = canReview
     ? (() => {
       let allocQuery = supabase.from('room_allocations')
@@ -299,7 +313,9 @@ export default async function ReservasPage({ params, searchParams }: Props) {
   // via Pendentes na admissão de aluno/obreiro) — pro revisor, essas linhas
   // entram na mesma lista (o hóspede pra quem tem check-in aguardando não
   // some só porque não veio de uma "reserva" formal).
-  if (isManagement || isHospitalidade) {
+  // Com filtro de unidade, só os pedidos dela (a cama alocada direto não tem unidade).
+  const scopeName = (await pScopeName).data?.name ?? null
+  if ((isManagement || isHospitalidade) && !scope) {
     const { data: allocRows } = await pAllocRows!
 
     const synthetic: ResRow[] = ((allocRows ?? []) as unknown as Array<{
@@ -749,6 +765,15 @@ export default async function ReservasPage({ params, searchParams }: Props) {
           </div>
         )}
 
+        {scope && (
+          <ScopeChip
+            label={scopeName ?? (scope.kind === 'escola' ? 'Escola' : 'Ministério')}
+            backHref={`/${slug}/${scope.kind === 'escola' ? 'escolas' : 'ministerios'}/${scope.id}`}
+            clearHref={`?tab=${tab}`}
+            clearLabel="Ver todas"
+          />
+        )}
+
         {canEditForm && (
           <ReservationFormSettingsEditor
             action={handleUpdateFormSettings}
@@ -768,7 +793,7 @@ export default async function ReservasPage({ params, searchParams }: Props) {
         {(isManagement || isHospitalidade) && (
           <div className="flex gap-1 bg-gray-100 rounded-lg p-1 w-fit max-w-full overflow-x-auto">
             {[['todas', 'Todas'], ['espacos', 'Espaços'], ['quartos', 'Quartos'], ['historico', 'Histórico']].map(([key, label]) => (
-              <a key={key} href={`?tab=${key}`}
+              <a key={key} href={`?tab=${key}${scopeQs}`}
                 className={`px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${tab === key ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>
                 {label}
               </a>
@@ -800,6 +825,7 @@ export default async function ReservasPage({ params, searchParams }: Props) {
 
             <form className="flex flex-wrap items-end gap-2 bg-white rounded-xl border border-gray-200 p-3">
               <input type="hidden" name="tab" value="historico" />
+              {scope && <input type="hidden" name="unidade" value={`${scope.kind}:${scope.id}`} />}
               {q && <input type="hidden" name="q" value={q} />}
               <div>
                 <label className="block text-[10px] font-medium text-gray-500 mb-1">De</label>
@@ -815,7 +841,7 @@ export default async function ReservasPage({ params, searchParams }: Props) {
                 Filtrar
               </button>
               {(date_from || date_to) && (
-                <a href="?tab=historico" className="text-xs text-gray-400 hover:text-gray-600 px-2 py-1.5">Limpar</a>
+                <a href={`?tab=historico${scopeQs}`} className="text-xs text-gray-500 hover:text-gray-700 px-2 py-1.5">Limpar</a>
               )}
             </form>
           </div>

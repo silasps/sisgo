@@ -316,7 +316,7 @@ export function CalloutDonutChart({ segments, unit = 'pessoas', unitSingular = '
               <span className="flex min-w-0 items-center gap-1.5 text-gray-600">
                 <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
                 <span className="truncate">{s.label}</span>
-                {s.group && <span className="shrink-0 text-gray-300">· {s.group}</span>}
+                {s.group && <span className="shrink-0 text-gray-500">· {s.group}</span>}
               </span>
               <span className="shrink-0 tabular-nums">
                 <span className="font-semibold text-gray-900">{s.value}</span>

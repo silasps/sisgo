@@ -4,6 +4,7 @@ import { useState, useOptimistic, useTransition } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { CadastrarAtividadeModal } from './CadastrarAtividadeModal'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 
 export type Program = {
   id: string
@@ -131,9 +132,9 @@ export function AtividadesExtrasSection({
 
                     <form action={deleteAction}>
                       <input type="hidden" name="program_id" value={prog.id} />
-                      <SubmitButton
+                      <ConfirmSubmitButton
                         title="Excluir atividade"
-                        onClick={(e) => { if (!confirm(`Excluir "${prog.name}" permanentemente?`)) e.preventDefault() }}
+                        confirmMessage={`Excluir "${prog.name}" permanentemente?`}
                         className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors">
                         <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                           <polyline points="3 6 5 6 21 6" />
@@ -141,7 +142,7 @@ export function AtividadesExtrasSection({
                           <path d="M10 11v6" /><path d="M14 11v6" />
                           <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
                         </svg>
-                      </SubmitButton>
+                      </ConfirmSubmitButton>
                     </form>
                   </div>
                 </div>

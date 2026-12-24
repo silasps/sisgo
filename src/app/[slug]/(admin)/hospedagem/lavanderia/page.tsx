@@ -12,6 +12,7 @@ import { ConnectionFields } from './ConnectionFields'
 import { SessionCountdown } from './SessionCountdown'
 import Link from '@/components/ui/PrefetchLink'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 
 type Props = {
   params: Promise<{ slug: string }>
@@ -700,12 +701,13 @@ export default async function LavanderiaPage({ params, searchParams }: Props) {
                     </form>
                     <form action={handleDeleteMachine}>
                       <input type="hidden" name="id" value={machine.id} />
-                      <SubmitButton
+                      <ConfirmSubmitButton
+                        confirmMessage={`Remover a máquina "${machine.name}"?`}
                         className="px-3 py-1.5 text-xs font-medium text-red-500 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors flex items-center gap-1"
                       >
                         <Trash2 size={12} />
                         Remover
-                      </SubmitButton>
+                      </ConfirmSubmitButton>
                     </form>
                   </div>
                 </div>
@@ -929,10 +931,10 @@ export default async function LavanderiaPage({ params, searchParams }: Props) {
                     {d.id.startsWith('custom_') && (
                       <form action={handleDeleteDeviceModel}>
                         <input type="hidden" name="id" value={d.id} />
-                        <SubmitButton className="text-xs text-red-400 hover:text-red-600 transition-colors flex items-center gap-1">
+                        <ConfirmSubmitButton confirmMessage="Remover este modelo de aparelho?" className="text-xs text-red-400 hover:text-red-600 transition-colors flex items-center gap-1">
                           <Trash2 size={10} />
                           Remover
-                        </SubmitButton>
+                        </ConfirmSubmitButton>
                       </form>
                     )}
                   </div>

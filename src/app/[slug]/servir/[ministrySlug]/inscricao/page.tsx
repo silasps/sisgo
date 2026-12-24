@@ -111,7 +111,7 @@ export default async function StandaloneMinistryRegistrationPage({ params, searc
             >
               {d.standaloneChrome.learn_more}
             </a>
-            <p className="text-xs text-gray-300">
+            <p className="text-xs text-gray-500">
               {d.standaloneChrome.powered_by} <span className="font-semibold">SISGO</span>
             </p>
           </div>

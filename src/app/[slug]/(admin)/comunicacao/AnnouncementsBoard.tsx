@@ -68,7 +68,7 @@ export function AnnouncementsBoard({ announcements, createAction, updateAction, 
       </div>
 
       {announcements.length === 0 ? (
-        <p className="py-6 text-center text-sm text-gray-400">Nenhum anúncio publicado ainda.</p>
+        <p className="py-6 text-center text-sm text-gray-500">Nenhum anúncio publicado ainda. Os anúncios publicados aparecem aqui e no Início de quem foi escolhido para recebê-los.</p>
       ) : view === 'list' ? (
         <div className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
           {announcements.map(a => (

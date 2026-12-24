@@ -286,8 +286,8 @@ export function ReservationTimeline({ rooms, beds, allocs, schools, obreiros, to
                           </span>
                         )}
                         {room.gender && <span className="text-[9px] text-gray-400">{GENDER_LABEL[room.gender]}</span>}
-                        <span className="text-[9px] text-gray-300">{DEST_LABEL[room.destination]}</span>
-                        <span className="text-[9px] text-gray-300">{room.bedCount}c</span>
+                        <span className="text-[9px] text-gray-500">{DEST_LABEL[room.destination]}</span>
+                        <span className="text-[9px] text-gray-500">{room.bedCount}c</span>
                       </div>
                     </div>
 

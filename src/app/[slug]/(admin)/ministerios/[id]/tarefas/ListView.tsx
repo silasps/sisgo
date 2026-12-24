@@ -41,7 +41,7 @@ export function ListView({ columns, cards, memberNameById, onCardClick }: {
   ]
 
   if (cards.length === 0) {
-    return <p className="text-sm text-gray-400 text-center py-10">Nenhuma tarefa ainda.</p>
+    return <p className="text-sm text-gray-500 text-center py-10">Nenhuma tarefa ainda. Use &ldquo;Nova tarefa&rdquo; acima para criar a primeira.</p>
   }
 
   return (

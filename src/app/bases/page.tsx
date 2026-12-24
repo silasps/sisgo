@@ -26,7 +26,7 @@ export default async function BasesPage({ searchParams }: Props) {
           Bem-vindo ao SISGO! Explore as organizações abaixo e faça sua pré-inscrição para aluno, obreiro ou voluntário.
         </div>
         <h1 className="text-3xl sm:text-4xl font-bold mb-3">Organizações missionárias</h1>
-        <p className="text-gray-400">
+        <p className="text-dark-muted">
           Escolha uma organização para ver as escolas disponíveis e opções de inscrição.
         </p>
       </section>
@@ -58,7 +58,7 @@ export default async function BasesPage({ searchParams }: Props) {
                       {org.name}
                     </h2>
                     {(org.city || org.state) && (
-                      <p className="text-xs text-gray-500 mt-0.5">{[org.city, org.state].filter(Boolean).join(', ')}</p>
+                      <p className="text-xs text-dark-muted mt-0.5">{[org.city, org.state].filter(Boolean).join(', ')}</p>
                     )}
                   </div>
                 </div>
@@ -69,20 +69,20 @@ export default async function BasesPage({ searchParams }: Props) {
             ))}
           </div>
         ) : (
-          <div className="text-center py-20 text-gray-500">
+          <div className="text-center py-20 text-dark-muted">
             <Landmark className="size-12 mx-auto mb-4 text-gray-300" />
             <p className="font-medium">Nenhuma base disponível no momento.</p>
           </div>
         )}
 
         <div className="mt-10 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-white/10 pt-8 text-sm">
-          <p className="text-gray-400">
+          <p className="text-dark-muted">
             Quer ver todas as escolas com inscrições abertas de uma vez?{' '}
             <Link href="/oportunidades" className="text-brand-400 hover:underline font-medium">
               Veja as oportunidades →
             </Link>
           </p>
-          <p className="text-gray-400">
+          <p className="text-dark-muted">
             Não encontrou sua organização?{' '}
             <Link href="/cadastro" className="text-brand-400 hover:underline font-medium">
               Crie a sua →
@@ -92,8 +92,8 @@ export default async function BasesPage({ searchParams }: Props) {
       </section>
 
       {/* Footer */}
-      <footer className="border-t border-white/10 py-6 px-5 sm:px-10 text-center text-xs text-gray-600">
-        <Link href="/" className="hover:text-gray-400 transition-colors">
+      <footer className="border-t border-white/10 py-6 px-5 sm:px-10 text-center text-xs text-dark-muted">
+        <Link href="/" className="hover:text-white transition-colors">
           ← Voltar ao início
         </Link>
         <span className="mx-3">·</span>

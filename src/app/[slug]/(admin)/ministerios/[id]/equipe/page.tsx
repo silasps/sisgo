@@ -663,7 +663,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
             })}
           </ul>
         ) : (
-          <p className="text-sm text-gray-400 mb-3">Nenhum membro ainda.</p>
+          <p className="text-sm text-gray-500 mb-3">Nenhum membro ainda. Quem tiver a inscrição de obreiro aprovada para este ministério entra aqui{canWrite && availablePeople.length > 0 ? ' — ou adicione alguém da base abaixo' : ''}.</p>
         )}
 
         {/* DH: add direto */}

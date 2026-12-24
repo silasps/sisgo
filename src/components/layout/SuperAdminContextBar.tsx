@@ -22,7 +22,7 @@ export function SuperAdminContextBar({ mode, slug, baseName, preview, schools = 
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/superadmin"
-            className="flex items-center gap-1 text-gray-400 hover:text-white transition-colors font-medium shrink-0"
+            className="flex items-center gap-1 text-dark-muted hover:text-white transition-colors font-medium shrink-0"
           >
             ← Início
           </Link>
@@ -51,7 +51,7 @@ export function SuperAdminContextBar({ mode, slug, baseName, preview, schools = 
         )}
         <Link
           href={`/${slug}?preview=true`}
-          className="hidden items-center gap-1 text-gray-400 hover:text-white transition-colors sm:flex shrink-0"
+          className="hidden items-center gap-1 text-dark-muted hover:text-white transition-colors sm:flex shrink-0"
         >
           Ver como público →
         </Link>
@@ -61,7 +61,7 @@ export function SuperAdminContextBar({ mode, slug, baseName, preview, schools = 
 
   return (
     <div className="flex items-center gap-3 px-4 py-2 bg-gray-900 text-white text-xs">
-      <span className="text-gray-400">Visualizando página pública</span>
+      <span className="text-dark-muted">Visualizando página pública</span>
       <Link
         href={`/${slug}/pessoas`}
         className="ml-auto flex items-center gap-1 text-brand-400 hover:text-brand-300 font-medium transition-colors"

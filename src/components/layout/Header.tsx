@@ -2,7 +2,9 @@
 
 import Link from '@/components/ui/PrefetchLink'
 import { useEffect } from 'react'
-import { ArrowLeft, Menu } from 'lucide-react'
+import { usePathname } from 'next/navigation'
+import { ArrowLeft, ChevronRight, Menu } from 'lucide-react'
+import { autoTrail, type TrailItem } from '@/lib/navTrail'
 import { AccountMenu } from './AccountMenu'
 import { useAllApps } from './all-apps-context'
 import { useMobileNav } from './nav-context'
@@ -13,10 +15,18 @@ type HeaderProps = {
   title: string
   backHref?: string
   actions?: React.ReactNode
+  /** Telas "mãe" antes do título. Sem isso, sai do endereço (lib/navTrail);
+   *  passe [] para não mostrar. */
+  trail?: TrailItem[]
 }
 
-export function Header({ title, backHref, actions }: HeaderProps) {
+export function Header({ title, backHref, actions, trail }: HeaderProps) {
   const { logoUrl } = useBrand()
+  const pathname = usePathname()
+  // "Você está aqui" (princípio 3): a trilha no computador, e a seta de
+  // voltar — que, sem destino próprio, leva à tela "mãe" mais próxima.
+  const crumbs = trail ?? autoTrail(pathname)
+  const back = backHref ?? crumbs[crumbs.length - 1]?.href
 
   // O <title> da aba/PWA ficava sempre fixo em "SISGO" — sem pista de onde
   // a pessoa está ao alternar entre telas ou trocar de app. Esse Header é
@@ -41,14 +51,26 @@ export function Header({ title, backHref, actions }: HeaderProps) {
             <SisgoLogo size={26} />
           )}
         </span>
-        {backHref && (
+        {back && (
           <Link
-            href={backHref}
-            className="p-1.5 -ml-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+            href={back}
+            className="p-1.5 -ml-1.5 rounded-lg text-dark-muted hover:text-white hover:bg-white/10 transition-colors shrink-0"
             aria-label="Voltar"
           >
             <ArrowLeft className="size-5" />
           </Link>
+        )}
+        {crumbs.length > 0 && (
+          <nav aria-label="Você está aqui" className="hidden md:flex items-center gap-1 min-w-0 shrink text-sm">
+            {crumbs.map((c) => (
+              <span key={c.href} className="flex items-center gap-1 min-w-0">
+                <Link href={c.href} className="truncate max-w-[12rem] rounded px-1 py-0.5 text-dark-muted hover:text-white hover:bg-white/10 transition-colors">
+                  {c.label}
+                </Link>
+                <ChevronRight size={14} className="shrink-0 text-dark-muted/70" aria-hidden />
+              </span>
+            ))}
+          </nav>
         )}
         <h1 className="text-lg font-semibold text-white truncate">{title}</h1>
       </div>
@@ -78,7 +100,7 @@ function MenuButton() {
   return (
     <button
       onClick={openNav}
-      className="md:hidden w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:bg-white/10 hover:text-white transition-colors shrink-0"
+      className="md:hidden w-8 h-8 rounded-full flex items-center justify-center text-dark-muted hover:bg-white/10 hover:text-white transition-colors shrink-0"
       aria-label="Menu"
     >
       <Menu size={18} />

@@ -97,7 +97,7 @@ function SetupModal({ device, onClose }: { device: DeviceOption; onClose: () => 
             <div className="text-center py-8">
               <HelpCircle size={32} className="text-gray-200 mx-auto mb-2" />
               <p className="text-sm text-gray-400">Instruções não disponíveis para este modelo.</p>
-              <p className="text-xs text-gray-300 mt-1">Consulte o manual do fabricante.</p>
+              <p className="text-xs text-gray-500 mt-1">Consulte o manual do fabricante.</p>
             </div>
           )}
         </div>
