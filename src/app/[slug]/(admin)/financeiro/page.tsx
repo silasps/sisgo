@@ -1,7 +1,6 @@
 import { FinanceiroKpiCards } from './FinanceiroKpiCards'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { Header } from '@/components/layout/Header'
 import { notFound, redirect } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
 import { ClipboardList, Receipt, CalendarDays, BarChart3, Settings } from 'lucide-react'
@@ -235,7 +234,6 @@ export default async function FinanceiroPage({ params }: Props) {
 
   return (
     <>
-      <Header title="Financeiro" />
       <main className="p-4 md:p-6 space-y-5">
 
         {/* ── KPIs do mês ─────────────────────────────────────────── */}

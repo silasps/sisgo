@@ -131,13 +131,13 @@ export const TREES: Record<TreeKey, TreeNode[]> = {
       n('hosp-lavanderia', 'Lavanderia'),
     ]),
     n('area-cozinha', 'Cozinha', [
-      n('cozinha', 'Cozinha'),
+      n('cozinha', 'Refeições'),
       n('cozinha-estoque', 'Estoque'),
       n('cozinha-receitas', 'Receitas'),
     ]),
-    n('area-manut', 'Manutenção', [
+    n('area-manut', 'Solicitações', [
       n('solicitacoes', 'Solicitações'),
-      n('manut-estoque', 'Estoque'),
+      n('manut-estoque', 'Estoque da manutenção'),
     ]),
     n('area-fin', 'Financeiro', [
       n('financeiro', 'Visão geral'),
@@ -145,7 +145,7 @@ export const TREES: Record<TreeKey, TreeNode[]> = {
       n('fin-contas', 'Contas a pagar'),
       n('fin-relatorios', 'Relatórios'),
       n('fin-tabela', 'Tabela de valores'),
-      n('fin-config', 'Pagamentos'),
+      n('fin-config', 'Configurações'),
       n('caixa', 'Caixa da área'),
     ]),
     meuEspaco,

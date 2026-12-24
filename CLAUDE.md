@@ -68,8 +68,10 @@ https://claude.ai/artifact/5fku8PBA9SwhzZx4T9pRkm.
 4. **Operar antes de configurar.** O trabalho do dia a dia na frente;
    configuração na última aba.
 5. **Menu por papel.** Cada papel vê suas tarefas; nada some, fica guardado
-   em abas ou "ver mais". O menu lateral só muda depois do teste de
-   navegação (`/[slug]/avaliacao/navegacao`).
+   em abas ou "ver mais" (tela que vira aba continua na busca de telas).
+   Cozinha, Solicitações e Financeiro já são áreas com abas
+   (`src/lib/areaTabs.ts`, decisão de 2026-12-24); o resto do menu lateral só
+   muda depois do teste de navegação (`/[slug]/avaliacao/navegacao`).
 6. **O nome que quem usa usa.** Palavras do dia a dia, verbo nos botões, a
    mesma palavra para a mesma coisa (turma × edição de evento: `participantNoun`).
 7. **Tela vazia que explica.** Por que está vazia e o próximo passo, com link.
@@ -89,6 +91,12 @@ Peças prontas para seguir os princípios (use em vez de recriar):
 - Filtro de unidade numa lista geral: `ScopeChip` (`src/components/ui/`), com
   `?unidade=escola:<id>|ministerio:<id>` (Inscrições e Reservas já aceitam).
 - Tela vazia: `EmptyState` (motivo + próximo passo; `compact` dentro de cartão).
+- Área com abas (Cozinha, Solicitações, Financeiro): `layout.tsx` da área
+  com `Header` + `WorkspaceTabBar` e as abas em `src/lib/areaTabs.ts` — a tela
+  da aba não desenha `Header` próprio.
+- Liderança de escola/ministério: só no bloco "Liderança" do Quadro de
+  Obreiros; outras telas mostram quem lidera e levam até lá
+  (`/equipe?lider=<personId>` já abre o "Definir líder" com a pessoa).
 - Destrutivo: `ConfirmSubmitButton` (aceita `formAction` para excluir de dentro
   de um form de edição — nunca form dentro de form).
 - Contraste: o `gray-400` do tema já passa 4,5:1 no branco; texto secundário

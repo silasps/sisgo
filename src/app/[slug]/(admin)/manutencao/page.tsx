@@ -1,6 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { Header } from '@/components/layout/Header'
 import { getRolePreview } from '@/lib/role-preview'
 import { notFound, redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
@@ -225,7 +224,6 @@ export default async function SolicitacoesPage({ params, searchParams }: Props) 
 
   return (
     <div className="flex flex-col h-full overflow-auto">
-      <Header title="Solicitações de Serviço" />
       <div className="flex-1 px-4 pb-8 pt-4 max-w-5xl mx-auto w-full">
         <SolicitacoesHub
           deptInfos={deptInfos}

@@ -1,9 +1,7 @@
 import { ContasPagarKpiCards } from './ContasPagarKpiCards'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { Header } from '@/components/layout/Header'
 import { notFound, redirect } from 'next/navigation'
-import Link from '@/components/ui/PrefetchLink'
 import { userHasAnyRole, GENERAL_FINANCE_ROLES } from '@/lib/auth/permissions'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 
@@ -154,14 +152,6 @@ export default async function ContasPagarPage({ params }: Props) {
 
   return (
     <>
-      <Header
-        title="Contas a Pagar"
-        actions={
-          <Link href={`/${slug}/financeiro`} className="text-sm text-gray-300 hover:text-white px-3 py-2 rounded-lg hover:bg-white/10 transition-colors">
-            ← Financeiro
-          </Link>
-        }
-      />
       <main className="p-4 md:p-6 space-y-6">
 
         {/* KPIs */}

@@ -1,6 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { Header } from '@/components/layout/Header'
 import { getRolePreview } from '@/lib/role-preview'
 import { notFound, redirect } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
@@ -265,7 +264,6 @@ export default async function CozinhaPage({ params, searchParams }: Props) {
 
   return (
     <>
-      <Header title="Cozinha" />
       <main className="p-4 md:p-6 space-y-6 overflow-y-auto flex-1">
         {msg && msgInfo[msg] && (
           <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">

@@ -1,10 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { Header } from '@/components/layout/Header'
 import { notFound, redirect } from 'next/navigation'
 import { headers } from 'next/headers'
-import Link from '@/components/ui/PrefetchLink'
-import { ArrowLeft } from 'lucide-react'
 import { getRolePreview } from '@/lib/role-preview'
 import { asLooseClient } from '@/lib/supabase/loose-client'
 import { userHasAnyRole, GENERAL_FINANCE_ROLES } from '@/lib/auth/permissions'
@@ -116,13 +113,7 @@ export default async function PaymentSettingsPage({ params }: Props) {
 
   return (
     <>
-      <Header title="Configurações de pagamento" />
       <main className="p-4 md:p-6 space-y-5">
-        <Link href={`/${slug}/financeiro`} className="inline-flex items-center gap-2 text-sm font-medium text-gray-500 hover:text-gray-900">
-          <ArrowLeft size={16} aria-hidden />
-          Voltar ao financeiro
-        </Link>
-
         <section className="rounded-xl border border-gray-200 bg-white overflow-hidden">
           <div className="border-b border-gray-100 px-4 py-3">
             <h2 className="text-sm font-semibold text-gray-800">Pagamento das refeições</h2>

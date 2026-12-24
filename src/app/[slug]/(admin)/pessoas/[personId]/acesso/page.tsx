@@ -25,8 +25,6 @@ import { lookupPersonPhone } from '@/lib/staff/accountCredentials'
 import { sendDirectStaffInvite } from '@/lib/staff/staffApplicationInvite'
 import { EnviarFormularioObreiroDiretoButton } from '@/components/inscricoes/EnviarFormularioObreiroDiretoButton'
 import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
-import { addSchoolCoLeaderByPerson, removeSchoolLeader } from '../../../escolas/[id]/actions'
-import { addMinistryCoLeaderByPerson, removeMinistryLeader } from '../../../ministerios/[id]/actions'
 
 type Props = { params: Promise<{ slug: string; personId: string }> }
 
@@ -61,34 +59,12 @@ export default async function PessoaAcessoPage({ params }: Props) {
   const onTempLeave = leave?.kind === 'desligamento_temporario'
   const canAssignLeader = canAssignLeadership(role) && !terminated && !onTempLeave
 
-  const handleSetAsLeader = async (formData: FormData) => {
-    'use server'
-    const unitType = formData.get('unit_type') as string
-    const unitId = formData.get('unit_id') as string
-    if (!unitId) return
-    const result = unitType === 'school'
-      ? await addSchoolCoLeaderByPerson(org.id, unitId, personId)
-      : await addMinistryCoLeaderByPerson(org.id, unitId, personId)
-    if (result.error) redirect(`${base}?flash_error=${encodeURIComponent(result.error)}`)
-    redirect(`${base}?flash_success=${encodeURIComponent('Líder atribuído com sucesso.')}`)
-  }
-
   const { data: staffProfile } = await db
     .from('staff_profiles')
     .select('id, user_id, role_title, area, active')
     .eq('organization_id', org.id)
     .eq('person_id', personId)
     .maybeSingle()
-
-  const handleRemoverLideranca = async (formData: FormData) => {
-    'use server'
-    const unitType = formData.get('unit_type') as string
-    const unitId = formData.get('unit_id') as string
-    if (!unitId || !staffProfile?.user_id) return
-    if (unitType === 'school') await removeSchoolLeader(unitId, staffProfile.user_id, org.id)
-    else await removeMinistryLeader(unitId, staffProfile.user_id, org.id)
-    redirect(`${base}?flash_success=${encodeURIComponent('Liderança removida.')}`)
-  }
 
   // Readmissão: manda de novo o formulário definitivo de obreiro, já ligado a
   // esta pessoa. Ela passa pelo processo normal (formulário → recomendações →
@@ -226,8 +202,8 @@ export default async function PessoaAcessoPage({ params }: Props) {
         )}
         {canAssignLeader && (
           <SetAsLeaderCard
-            action={handleSetAsLeader}
-            removeAction={handleRemoverLideranca}
+            slug={slug}
+            personId={personId}
             schools={schools}
             ministries={ministries}
             currentLeaderships={[]}
@@ -319,8 +295,8 @@ export default async function PessoaAcessoPage({ params }: Props) {
       />
       {canAssignLeader && (
         <SetAsLeaderCard
-          action={handleSetAsLeader}
-          removeAction={handleRemoverLideranca}
+          slug={slug}
+          personId={personId}
           schools={schools}
           ministries={ministries}
           currentLeaderships={currentLeaderships}

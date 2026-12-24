@@ -2,10 +2,8 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { notFound, redirect } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
-import { assignSchoolLeaderByPerson, addSchoolCoLeaderByPerson, removeSchoolLeader } from '../actions'
 import { InternationalPhoneField } from '@/components/ui/InternationalPhoneField'
 import { EmbedCodeBox } from '@/components/ui/EmbedCodeBox'
-import { SearchableSelectModal } from '@/components/ui/SearchableSelectModal'
 
 import { isManagementRole, isOperationalManager, canAssignLeadership } from '@/lib/auth/permissions'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
@@ -17,7 +15,6 @@ import { CheckCircle2, AlertTriangle, Settings, Image as ImageIcon } from 'lucid
 import { FileInputField } from '@/components/ui/FileInputField'
 import { HoursField } from '@/components/ui/HoursField'
 import { SubmitButton } from '@/components/ui/SubmitButton'
-import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 
 type Props = {
   params: Promise<{ slug: string; id: string }>
@@ -57,19 +54,15 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
 
   if (!isManagement && !link) redirect(`/${slug}/escolas`)
   const isLiderEted   = link === 'lider'
-  const isObreiroEted = link === 'obreiro'
+  // Obreiro não tem a aba Configurações: a "visão obreiro" daqui repetia a
+  // aba Turmas e o Geral (princípio 1) — vai pro Geral da escola.
+  if (!isManagement && link === 'obreiro') redirect(`/${slug}/escolas/${id}`)
 
   // Daqui em diante só se depende da escola/vínculo: tudo junto.
   const [
-    { data: turmas },
     { data: pendingReqData },
     { data: leaderRows },
   ] = await Promise.all([
-    supabase
-      .from('school_classes')
-      .select('id, name, year, semester, starts_at, active')
-      .eq('school_id', id)
-      .order('starts_at', { ascending: false }),
     // Pedidos de obreiro pendentes: só a contagem, no atalho pro Quadro de
     // Obreiros (é lá que se aprova).
     canWrite
@@ -87,37 +80,17 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
 
   const pendingObreiroRequests = pendingReqData ?? []
 
-  // ── Dados de liderança (management) — uma escola pode ter vários líderes
-  // (colíderes): school_leaders só tem unique(school_id, user_id), não um
-  // líder único por escola. ─────────────────────────────────────────────────
-  let leaders: Array<{ userId: string; email: string | null }> = []
-  // Busca entre TODAS as pessoas da base, não só quem já tem login — quem
-  // ainda não tem login ganha um na hora de virar líder (ver
-  // resolvePersonToUserId em ../actions). Sem isso, promover alguém a líder
-  // exigia dar login manualmente antes, num fluxo separado.
-  let peopleForAssignment: Array<{ id: string; label: string }> = []
-
+  // ── Liderança: só o resumo — definir/trocar/tirar fica no bloco "Liderança"
+  // do Quadro de Obreiros (princípio 1: um lugar para cada coisa).
+  let leaders: Array<{ userId: string; name: string | null }> = []
   if (isManagement) {
-    const leaderUserIds = (leaderRows ?? []).map(r => r.user_id)
+    const leaderUserIds = (leaderRows ?? []).map(r => r.user_id as string)
     if (leaderUserIds.length > 0) {
-      leaders = await Promise.all(leaderUserIds.map(async userId => {
-        const { data: { user: lu } } = await sbAdmin.auth.admin.getUserById(userId)
-        return { userId, email: lu?.email ?? null }
-      }))
-    }
-    if (canAssignLeader) {
-      const [{ data: peopleData }, { data: staffRows }] = await Promise.all([
-        supabase.from('people').select('id, full_name').eq('organization_id', org.id).order('full_name'),
-        sbAdmin.from('staff_profiles').select('person_id, user_id').eq('organization_id', org.id).not('user_id', 'is', null),
-      ])
-      const leaderUserIdSet = new Set(leaderUserIds)
-      const userIdByPersonId = new Map((staffRows ?? []).map(s => [s.person_id, s.user_id as string]))
-      peopleForAssignment = (peopleData ?? [])
-        .filter(p => {
-          const uid = userIdByPersonId.get(p.id)
-          return !uid || !leaderUserIdSet.has(uid)
-        })
-        .map(p => ({ id: p.id, label: p.full_name }))
+      const { data: profiles } = await sbAdmin.from('staff_profiles').select('user_id, people(full_name)')
+        .eq('organization_id', org.id).in('user_id', leaderUserIds)
+      const nameByUser = new Map(((profiles ?? []) as unknown as Array<{ user_id: string; people: { full_name: string } | null }>)
+        .map(pr => [pr.user_id, pr.people?.full_name ?? null]))
+      leaders = leaderUserIds.map(userId => ({ userId, name: nameByUser.get(userId) ?? null }))
     }
   }
 
@@ -251,32 +224,6 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
     const { sendVerificationEmail } = await import('@/lib/email/sendVerificationEmail')
     await sendVerificationEmail({ to: current.contact_email, schoolName: current.name, verifyUrl })
     redirect(`/${slug}/escolas/${id}`)
-  }
-
-  const handleAssignLeader = async (formData: FormData) => {
-    'use server'
-    const personId = formData.get('person_id') as string
-    if (!personId) return
-    const result = await assignSchoolLeaderByPerson(org.id, id, personId)
-    if (result.error) redirect(`/${slug}/escolas/${id}/configuracoes?erro=${encodeURIComponent(result.error)}`)
-    redirect(`/${slug}/escolas/${id}/configuracoes?msg=lider_atribuido`)
-  }
-
-  const handleAddCoLeader = async (formData: FormData) => {
-    'use server'
-    const personId = formData.get('person_id') as string
-    if (!personId) return
-    const result = await addSchoolCoLeaderByPerson(org.id, id, personId)
-    if (result.error) redirect(`/${slug}/escolas/${id}/configuracoes?erro=${encodeURIComponent(result.error)}`)
-    redirect(`/${slug}/escolas/${id}/configuracoes?msg=lider_atribuido`)
-  }
-
-  const handleRemoveLeader = async (formData: FormData) => {
-    'use server'
-    const userId = formData.get('user_id') as string
-    if (!userId) return
-    await removeSchoolLeader(id, userId, org.id)
-    redirect(`/${slug}/escolas/${id}/configuracoes`)
   }
 
   const publicUrl = (escola as unknown as { slug: string | null }).slug
@@ -512,54 +459,22 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
 
             {/* Sidebar */}
             <div className="space-y-4">
-              {/* Liderança da Escola */}
+              {/* Liderança: resumo + atalho; definir/trocar fica no Quadro de Obreiros. */}
               <div id="lideranca" className="bg-white rounded-xl border border-gray-200 p-5">
-                <div className="mb-3 flex items-baseline justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-gray-700">Liderança da Escola</h2>
-                  <Link href={`/${slug}/escolas/${id}/equipe#lideranca`} className="text-xs font-medium text-brand-600 hover:underline">Abrir na aba Equipe →</Link>
-                </div>
+                <h2 className="text-sm font-semibold text-gray-700 mb-2">Liderança da Escola</h2>
                 {leaders.length > 0 ? (
-                  <ul className="mb-3 space-y-2">
+                  <ul className="mb-3 space-y-1">
                     {leaders.map(l => (
-                      <li key={l.userId} className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-medium text-gray-900">{l.email}</p>
-                        <form action={handleRemoveLeader}>
-                          <input type="hidden" name="user_id" value={l.userId} />
-                          <ConfirmSubmitButton confirmMessage={`Tirar ${l.email} da liderança desta escola?`} className="text-xs text-red-400 hover:text-red-600 transition-colors">
-                            Remover
-                          </ConfirmSubmitButton>
-                        </form>
-                      </li>
+                      <li key={l.userId} className="text-sm font-medium text-gray-900">{l.name ?? 'Líder sem cadastro de pessoa'}</li>
                     ))}
                   </ul>
                 ) : (
-                  <p className="text-sm text-gray-400 mb-3">Sem líder atribuído.</p>
+                  <p className="text-sm text-gray-500 mb-3">Sem líder definido.</p>
                 )}
-                {canAssignLeader && (
-                  peopleForAssignment.length > 0 ? (
-                    <details className={leaders.length > 0 ? 'border-t border-gray-100 pt-3' : ''}>
-                      <summary className="text-sm text-brand-600 cursor-pointer select-none font-medium">
-                        {leaders.length > 0 ? '+ Adicionar colíder' : 'Atribuir líder'}
-                      </summary>
-                      <form action={leaders.length > 0 ? handleAddCoLeader : handleAssignLeader} className="mt-3 space-y-2">
-                        <SearchableSelectModal
-                          name="person_id"
-                          options={peopleForAssignment}
-                          title="Selecionar pessoa"
-                        />
-                        <p className="text-xs text-gray-400">
-                          Busca qualquer pessoa cadastrada na base. Quem ainda não tem login ganha um automaticamente
-                          (usando o e-mail já no cadastro) — o papel dela vira Líder de Escola.
-                        </p>
-                        <SubmitButton className="w-full px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white text-sm font-medium rounded-lg transition-colors">
-                          Confirmar
-                        </SubmitButton>
-                      </form>
-                    </details>
-                  ) : (
-                    <p className="text-xs text-gray-400">Nenhuma outra pessoa cadastrada na base.</p>
-                  )
-                )}
+                <Link href={`/${slug}/escolas/${id}/equipe#lideranca`}
+                  className="block text-center px-4 py-2 border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition-colors">
+                  {canAssignLeader ? (leaders.length ? 'Trocar ou adicionar no Quadro de Obreiros' : 'Definir no Quadro de Obreiros') : 'Ver no Quadro de Obreiros'} →
+                </Link>
               </div>
 
               {/* Obreiros: um lugar só (princípio 1) — a gestão da equipe, os pedidos
@@ -817,73 +732,6 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
         </main>
       )}
 
-      {/* ════════ VISÃO OBREIRO DE ESCOLA ═══════════════════════════════════════════════ */}
-      {isObreiroEted && (
-        <main className="p-4 md:p-6 space-y-4 max-w-2xl mx-auto overflow-y-auto flex-1">
-
-          {/* Info da escola */}
-          <div className="bg-white rounded-xl border border-gray-200 p-5 flex items-start justify-between gap-3">
-            <div>
-              <h2 className="font-semibold text-gray-900">{escola.name}</h2>
-              {(escola as unknown as { subtitle: string | null }).subtitle && (
-                <p className="text-sm text-gray-500 mt-1">{(escola as unknown as { subtitle: string | null }).subtitle}</p>
-              )}
-            </div>
-            <span className={`flex-shrink-0 text-xs px-2 py-0.5 rounded-full font-medium ${escola.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
-              {escola.active ? 'Ativa' : 'Inativa'}
-            </span>
-          </div>
-
-          {/* Turmas — links rápidos */}
-          <div className="bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="text-sm font-semibold text-gray-700 mb-3">Turmas ({turmas?.length ?? 0})</h2>
-            {turmas && turmas.length > 0 ? (
-              <ul className="divide-y divide-gray-100">
-                {turmas.map(t => (
-                  <li key={t.id}>
-                    <Link href={`/${slug}/escolas/${id}/turmas/${t.id}`}
-                      className="flex items-center justify-between py-2.5 hover:text-brand-600 transition-colors group">
-                      <div>
-                        <p className="text-sm font-medium text-gray-900 group-hover:text-brand-700">{t.name}</p>
-                        <p className="text-xs text-gray-400">
-                          {[t.year, t.semester ? `${t.semester}º sem.` : null].filter(Boolean).join(' · ')}
-                          {t.starts_at ? ` · Início: ${new Date(t.starts_at).toLocaleDateString('pt-BR')}` : ''}
-                        </p>
-                      </div>
-                      <span className="text-gray-300 group-hover:text-brand-400">→</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-gray-400">Nenhuma turma cadastrada.</p>
-            )}
-          </div>
-
-          {/* Incorporar no site */}
-          {publicUrl && (escola as unknown as { is_public: boolean }).is_public && (
-            <div className="bg-white rounded-xl border border-gray-200 p-5">
-              <h2 className="text-sm font-semibold text-gray-700 mb-3">Incorporar no site</h2>
-              <p className="text-xs text-gray-400 mb-3">
-                Cole este código no site da base para exibir o formulário de pré-inscrição diretamente.
-              </p>
-              <EmbedCodeBox embedPath={`${publicUrl}/embed`} />
-            </div>
-          )}
-
-          {/* Reservas */}
-          <div className="bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="text-sm font-semibold text-gray-700 mb-1">Reservas</h2>
-            <p className="text-xs text-gray-400 mb-3">
-              Solicite espaços para atividades ou quartos para professores convidados.
-            </p>
-            <Link href={`/${slug}/reservas?unidade=escola:${id}`}
-              className="block text-center w-full px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white text-sm font-medium rounded-lg transition-colors">
-              Solicitar / Ver Reservas →
-            </Link>
-          </div>
-        </main>
-      )}
     </>
   )
 }

@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { renewDraftFormTokens } from '@/lib/draftFormToken'
+import { financeiroTabs, type AreaTab } from '@/lib/areaTabs'
 import { AppShell } from '@/components/layout/AppShell'
 import { SuperAdminContextBar } from '@/components/layout/SuperAdminContextBar'
 import { notFound, redirect } from 'next/navigation'
@@ -102,6 +103,26 @@ function dropEmptySections(items: NavItem[]): NavItem[] {
   return out
 }
 
+// Telas que viraram abas de uma área (lib/areaTabs) saem do menu, mas não
+// somem (princípio 5): continuam na busca "Pesquisar menus…", para quem tem a
+// área no menu.
+function buildAreaSearchItems(slug: string, navItems: NavItem[], allRoles: string[]): RegularNavItem[] {
+  const hrefs = new Set(navItems.filter((i): i is RegularNavItem => !('divider' in i)).map(i => i.href))
+  const out: RegularNavItem[] = []
+  const add = (tabs: AreaTab[], icon: string, skipFirst = true) => {
+    for (const t of skipFirst ? tabs.slice(1) : tabs) out.push({ href: t.href, label: t.searchLabel ?? t.label, icon })
+  }
+  if (hrefs.has(`/${slug}/cozinha`)) {
+    out.push({ href: `/${slug}/cozinha/estoque`, label: 'Estoque da cozinha', icon: 'estoque' })
+    out.push({ href: `/${slug}/cozinha/receitas`, label: 'Receitas', icon: 'receitas' })
+  }
+  if (hrefs.has(`/${slug}/manutencao`) && userHasAnyRole(allRoles, MANUTENCAO_ROLES)) {
+    out.push({ href: `/${slug}/manutencao/estoque`, label: 'Estoque da manutenção', icon: 'estoque-manutencao' })
+  }
+  if (hrefs.has(`/${slug}/financeiro`)) add(financeiroTabs(slug), 'financeiro')
+  return out
+}
+
 function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPending: boolean, hasReservationsPending: boolean, hasOwnCashScope: boolean, laundryEnabled: boolean, hasChatUnread: boolean, idCardEnabled: boolean, hasSchoolLinks = false, hasMinistryLinks = false, hasInscricoesScope = false, ministryCount = 0, hasMinistryMessages = false, hasSchoolMessages = false, hasProcessesAwaitingDh = false, hasCheckinAccess = false, schoolCount = 0): NavItem[] {
   const allRoles = [role, ...accumulatedRoles]
   const is = (r: string) => allRoles.includes(r)
@@ -115,7 +136,6 @@ function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPen
   const isCozinha           = is('cozinha')
   const isManutencao        = is('manutencao')
   const canSeeGeneralFinance = isGeneralFinanceRole(role) || accumulatedRoles.some(r => isGeneralFinanceRole(r))
-  const canSeeManutencao    = userHasAnyRole(allRoles, MANUTENCAO_ROLES)
   const canSeeHospedagem    = userHasAnyRole(allRoles, HOSPEDAGEM_ROLES)
   // lider_eted/lider_ministerio estão em PESSOAS_ROLES (acesso a pessoas em
   // geral, ex. perfil individual visto de outro lugar), mas pessoas/page.tsx
@@ -159,10 +179,7 @@ function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPen
     { href: `/${slug}/hospedagem/lavanderia`, label: 'Lavanderia', icon: 'lavanderia', show: canSeeHospedagem && laundryEnabled },
     { href: `/${slug}/refeicoes`,    label: 'Minhas refeições', icon: 'refeicoes',     show: canBuyMeals },
     { href: `/${slug}/cozinha`,      label: 'Cozinha',          icon: 'cozinha',       show: canSeeCozinha },
-    { href: `/${slug}/cozinha/estoque`, label: 'Estoque',       icon: 'estoque',       show: canSeeCozinha },
-    { href: `/${slug}/cozinha/receitas`, label: 'Receitas',     icon: 'receitas',      show: canSeeCozinha },
     { href: `/${slug}/manutencao`,   label: 'Solicitações',     icon: 'solicitacoes',  show: true },
-    { href: `/${slug}/manutencao/estoque`, label: 'Est. Manutenção', icon: 'estoque-manutencao', show: canSeeManutencao },
     { href: `/${slug}/financeiro`,   label: 'Financeiro',       icon: 'financeiro',    show: canSeeGeneralFinance },
     { href: `/${slug}/caixa`,        label: 'Caixa da área',    icon: 'caixa',         show: hasOwnCashScope },
     { href: `/${slug}/minhas-contas`, label: 'Minhas Contas',   icon: 'contas',        show: true },
@@ -194,12 +211,12 @@ function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPen
   }
 
   if (role === 'cozinha') {
-    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/cozinha', '/cozinha/estoque', '/cozinha/receitas', '/ministerios', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha'))
+    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/cozinha', '/ministerios', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha'))
     return addPersonalSplit(dropDisabledCard(withAccumulatedExtras(narrow)).map(toItem))
   }
 
   if (role === 'manutencao') {
-    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/manutencao', '/manutencao/estoque', '/ministerios', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha'))
+    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/manutencao', '/ministerios', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha'))
     return addPersonalSplit(dropDisabledCard(withAccumulatedExtras(narrow)).map(toItem))
   }
 
@@ -858,6 +875,10 @@ export default async function SlugLayout({ children, params }: Props) {
     ...(personalNavItems.length ? [PESSOAL_DIVIDER, ...personalNavItems] : []),
   ]
   const allNavItemsFull = dropEmptySections(buildAllAppsItems(universal, adminNavItems, personalNavItems))
+  const searchNavItems: NavItem[] = [
+    ...allNavItemsFull,
+    ...buildAreaSearchItems(slug, navItems, [role, ...accumulatedRoles, ...extraRoles, ...linkedRoles]),
+  ]
 
   const myOrgs = userOrgRows
     .map(r => r.organizations)
@@ -891,7 +912,7 @@ export default async function SlugLayout({ children, params }: Props) {
         logoUrl={(org as { logo_url?: string | null }).logo_url ?? undefined}
         className="flex flex-1 min-h-0 overflow-hidden"
         allNavItems={allNavItemsFull}
-        searchNavItems={allNavItemsFull}
+        searchNavItems={searchNavItems}
         account={{
           name: displayName,
           email: user.email ?? '',

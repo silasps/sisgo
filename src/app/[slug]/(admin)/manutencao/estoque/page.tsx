@@ -1,6 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { Header } from '@/components/layout/Header'
 import { getRolePreview } from '@/lib/role-preview'
 import { notFound, redirect } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
@@ -160,14 +159,6 @@ export default async function EstoqueManutencaoPage({ params, searchParams }: Pr
 
   return (
     <div className="flex flex-col h-full overflow-auto">
-      <Header
-        title="Estoque — Manutenção"
-        actions={
-          <Link href={`/${slug}/manutencao`} className="text-sm text-gray-300 hover:text-white px-3 py-2 rounded-lg hover:bg-white/10 transition-colors">
-            ← Solicitações
-          </Link>
-        }
-      />
 
       <div className="flex-1 px-4 pb-8 max-w-4xl mx-auto w-full">
 

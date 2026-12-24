@@ -2,7 +2,7 @@
 
 import Link from '@/components/ui/PrefetchLink'
 import { usePathname } from 'next/navigation'
-import { MessageCircle, Users, LayoutDashboard, Settings, Smile, Kanban, GraduationCap, ChartPie, BookOpen, QrCode, ClipboardList, CalendarCheck, FileText, IdCard, Wallet, BedDouble, HeartPulse, History, KeyRound } from 'lucide-react'
+import { MessageCircle, Users, LayoutDashboard, Settings, Smile, Kanban, GraduationCap, ChartPie, BookOpen, QrCode, ClipboardList, CalendarCheck, FileText, IdCard, Wallet, BedDouble, HeartPulse, History, KeyRound, UtensilsCrossed, Package, ChefHat, Wrench, Receipt, FileMinus, BarChart3, Table2 } from 'lucide-react'
 
 const ICON_MAP = {
   chat: MessageCircle,
@@ -24,6 +24,14 @@ const ICON_MAP = {
   saude: HeartPulse,
   historico: History,
   acesso: KeyRound,
+  refeicoes: UtensilsCrossed,
+  estoque: Package,
+  receitas: ChefHat,
+  solicitacoes: Wrench,
+  cobrancas: Receipt,
+  contas: FileMinus,
+  relatorios: BarChart3,
+  tabela: Table2,
 }
 
 type Tab = { href: string; label: string; icon?: keyof typeof ICON_MAP; alsoMatches?: string[] }
