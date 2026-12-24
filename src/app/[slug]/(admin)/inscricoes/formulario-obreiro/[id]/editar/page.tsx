@@ -4,13 +4,16 @@ import { notFound, redirect } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
 import { getRolePreview } from '@/lib/role-preview'
 import { canReviewStaffApplication } from '@/lib/auth/unit-access'
+import { canEditStaffApplicationData } from '@/lib/auth/permissions'
+import { assertCanEditStaffApplicationData, saveStaffApplicationFields } from '@/lib/staff/staffApplicationEdit'
 import { AdminFileUpload } from '@/components/inscricoes/AdminFileUpload'
 import { anexarDocumentoObreiroAdmin } from './actions'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { ChildrenEditor } from '@/components/inscricoes/ChildrenEditor'
 
 type Props = { params: Promise<{ slug: string; id: string }> }
 
-const SECTION_FIELDS: { key: string; title: string; fields: { label: string; name: string; type?: 'textarea' | 'select'; options?: string[] }[] }[] = [
+const SECTION_FIELDS: { key: string; title: string; fields: { label: string; name: string; type?: 'textarea' | 'select' | 'children'; options?: string[] }[] }[] = [
   { key: 's1', title: 'E-mail', fields: [{ label: 'E-mail', name: 'email' }] },
   {
     key: 's2', title: 'Dados pessoais',
@@ -44,7 +47,7 @@ const SECTION_FIELDS: { key: string; title: string; fields: { label: string; nam
     fields: [
       { label: 'Nome do cônjuge', name: 'conjuge_nome' },
       { label: 'Tem filhos?', name: 'tem_filhos', type: 'select', options: ['sim', 'nao'] },
-      { label: 'Dados dos filhos', name: 'filhos_dados', type: 'textarea' },
+      { label: 'Dados dos filhos', name: 'filhos_dados', type: 'children' },
     ],
   },
   {
@@ -133,6 +136,8 @@ export default async function EditarFormularioObreiroPage({ params }: Props) {
   const realRole = superadminRow?.roles?.name ?? currentOrgRow?.roles?.name ?? ''
   const preview = await getRolePreview(realRole)
   const userRole = preview?.role ?? realRole
+  // Só o DH corrige o formulário; os demais com acesso à candidatura só visualizam.
+  if (!canEditStaffApplicationData(userRole)) redirect(`/${slug}/inscricoes/formulario-obreiro/${id}`)
 
   const { data: app } = await sb
     .from('staff_applications')
@@ -177,11 +182,7 @@ export default async function EditarFormularioObreiroPage({ params }: Props) {
 
   async function salvar(fd: FormData) {
     'use server'
-    const { createAdminClient: adm } = await import('@/lib/supabase/admin')
-    const { createClient: createAuthClient } = await import('@/lib/supabase/server')
-    const db = adm()
-    const authClient = await createAuthClient()
-    const { data: { user: actingUser } } = await authClient.auth.getUser()
+    const actingUserId = await assertCanEditStaffApplicationData(org!.id)
 
     const updated: Record<string, Record<string, string>> = {}
     for (const [rawKey, rawVal] of fd.entries()) {
@@ -189,28 +190,12 @@ export default async function EditarFormularioObreiroPage({ params }: Props) {
       const dot = rawKey.indexOf('.')
       const section = rawKey.slice(0, dot)
       const field = rawKey.slice(dot + 1)
-      const val = (rawVal as string).trim()
       if (!updated[section]) updated[section] = {}
-      updated[section][field] = val
+      updated[section][field] = (rawVal as string).trim()
     }
 
-    const { data: current } = await db.from('staff_applications').select('form_data, status').eq('id', id).single()
-    const existing = (current?.form_data as Record<string, unknown>) ?? {}
-
-    const merged = { ...existing }
-    for (const [section, fields] of Object.entries(updated)) {
-      merged[section] = { ...(merged[section] as Record<string, string> ?? {}), ...fields }
-    }
-
-    // Só volta pra 'em_analise' se ainda estiver em andamento — uma
-    // aprovação/reprovação já dada não é desfeita por uma correção de dados.
-    const statusPatch = current?.status && ['enviado', 'em_analise'].includes(current.status)
-      ? { status: 'em_analise' }
-      : {}
-
-    await db.from('staff_applications')
-      .update({ form_data: merged, edited_by: actingUser?.id ?? null, edited_at: new Date().toISOString(), ...statusPatch })
-      .eq('id', id)
+    const result = await saveStaffApplicationFields({ organizationId: org!.id, applicationId: id, userId: actingUserId, updates: updated })
+    if (result.error) throw new Error(result.error)
 
     redirect(`/${slug}/inscricoes/formulario-obreiro/${id}`)
   }
@@ -254,9 +239,12 @@ export default async function EditarFormularioObreiroPage({ params }: Props) {
               <h2 className="text-sm font-bold text-gray-900 mb-4">{section.title}</h2>
               <div className="grid sm:grid-cols-2 gap-4">
                 {section.fields.map(field => (
-                  <div key={field.name} className={field.type === 'textarea' ? 'sm:col-span-2' : ''}>
+                  <div key={field.name} className={field.type === 'textarea' || field.type === 'children' ? 'sm:col-span-2' : ''}>
                     <label className="block text-xs font-medium text-gray-500 mb-1">{field.label}</label>
-                    {field.type === 'textarea' ? (
+                    {field.type === 'children' ? (
+                      <ChildrenEditor name={`${section.key}.${field.name}`} defaultValue={get(formData, section.key, field.name)}
+                        inputClassName="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                    ) : field.type === 'textarea' ? (
                       <textarea name={`${section.key}.${field.name}`} defaultValue={get(formData, section.key, field.name)} rows={3}
                         className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
                     ) : field.type === 'select' ? (

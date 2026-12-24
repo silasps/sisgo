@@ -18,7 +18,7 @@ import { ResponsavelReferenceGate } from './ResponsavelReferenceGate'
 import { HospedagemHandoffCard } from './HospedagemHandoffCard'
 import { HospedagemSolicitacaoCard } from './HospedagemSolicitacaoCard'
 import { HospedagemGate } from './HospedagemGate'
-import { avancarEtapaObreiro, reenviarLinkFormularioObreiro, reenviarEmailFormularioObreiro, editarEmailInteresseObreiro, validarReadmissaoLider } from './actions'
+import { avancarEtapaObreiro, editarSecaoObreiro, reenviarLinkFormularioObreiro, reenviarEmailFormularioObreiro, editarEmailInteresseObreiro, validarReadmissaoLider } from './actions'
 import { RefreshOnFocus } from '@/components/ui/RefreshOnFocus'
 import { ScrollToHash } from '@/components/ui/ScrollToHash'
 import { StickyPageHeader } from '@/components/inscricoes/StickyPageHeader'
@@ -34,152 +34,15 @@ import { SubmitButton } from '@/components/ui/SubmitButton'
 import { CrossOrgHistoryCard } from '@/components/people/CrossOrgHistoryCard'
 import { getStaffRequestsByIds, destinationLabels, OPINION_LABELS, OPINION_COLORS } from '@/lib/students/staffRequest'
 import { loadCrossOrgForApplication } from '@/lib/people/crossOrgHistory'
+import { SECTIONS, type FormField } from './formSections'
+import { EditableFormSection } from '@/components/inscricoes/EditableFormSection'
+import { canEditStaffApplicationData } from '@/lib/auth/permissions'
 
 type Props = { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ aprovar?: string }> }
 
 function fmtDateBR(value: string) {
   return new Date(value.length === 10 ? `${value}T12:00:00` : value).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
-
-type FormSection = { title: string; fields: { label: string; key: string; type?: 'textarea' | 'institution_schools' | 'languages' | 'warning' | 'date_anos' | 'children' }[] }
-
-const SECTIONS: FormSection[] = [
-  {
-    title: 'E-mail',
-    fields: [{ label: 'E-mail', key: 'email' }],
-  },
-  {
-    title: 'Dados pessoais',
-    fields: [
-      { label: 'Nome completo', key: 'nome' },
-      { label: 'Sexo', key: 'sexo' },
-      { label: 'Nascimento', key: 'data_nascimento' },
-      { label: 'Estado civil', key: 'estado_civil' },
-      { label: 'Brasileiro(a)?', key: 'is_brasileiro' },
-      { label: 'Nacionalidade', key: 'nacionalidade' },
-      { label: 'Fluência em português', key: 'fluencia_portugues' },
-      { label: 'Escolaridade', key: 'escolaridade' },
-      { label: 'Profissão', key: 'profissao' },
-      { label: 'Habilidades', key: 'habilidades', type: 'textarea' },
-      { label: 'Especialização profissional', key: 'especializacao_profissional' },
-      { label: 'Cursos e formações concluídos', key: 'escolas_instituicao', type: 'institution_schools' },
-      { label: 'Idiomas', key: 'idiomas', type: 'languages' },
-      { label: 'RG', key: 'rg' },
-      { label: 'CPF', key: 'cpf' },
-      { label: 'Passaporte', key: 'passaporte' },
-      { label: 'CEP', key: 'cep' },
-      { label: 'Endereço', key: 'endereco' },
-      { label: 'Bairro', key: 'bairro' },
-      { label: 'Cidade', key: 'cidade' },
-      { label: 'Estado', key: 'estado' },
-      { label: 'País', key: 'pais' },
-      { label: 'Celular', key: 'celular' },
-      { label: 'Instagram', key: 'instagram' },
-      { label: 'Facebook', key: 'facebook' },
-      { label: 'TikTok', key: 'tiktok' },
-      { label: 'LinkedIn', key: 'linkedin' },
-      { label: 'Emergência — Nome', key: 'emergencia_nome' },
-      { label: 'Emergência — Parentesco', key: 'emergencia_parentesco' },
-      { label: 'Emergência — Telefone', key: 'emergencia_telefone' },
-      { label: 'Emergência — E-mail', key: 'emergencia_email' },
-    ],
-  },
-  {
-    title: 'Família',
-    fields: [
-      { label: 'Estado civil', key: 'estado_civil_atual' },
-      { label: 'Nome do cônjuge', key: 'conjuge_nome' },
-      { label: 'Nascimento do cônjuge', key: 'conjuge_nascimento' },
-      { label: 'Data do casamento', key: 'data_casamento', type: 'date_anos' },
-      { label: 'Não enviou a certidão de casamento — motivo', key: 'certidao_casamento_skip_reason', type: 'warning' },
-      { label: 'Cônjuge virá para a base?', key: 'conjuge_vira' },
-      { label: 'Tem filhos?', key: 'tem_filhos' },
-      { label: 'Filhos', key: 'filhos_dados', type: 'children' },
-      { label: 'Filhos virão?', key: 'filhos_virao' },
-      { label: 'Filhos moram com a pessoa?', key: 'filhos_moram_com_voce' },
-    ],
-  },
-  {
-    title: 'Igreja e vida espiritual',
-    fields: [
-      { label: 'Igreja', key: 'igreja_nome' },
-      { label: 'Cidade da igreja', key: 'igreja_cidade' },
-      { label: 'Tempo na igreja', key: 'tempo_igreja' },
-      { label: 'Membro oficial?', key: 'membro_oficial' },
-      { label: 'Participa de ministério?', key: 'tem_ministerio' },
-      { label: 'Qual ministério', key: 'ministerio_qual' },
-      { label: 'Tem liderança?', key: 'tem_lideranca' },
-      { label: 'Cargo de liderança', key: 'lideranca_cargo' },
-      { label: 'Nome do pastor', key: 'pastor_nome' },
-      { label: 'Cargo do pastor', key: 'pastor_cargo' },
-      { label: 'E-mail do pastor', key: 'pastor_email' },
-      { label: 'Telefone do pastor', key: 'pastor_telefone' },
-      { label: 'Conversou com o pastor?', key: 'conversou_pastor' },
-      { label: 'Pastor concorda?', key: 'pastor_concorda' },
-      { label: 'Igreja está ciente?', key: 'igreja_ciente' },
-    ],
-  },
-  {
-    title: 'Experiência recente',
-    fields: [
-      { label: 'Experiência mais recente', key: 'experiencia_recente_tipo' },
-      { label: 'Nome da escola', key: 'escola_nome' },
-      { label: 'Período/turma', key: 'escola_periodo' },
-      { label: 'Líder da escola', key: 'escola_lider_nome' },
-      { label: 'E-mail do líder da escola', key: 'escola_lider_email' },
-      { label: 'Telefone do líder da escola', key: 'escola_lider_tel' },
-      { label: 'Descrição da experiência missionária', key: 'missao_descricao', type: 'textarea' },
-      { label: 'Organização/base', key: 'missao_organizacao' },
-      { label: 'Duração', key: 'missao_duracao' },
-      { label: 'Líder responsável (missão)', key: 'missao_lider_nome' },
-      { label: 'E-mail do líder (missão)', key: 'missao_lider_email' },
-      { label: 'Telefone do líder (missão)', key: 'missao_lider_tel' },
-      { label: 'Conhece alguém na base?', key: 'conhece_alguem' },
-      { label: 'Tipo de vínculo', key: 'vinculo_tipo' },
-      { label: 'Nome da pessoa', key: 'vinculo_nome' },
-      { label: 'Descrição do vínculo', key: 'vinculo_descricao', type: 'textarea' },
-    ],
-  },
-  {
-    title: 'Servir na base',
-    fields: [
-      { label: 'Modalidade de serviço', key: 'modalidade_servico' },
-      { label: 'Tempo pretendido', key: 'tempo_servico' },
-      { label: 'Data prevista de chegada', key: 'data_chegada' },
-      { label: 'Ministério escolhido', key: 'ministerio_escolhido' },
-      { label: 'Motivação', key: 'motivacao', type: 'textarea' },
-    ],
-  },
-  {
-    title: 'Saúde',
-    fields: [
-      { label: 'Problema de saúde?', key: 'problema_saude' },
-      { label: 'Descrição', key: 'problema_saude_descricao', type: 'textarea' },
-      { label: 'Limitação física?', key: 'limitacao_fisica' },
-      { label: 'Descrição', key: 'limitacao_fisica_descricao', type: 'textarea' },
-      { label: 'Remédio controlado?', key: 'remedio_controlado' },
-      { label: 'Descrição', key: 'remedio_controlado_descricao', type: 'textarea' },
-      { label: 'Alergia?', key: 'tem_alergia' },
-      { label: 'Descrição', key: 'alergia_descricao', type: 'textarea' },
-    ],
-  },
-  {
-    title: 'Questões jurídicas',
-    fields: [
-      { label: 'Pendência judicial?', key: 'pendencia_judicial' },
-      { label: 'Descrição', key: 'pendencia_judicial_descricao', type: 'textarea' },
-    ],
-  },
-  {
-    title: 'Finanças',
-    fields: [
-      { label: 'Tem apoio financeiro?', key: 'tem_apoio_financeiro' },
-      { label: 'Descrição dos apoios', key: 'apoio_financeiro_descricao', type: 'textarea' },
-      { label: 'Situação financeira', key: 'situacao_financeira', type: 'textarea' },
-      { label: 'Possui dívidas?', key: 'tem_dividas' },
-    ],
-  },
-]
 
 // "Escolas/especializações JOCUM" passou a ser uma lista (nome + mês/ano de
 // conclusão) serializada como JSON dentro do mesmo campo de texto — aceita
@@ -335,7 +198,7 @@ function formatRefFieldValue(value: string): string {
   return capitalizeFirst(value)
 }
 
-function FieldRow({ label, value, type }: { label: string; value: unknown; type?: 'textarea' | 'institution_schools' | 'languages' | 'warning' | 'date_anos' | 'children' }) {
+function FieldRow({ label, value, type }: { label: string; value: unknown; type?: FormField['type'] }) {
   if (type === 'date_anos') {
     const str = typeof value === 'string' ? value.trim() : ''
     if (!str) return null
@@ -456,6 +319,8 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const userRole = preview?.role ?? realRole
   const canManageChecks = ['superadmin', 'admin_base', 'lider_base', 'dh'].includes(userRole)
   const canManagePastorSkip = ['superadmin', 'admin_base', 'dh'].includes(userRole)
+  // Corrigir os dados do formulário (lápis das seções e tela de edição): só DH.
+  const canEditForm = canEditStaffApplicationData(userRole)
 
   const { data: app } = await sb
     .from('staff_applications')
@@ -827,12 +692,14 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                 markSentAction={marcarCredencialEnviada}
               />
             )}
-            <Link
-              href={`/${slug}/inscricoes/formulario-obreiro/${id}/editar`}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-white text-amber-700 font-semibold text-sm rounded-xl border border-amber-200 hover:bg-amber-50 transition-colors"
-            >
-              <Pencil className="size-3.5 inline -mt-0.5" /> Preencher / editar formulário
-            </Link>
+            {canEditForm && (
+              <Link
+                href={`/${slug}/inscricoes/formulario-obreiro/${id}/editar`}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-white text-amber-700 font-semibold text-sm rounded-xl border border-amber-200 hover:bg-amber-50 transition-colors"
+              >
+                <Pencil className="size-3.5 inline -mt-0.5" /> Preencher / editar formulário
+              </Link>
+            )}
           </div>
         </div>
         {app.edited_at && (
@@ -956,14 +823,19 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
 
         {visibleSections.map(({ section, sKey }) => {
           const sData = sectionData[sKey] ?? {}
+          const editableFields = canEditForm
+            ? section.fields.filter(f => !f.readOnly).map(f => ({ ...f, value: String(sData[f.key] ?? allFields[f.key] ?? '') }))
+            : []
           return (
-            <SectionCard key={sKey} id={`sec-${sKey}`} title={section.title}>
+            <EditableFormSection key={sKey} id={`sec-${sKey}`} title={section.title}
+              canEdit={canEditForm} fields={editableFields}
+              save={editarSecaoObreiro.bind(null, { slug, organizationId: app.organization_id, applicationId: id, sectionKey: sKey })}>
               {section.fields.map(f => (
                 <FieldRow key={f.key} label={f.label}
                   value={f.key === 'ministerio_escolhido' ? (ministry?.name ?? sData[f.key]) : (sData[f.key] ?? allFields[f.key])}
                   type={f.type} />
               ))}
-            </SectionCard>
+            </EditableFormSection>
           )
         })}
 

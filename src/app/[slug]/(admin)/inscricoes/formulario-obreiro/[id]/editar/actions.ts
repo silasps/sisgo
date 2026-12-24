@@ -1,12 +1,10 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
-import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { basicImageSanity } from '@/lib/documents/basicImageSanity'
 import { classifyDocument, type DocumentKind } from '@/lib/documents/classifyDocument'
-import { getRolePreview } from '@/lib/role-preview'
-import { canReviewStaffApplication } from '@/lib/auth/unit-access'
+import { assertCanEditStaffApplicationData } from '@/lib/staff/staffApplicationEdit'
 
 const DOCUMENT_TYPES: Record<string, string> = {
   'application/pdf': 'pdf',
@@ -23,42 +21,10 @@ const DOCUMENT_KIND_BY_KEY: Record<string, DocumentKind> = {
   doc_certidao_casamento_s10: 'certidao_casamento',
 }
 
-// applicationId presente pra checar o VÍNCULO com a escola/ministério de
-// destino da candidatura (não basta o papel principal — ver
-// lib/auth/unit-access.ts).
-async function assertCanEdit(organizationId: string, applicationId: string) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) throw new Error('unauthorized')
-
-  const { data: orgUsers } = await supabase
-    .from('organization_users')
-    .select('organization_id, roles(name)')
-    .eq('user_id', user.id)
-    .eq('active', true)
-
-  const memberships = (orgUsers ?? []) as unknown as Array<{ organization_id: string | null; roles: { name: string } | null }>
-  const role = memberships.find(m => m.roles?.name === 'superadmin')?.roles?.name
-    ?? memberships.find(m => m.organization_id === organizationId)?.roles?.name
-    ?? ''
-  if (!['superadmin', 'admin_base', 'lider_base', 'dh', 'lider_eted', 'lider_ministerio'].includes(role)) throw new Error('forbidden')
-
-  const preview = await getRolePreview(role)
-  const effectiveRole = preview?.role ?? role
-  if (!['superadmin', 'admin_base', 'lider_base', 'dh'].includes(effectiveRole)) {
-    const { data: app } = await createAdminClient()
-      .from('staff_applications')
-      .select('school_id, ministry_id')
-      .eq('id', applicationId)
-      .eq('organization_id', organizationId)
-      .maybeSingle()
-    const canReview = await canReviewStaffApplication(
-      { userId: user.id, orgId: organizationId, role: effectiveRole, preview },
-      app?.school_id ?? null,
-      app?.ministry_id ?? null,
-    )
-    if (!canReview) throw new Error('forbidden')
-  }
+// Só o DH (e superadmin) anexa documentos pela tela de edição — mesma regra
+// do resto da edição do formulário (ver assertCanEditStaffApplicationData).
+async function assertCanEdit(organizationId: string) {
+  await assertCanEditStaffApplicationData(organizationId)
 }
 
 // Deixa o DH/líder anexar (ou substituir) um documento da Seção 10 direto
@@ -72,7 +38,7 @@ export async function anexarDocumentoObreiroAdmin(
   params: { slug: string; organizationId: string; applicationId: string; key: string },
   formData: FormData
 ) {
-  await assertCanEdit(params.organizationId, params.applicationId)
+  await assertCanEdit(params.organizationId)
   const sb = createAdminClient()
 
   const file = formData.get('file')

@@ -7,6 +7,8 @@ import { insertStageAdvance } from '@/lib/pipelineStageAdvance'
 import { getOrRegenerateToken } from '@/lib/inscricoes/resendLink'
 import { getOrCreateReferenceForm } from '@/lib/staff/referenceForms'
 import { seedDefaultBackgroundChecks, type SeededBackgroundCheck } from '@/lib/background-checks/defaults'
+import { assertCanEditStaffApplicationData, saveStaffApplicationFields } from '@/lib/staff/staffApplicationEdit'
+import { SECTIONS } from './formSections'
 
 async function assertCanManage(organizationId: string) {
   const supabase = await createClient()
@@ -463,4 +465,41 @@ export async function validarReadmissaoLider(formData: FormData) {
     ...(leaderWord ? { leader_word: leaderWord, leader_word_shared: leaderWordShared } : {}),
   }).eq('id', id)
   revalidatePath(`/${slug}/inscricoes/formulario-obreiro/${id}`)
+}
+
+// Lápis de cada seção na tela da candidatura: salva só os campos daquela
+// seção. Só DH (ver assertCanEditStaffApplicationData); a lista de campos
+// aceitos vem de SECTIONS, então o form não consegue gravar chave arbitrária.
+export async function editarSecaoObreiro(
+  params: { slug: string; organizationId: string; applicationId: string; sectionKey: string },
+  formData: FormData
+): Promise<{ error?: string }> {
+  let userId: string
+  try {
+    userId = await assertCanEditStaffApplicationData(params.organizationId)
+  } catch {
+    return { error: 'Só o DH pode editar o formulário.' }
+  }
+
+  const idx = Number(params.sectionKey.replace(/^s/, '')) - 1
+  const section = SECTIONS[idx]
+  if (!section) return { error: 'Seção inválida.' }
+
+  const fields: Record<string, string> = {}
+  for (const field of section.fields) {
+    if (field.readOnly) continue
+    const raw = formData.get(field.key)
+    if (typeof raw === 'string') fields[field.key] = raw.trim()
+  }
+
+  const result = await saveStaffApplicationFields({
+    organizationId: params.organizationId,
+    applicationId: params.applicationId,
+    userId,
+    updates: { [params.sectionKey]: fields },
+  })
+  if (result.error) return result
+
+  revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${params.applicationId}`)
+  return {}
 }

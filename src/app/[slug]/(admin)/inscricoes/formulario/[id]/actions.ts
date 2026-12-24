@@ -7,6 +7,8 @@ import { insertStageAdvance } from '@/lib/pipelineStageAdvance'
 import { getOrRegenerateToken } from '@/lib/inscricoes/resendLink'
 import { getRolePreview } from '@/lib/role-preview'
 import { canLeadSchool } from '@/lib/auth/unit-access'
+import { assertCanEditSchoolApplicationData, saveSchoolApplicationFields } from '@/lib/school/schoolApplicationEdit'
+import { SECTIONS } from './formSections'
 
 async function assertDh(organizationId: string) {
   const supabase = await createClient()
@@ -393,4 +395,40 @@ function offerTexts(lang: string | undefined, nome: string, evento: string, pay:
     ],
     cta: 'Concluir o pagamento',
   }
+}
+
+// Lápis de cada seção na tela da inscrição: salva só os campos daquela seção.
+// DH sempre; líder da escola só com a inscrição em andamento (ver
+// assertCanEditSchoolApplicationData). Os campos aceitos vêm de SECTIONS,
+// então o form não consegue gravar chave arbitrária.
+export async function editarSecaoAluno(
+  params: { slug: string; organizationId: string; applicationId: string; sectionKey: string },
+  formData: FormData
+): Promise<{ error?: string }> {
+  let userId: string
+  try {
+    userId = await assertCanEditSchoolApplicationData(params.organizationId, params.applicationId)
+  } catch {
+    return { error: 'Você não pode mais editar esta inscrição. Depois que o processo termina, só o DH altera os dados.' }
+  }
+
+  const section = SECTIONS.find(s => s.key === params.sectionKey)
+  if (!section) return { error: 'Seção inválida.' }
+
+  const fields: Record<string, string> = {}
+  for (const field of section.fields) {
+    const raw = formData.get(field.key)
+    if (typeof raw === 'string') fields[field.key] = raw.trim()
+  }
+
+  const result = await saveSchoolApplicationFields({
+    organizationId: params.organizationId,
+    applicationId: params.applicationId,
+    userId,
+    updates: { [params.sectionKey]: fields },
+  })
+  if (result.error) return result
+
+  revalidatePath(`/${params.slug}/inscricoes/formulario/${params.applicationId}`)
+  return {}
 }

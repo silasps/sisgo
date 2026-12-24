@@ -192,3 +192,14 @@ export function canSeeReservations(role: string): boolean {
 export function userHasAnyRole(userRoles: string[], candidates: readonly string[]): boolean {
   return userRoles.some(r => (candidates as string[]).includes(r))
 }
+
+/** Quem pode corrigir/preencher os dados do formulário de inscrição de
+ *  obreiro (lápis de cada seção e a tela "Preencher / editar formulário").
+ *  Decisão do usuário (2026-12-23): só o DH — os demais que têm acesso à
+ *  candidatura (líder do ministério/escola, liderança da base) só visualizam.
+ *  superadmin entra por ser o dono do sistema. */
+export const STAFF_APPLICATION_EDIT_ROLES: readonly Role[] = ['superadmin', 'dh']
+
+export function canEditStaffApplicationData(role: string): boolean {
+  return (STAFF_APPLICATION_EDIT_ROLES as readonly string[]).includes(role)
+}

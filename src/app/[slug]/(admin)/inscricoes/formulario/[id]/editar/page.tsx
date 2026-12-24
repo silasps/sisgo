@@ -3,15 +3,16 @@ import { createClient } from '@/lib/supabase/server'
 import { notFound, redirect } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
 import { getRolePreview } from '@/lib/role-preview'
-import { canLeadSchool } from '@/lib/auth/unit-access'
+import { getSchoolApplicationEditAccess, assertCanEditSchoolApplicationData, saveSchoolApplicationFields } from '@/lib/school/schoolApplicationEdit'
 import { AdminFileUpload } from '@/components/inscricoes/AdminFileUpload'
 import { anexarDocumentoAdmin, anexarComprovanteAdmin } from './actions'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { ChildrenEditor } from '@/components/inscricoes/ChildrenEditor'
 
 type Props = { params: Promise<{ slug: string; id: string }> }
 
 // Seções e campos — mesmo mapeamento do viewer
-const SECTION_FIELDS: { key: string; title: string; fields: { label: string; name: string; type?: 'textarea' | 'select'; options?: string[] }[] }[] = [
+const SECTION_FIELDS: { key: string; title: string; fields: { label: string; name: string; type?: 'textarea' | 'select' | 'children'; options?: string[] }[] }[] = [
   {
     key: 's1', title: 'Identificação inicial',
     fields: [{ label: 'Nome completo', name: 'nome' }],
@@ -101,7 +102,7 @@ const SECTION_FIELDS: { key: string; title: string; fields: { label: string; nam
       { label: 'Situação familiar', name: 'situacao_familiar', type: 'textarea' },
       { label: 'Estado civil atual', name: 'estado_civil_atual' },
       { label: 'Tem filhos?', name: 'tem_filhos', type: 'select', options: ['sim', 'nao'] },
-      { label: 'Dados dos filhos', name: 'filhos_dados', type: 'textarea' },
+      { label: 'Dados dos filhos', name: 'filhos_dados', type: 'children' },
       { label: 'Filhos virão?', name: 'filhos_virao', type: 'select', options: ['sim', 'nao'] },
       { label: 'Com quem os filhos ficarão', name: 'filhos_ficam_com' },
     ],
@@ -262,10 +263,10 @@ export default async function FormularioEditorPage({ params }: Props) {
     .single()
   if (!app) notFound()
 
-  // Edição exige liderança da escola da inscrição (não basta ser obreiro
-  // lá) — ver comentário em lib/auth/unit-access.ts.
-  const canEdit = await canLeadSchool({ userId: user.id, orgId: org.id, role: userRole, preview }, app.school_id)
-  if (!canEdit) notFound()
+  // Edição: DH sempre; líder da escola só com a inscrição em andamento (ver
+  // lib/school/schoolApplicationEdit.ts). Quem não pode volta pra visualização.
+  const editAccess = await getSchoolApplicationEditAccess({ userId: user.id, orgId: org.id, role: userRole, preview }, app)
+  if (!editAccess.canEdit) redirect(`/${slug}/inscricoes/formulario/${id}`)
 
   const formData = (app.form_data as Record<string, Record<string, string>>) ?? {}
   const preform = app.school_interest_forms as unknown as { full_name?: string } | null
@@ -311,11 +312,7 @@ export default async function FormularioEditorPage({ params }: Props) {
 
   async function salvar(fd: FormData) {
     'use server'
-    const { createAdminClient: adm } = await import('@/lib/supabase/admin')
-    const { createClient: createAuthClient } = await import('@/lib/supabase/server')
-    const db = adm()
-    const authClient = await createAuthClient()
-    const { data: { user: actingUser } } = await authClient.auth.getUser()
+    const actingUserId = await assertCanEditSchoolApplicationData(org!.id, id)
 
     // Reconstrói o form_data a partir dos inputs name="sX.campo"
     const updated: Record<string, Record<string, string>> = {}
@@ -324,33 +321,13 @@ export default async function FormularioEditorPage({ params }: Props) {
       const dot = rawKey.indexOf('.')
       const section = rawKey.slice(0, dot)
       const field = rawKey.slice(dot + 1)
-      const val = (rawVal as string).trim()
       if (!updated[section]) updated[section] = {}
-      updated[section][field] = val
+      updated[section][field] = (rawVal as string).trim()
     }
 
-    // Preserva seções que não aparecem no editor (s2, s3, s15, s16, prefill…)
-    const { data: current } = await db
-      .from('school_applications')
-      .select('form_data, status')
-      .eq('id', id)
-      .single()
-    const existing = (current?.form_data as Record<string, unknown>) ?? {}
-
-    const merged = { ...existing }
-    for (const [section, fields] of Object.entries(updated)) {
-      merged[section] = { ...(merged[section] as Record<string, string> ?? {}), ...fields }
-    }
-
-    // Só volta pra 'em_analise' se ainda estiver em andamento — uma
-    // aprovação/reprovação já dada não é desfeita por uma correção de dados.
-    const statusPatch = current?.status && ['enviado', 'em_analise'].includes(current.status)
-      ? { status: 'em_analise' }
-      : {}
-
-    await db.from('school_applications')
-      .update({ form_data: merged, edited_by: actingUser?.id ?? null, edited_at: new Date().toISOString(), ...statusPatch })
-      .eq('id', id)
+    // Seções que não aparecem no editor (s2, s3, s15, s16, prefill…) são preservadas.
+    const result = await saveSchoolApplicationFields({ organizationId: org!.id, applicationId: id, userId: actingUserId, updates: updated })
+    if (result.error) throw new Error(result.error)
 
     redirect(`/${slug}/inscricoes/formulario/${id}`)
   }
@@ -419,9 +396,11 @@ export default async function FormularioEditorPage({ params }: Props) {
               </summary>
               <div className="px-5 pb-5 border-t border-gray-100 pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {section.fields.map(field => (
-                  <div key={field.name} className={field.type === 'textarea' ? 'sm:col-span-2' : ''}>
+                  <div key={field.name} className={field.type === 'textarea' || field.type === 'children' ? 'sm:col-span-2' : ''}>
                     <label className="block text-xs font-medium text-gray-500 mb-1">{field.label}</label>
-                    {field.type === 'textarea' ? (
+                    {field.type === 'children' ? (
+                      <ChildrenEditor name={`${section.key}.${field.name}`} defaultValue={get(section.key, field.name)} inputClassName={inputCls} />
+                    ) : field.type === 'textarea' ? (
                       <textarea
                         name={`${section.key}.${field.name}`}
                         defaultValue={get(section.key, field.name)}

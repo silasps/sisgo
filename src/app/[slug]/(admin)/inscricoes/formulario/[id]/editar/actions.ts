@@ -1,12 +1,10 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
-import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { basicImageSanity } from '@/lib/documents/basicImageSanity'
 import { classifyDocument, type DocumentKind } from '@/lib/documents/classifyDocument'
-import { getRolePreview } from '@/lib/role-preview'
-import { canLeadSchool } from '@/lib/auth/unit-access'
+import { assertCanEditSchoolApplicationData } from '@/lib/school/schoolApplicationEdit'
 
 const DOCUMENT_TYPES: Record<string, string> = {
   'application/pdf': 'pdf',
@@ -23,37 +21,10 @@ const DOCUMENT_KIND_BY_KEY: Record<string, DocumentKind> = {
   doc_passaporte: 'passaporte',
 }
 
-// applicationId presente pra checar o VÍNCULO com a escola da inscrição
-// (não basta o papel principal ser lider_eted — ver lib/auth/unit-access.ts).
+// Mesma regra do resto da edição do formulário: DH sempre; líder da escola
+// só com a inscrição em andamento (ver lib/school/schoolApplicationEdit.ts).
 async function assertCanEdit(organizationId: string, applicationId: string) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) throw new Error('unauthorized')
-
-  const { data: orgUsers } = await supabase
-    .from('organization_users')
-    .select('organization_id, roles(name)')
-    .eq('user_id', user.id)
-    .eq('active', true)
-
-  const memberships = (orgUsers ?? []) as unknown as Array<{ organization_id: string | null; roles: { name: string } | null }>
-  const role = memberships.find(m => m.roles?.name === 'superadmin')?.roles?.name
-    ?? memberships.find(m => m.organization_id === organizationId)?.roles?.name
-    ?? ''
-  if (!['superadmin', 'admin_base', 'lider_base', 'dh', 'lider_eted'].includes(role)) throw new Error('forbidden')
-
-  const preview = await getRolePreview(role)
-  const effectiveRole = preview?.role ?? role
-  if (!['superadmin', 'admin_base', 'lider_base', 'dh'].includes(effectiveRole)) {
-    const { data: app } = await createAdminClient()
-      .from('school_applications')
-      .select('school_id')
-      .eq('id', applicationId)
-      .eq('organization_id', organizationId)
-      .maybeSingle()
-    const canLead = await canLeadSchool({ userId: user.id, orgId: organizationId, role: effectiveRole, preview }, app?.school_id ?? null)
-    if (!canLead) throw new Error('forbidden')
-  }
+  await assertCanEditSchoolApplicationData(organizationId, applicationId)
 }
 
 // Deixa o DH/líder anexar (ou substituir) um documento da Seção 15 direto
