@@ -45,7 +45,7 @@ const ICON_KEYWORDS: Record<string, string[]> = {
   obreiros: ['equipe', 'staff', 'funcionarios'],
   escolas: ['cursos', 'turmas', 'obreiro', 'obreiros', 'equipe', 'quadro de obreiros'],
   inscricoes: ['candidatura', 'candidaturas', 'candidatos', 'matricula', 'matriculas'],
-  checkin: ['credenciamento', 'ingresso', 'ingressos', 'qr code', 'chegada'],
+  checkin: ['check-in', 'checkin', 'credenciamento', 'ingresso', 'ingressos', 'qr code', 'chegada', 'evento', 'participantes', 'inscritos'],
   ministerios: ['equipes', 'times'],
   reservas: ['reservar', 'agendar'],
   hospedagem: ['quartos', 'camas', 'dormitorio', 'alojamento'],

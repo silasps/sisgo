@@ -22,6 +22,9 @@ export const eventFormEs: EventFormDict = {
     yes: 'Sí',
     no: 'No',
     error_generic: 'No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.',
+    resumed: 'Volviste a donde te habías quedado. Lo que ya completaste está guardado.',
+    resumed_named: 'Continuando la inscripción de {nome} donde se quedó. Lo que ya se completó está guardado.',
+    resumed_not_you: '¿No eres tú? Empezar otra inscripción',
   },
   cover: {
     dates: 'Fechas',

@@ -9,6 +9,7 @@ import { eventCapacityIssue, findEventDuplicates, isLinkableApplication, linkCan
 import { submitEventApplication } from '@/lib/school/eventSubmit'
 import { automaticPaymentReady, confirmEventPayment, getOrCreateEventCharge, type SchoolPaymentRow } from '@/lib/school/eventPayments'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { rememberDraft } from '@/lib/school/draftCookie'
 
 // Seções do form_data que o formulário de evento grava (mesmas chaves do
 // formulário de escola onde o dado é o mesmo — ver lib/school/eventForm.ts).
@@ -156,6 +157,8 @@ export async function salvarEtapaEvento(slug: string, token: string, patch: Patc
     current_section: Math.max(1, Math.min(20, Math.round(nextStep))),
   }).eq('id', app.id)
   if (error) return { error: 'Não foi possível salvar. Tente de novo.' }
+  // Reabrir o link público neste aparelho volta para este rascunho (ver draftCookie.ts).
+  if (app.class_id) await rememberDraft(slug, app.class_id, token).catch(() => {})
   return { success: true }
 }
 

@@ -96,7 +96,7 @@ export function EtapaDados({ d, slug, token, data, config, busy, number, total, 
         </div>
         {brasileiro === 'sim' ? (
           <div>
-            <TextField label={d.dados.cpf} value={cpf} required placeholder="000.000.000-00"
+            <TextField label={d.dados.cpf} name="cpf" value={cpf} required placeholder="000.000.000-00"
               onChange={v => { setCpf(formatCpf(v)); setCpfError(false) }} />
             {cpfError && <p className="mt-1 text-xs text-red-600">CPF inválido</p>}
           </div>

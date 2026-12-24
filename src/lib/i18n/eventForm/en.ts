@@ -22,6 +22,9 @@ export const eventFormEn: EventFormDict = {
     yes: 'Yes',
     no: 'No',
     error_generic: 'Could not save. Check your connection and try again.',
+    resumed: 'You are back where you left off. What you filled in is saved.',
+    resumed_named: 'Continuing {nome}\'s registration where it stopped. What was filled in is saved.',
+    resumed_not_you: 'Not you? Start another registration',
   },
   cover: {
     dates: 'Dates',

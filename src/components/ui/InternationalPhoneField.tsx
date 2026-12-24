@@ -236,6 +236,9 @@ export function InternationalPhoneField({
         <input
           value={phone}
           onChange={e => handlePhoneChange(e.target.value)}
+          // Identifica o número visível para cópias locais de formulário
+          // (o name fica no input escondido, que não dispara digitação).
+          data-backup={phoneName ? `${phoneName}__visivel` : undefined}
           inputMode="numeric"
           required={required}
           pattern={phonePattern(countryIso)}

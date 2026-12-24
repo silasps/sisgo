@@ -25,6 +25,9 @@ export const eventFormPt = {
     yes: 'Sim',
     no: 'Não',
     error_generic: 'Não foi possível salvar. Confira sua conexão e tente de novo.',
+    resumed: 'Você voltou para onde tinha parado. O que já foi preenchido está guardado.',
+    resumed_named: 'Continuando a inscrição de {nome} de onde parou. O que já foi preenchido está guardado.',
+    resumed_not_you: 'Não é você? Começar outra inscrição',
   },
   cover: {
     dates: 'Datas',

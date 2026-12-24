@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { InternationalPhoneField } from '@/components/ui/InternationalPhoneField'
 import { Link2, Loader2, Plus, Trash2, Users } from 'lucide-react'
 import {
@@ -11,6 +11,7 @@ import type { DuplicateConflict, LinkCandidate } from '@/lib/school/eventFormSer
 import { conferirDuplicidadeEvento } from './actions'
 import { DuplicateBox } from './EtapaDados'
 import { everyoneLodges } from './Capa'
+import { useStateBackup } from './formBackup'
 import { AvailabilityNotice, categoryPlural, ChoiceCards, ContactLine, ErrorBox, SelectField, StepNav, StepTitle, TextField, tr } from './ui'
 import type { StepProps } from './types'
 
@@ -39,6 +40,12 @@ export function EtapaFamilia({ d, slug, token, data, config, pricing, busy, numb
   const [looking, setLooking] = useState<Record<string, boolean>>({})
   const requested = useRef<Record<string, string>>({})
   const hasSpouse = members.some(m => m.parentesco === 'conjuge')
+  // Familiares em edição (estado, não campos com name): cópia local até salvar a etapa.
+  const backup = useMemo(() => ({ modo, members }), [modo, members])
+  useStateBackup(token, 'familia', backup, saved => {
+    if (saved.modo === 'individual' || saved.modo === 'familia') setModo(saved.modo)
+    if (Array.isArray(saved.members)) setMembers(saved.members)
+  })
 
   // Assim que CPF e nascimento de um familiar estão completos, confere se
   // ele já tem inscrição neste evento — e, se for inscrição própria sozinha,

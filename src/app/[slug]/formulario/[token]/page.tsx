@@ -273,6 +273,8 @@ export default async function FormularioPage({ params, searchParams }: Props) {
               initialLang={pageLang}
               receiptOnly={receiptOnly}
               full={eventFull}
+              // Rascunho do link público (sem pré-inscrição): "Não é você?" começa outro.
+              newRegistrationUrl={!preform && escola && turma ? `/${slug}/escola/${escola.id}/turma/${turma.id}/matricula?nova=1` : null}
             />
           ) : (
           <FormularioInscricao

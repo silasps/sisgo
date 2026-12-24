@@ -148,7 +148,8 @@ function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPen
     { href: `/${slug}/presenca`,     label: 'Presença',         icon: 'presenca',      show: isManagement || is('secretaria') || is('hospitalidade') || isCozinha || is('lider_eted') || isObreiroEted || isLiderMinisterio || isObreiroMinisterio },
     { href: `/${slug}/escolas`,      label: escolasLabel,       icon: 'escolas',       show: isManagement || is('lider_eted') || isObreiroEted || hasSchoolLinks, alert: hasSchoolMessages },
     { href: `/${slug}/inscricoes`,   label: 'Inscrições',       icon: 'inscricoes',    show: isManagement || hasInscricoesScope },
-    { href: `/${slug}/checkin`,      label: 'Check-in',         icon: 'checkin',       show: hasCheckinAccess },
+    // Eventos: painel de inscrições + check-in + participantes de cada evento (credenciador vê só o check-in).
+    { href: `/${slug}/eventos`,      label: 'Eventos',          icon: 'checkin',       show: hasCheckinAccess },
     { href: `/${slug}/ministerios`,  label: ministeriosLabel,   icon: 'ministerios',   show: isManagement || isLiderMinisterio || isObreiroMinisterio || isHospitalidade || isCozinha || isManutencao || is('secretaria') || hasMinistryLinks, alert: hasMinistryMessages },
     { href: `/${slug}/reservas`,     label: 'Reservas',         icon: 'reservas',      show: canSeeReservas, alert: hasReservationsPending },
     { href: `/${slug}/hospedagem`,   label: 'Hospedagem',       icon: 'hospedagem',    show: canSeeHospedagem },
@@ -502,11 +503,11 @@ export default async function SlugLayout({ children, params }: Props) {
       sbAdmin.from('ministries').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).eq('active', true).then(r => r.count ?? 0),
     ])
     : Promise.resolve([0, 0])
-  // Check-in de evento: gestão, equipe da escola do evento ou credenciador
-  // marcado na turma, com evento acontecendo ou nos próximos dias.
+  // Menu "Eventos": gestão e equipe da escola de um evento ainda por vir (ou
+  // que acabou há pouco), ou credenciador marcado num evento próximo.
   const checkinAccessPromise = unitLinksPromise.then(async ([schools]) => {
-    const { listCheckinClasses } = await import('@/lib/events/checkinAccess')
-    return (await listCheckinClasses(sbAdmin, unitCtx, schools.map(sc => sc.id)).catch(() => [])).length > 0
+    const { listHubEvents } = await import('@/lib/events/eventHub')
+    return (await listHubEvents(sbAdmin, unitCtx, schools.map(sc => sc.id)).catch(() => [])).length > 0
   })
 
   // Cada aviso do menu é uma conta independente: vão todas juntas

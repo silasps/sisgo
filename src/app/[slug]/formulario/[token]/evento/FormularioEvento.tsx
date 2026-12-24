@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { LangSwitcher } from '@/components/ui/LangSwitcher'
@@ -23,17 +23,22 @@ import { EtapaSaude } from './EtapaSaude'
 import { EtapaTermos } from './EtapaTermos'
 import { TelaPagamento } from './TelaPagamento'
 import { TelaPixAutomatico } from './TelaPixAutomatico'
-import { AvailabilityNotice, ErrorBox } from './ui'
+import { AvailabilityNotice, ErrorBox, tr } from './ui'
+import { backupStepFields, clearStepBackup, useRestoreStepFields } from './formBackup'
 import type { EvFormData, EventInfo, Patch, StepId, StepProps } from './types'
 
 type Screen = StepId | 'capa' | 'pagamento' | 'enviado'
 
 // Formulário de inscrição de evento por blocos — ver lib/school/eventForm.ts.
 // Cada etapa salva no servidor ao avançar (salvarEtapaEvento), então a
-// pessoa pode fechar e voltar pelo mesmo link de onde parou.
+// pessoa pode fechar e voltar pelo mesmo link de onde parou: recarregar
+// abre direto na etapa em que parou (não na capa), e o que estava sendo
+// digitado na etapa aberta volta da cópia local (formBackup.ts). Reabrir o
+// link público no mesmo aparelho também volta para este rascunho (cookie
+// gravado em salvarEtapaEvento, lido na página /matricula).
 export function FormularioEvento({
   slug, token, config, pricing, event, initialStep, initialData, categoriesFull, packagesFull, contact,
-  pix, paymentInfo, automaticPix, lodgingGuidelines, eventInfo, eventInfoPdfUrl, initialLang, receiptOnly, full,
+  pix, paymentInfo, automaticPix, lodgingGuidelines, eventInfo, eventInfoPdfUrl, initialLang, receiptOnly, full, newRegistrationUrl,
 }: {
   slug: string
   token: string
@@ -57,6 +62,8 @@ export function FormularioEvento({
   receiptOnly: boolean
   /** Turma sem nenhuma vaga — a capa avisa em vez de deixar começar. */
   full: boolean
+  /** Link público que começa outra inscrição (ignora o rascunho lembrado neste aparelho). */
+  newRegistrationUrl: string | null
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -81,10 +88,16 @@ export function FormularioEvento({
 
   const [data, setData] = useState<EvFormData>(initialData)
   const steps = stepsFor(data)
+  const resuming = !!initialData.s1?.nome
+  const resumeStep = steps[Math.min(Math.max(initialStep, 1), steps.length) - 1] ?? 'dados'
+  // Rascunho já começado abre na etapa em que parou; sem vaga, a capa avisa antes.
+  const resumeDirect = resuming && !receiptOnly && !full
   const [screen, setScreen] = useState<Screen>(() => {
     if (receiptOnly) return 'pagamento'
-    return 'capa'
+    return resumeDirect ? resumeStep : 'capa'
   })
+  const [resumedNotice, setResumedNotice] = useState(resumeDirect)
+  const stepRef = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [names, setNames] = useState<string[]>([])
@@ -92,8 +105,9 @@ export function FormularioEvento({
   const [waitOffer, setWaitOffer] = useState<null | { resume: () => Promise<void> }>(null)
   const [waitlisted, setWaitlisted] = useState(false)
   const [sentWaitlist, setSentWaitlist] = useState(false)
-  const resuming = !!initialData.s1?.nome
-  const resumeStep = steps[Math.min(Math.max(initialStep, 1), steps.length) - 1] ?? 'dados'
+
+  // Etapa aberta: devolve o que estava digitado e não salvo (cópia local).
+  useRestoreStepFields(stepRef, token, screen)
 
   const price = priceForFormData(config, pricing, data)
   const paymentRequired = price.total > 0 && (automaticPix || !!pix || !!paymentInfo) && !waitlisted
@@ -108,6 +122,8 @@ export function FormularioEvento({
   function go(next: Screen) {
     setError('')
     setWaitOffer(null)
+    setResumedNotice(false)
+    if (next === 'enviado') clearStepBackup(token)
     setScreen(next)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -195,6 +211,7 @@ export function FormularioEvento({
       const isLast = index === nextSteps.length - 1
       const saved = await saveWithRetry(patchWithLang, isLast ? index + 1 : index + 2)
       if ('error' in saved) { setError(saved.error ?? d.nav.error_generic); return }
+      clearStepBackup(token, stepId)
       setData(merged)
       const proceed = async () => {
         if (isLast) await submitFinal(merged)
@@ -270,11 +287,26 @@ export function FormularioEvento({
     onSave: (patch, opts) => saveStep(screen, patch, opts),
   }
 
+  const firstName = (data.s1?.nome ?? '').trim().split(' ')[0]
+
   return (
     <div>
       {header}
-      {/* key: cada etapa monta do zero com os dados salvos (defaultValue). */}
-      <div key={screen}>
+      {resumedNotice && (
+        <div className="mb-5 rounded-xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
+          <p>{newRegistrationUrl && firstName ? tr(d.nav.resumed_named, { nome: firstName }) : d.nav.resumed}</p>
+          {newRegistrationUrl && (
+            <a href={newRegistrationUrl} className="mt-1 inline-block text-xs font-semibold text-indigo-700 underline hover:text-indigo-900">
+              {d.nav.resumed_not_you}
+            </a>
+          )}
+        </div>
+      )}
+      {/* key: cada etapa monta do zero com os dados salvos (defaultValue).
+          onInput/onChange: cópia local do que está sendo digitado (formBackup.ts). */}
+      <div key={screen} ref={stepRef}
+        onInput={() => backupStepFields(stepRef.current, token, screen)}
+        onChange={() => backupStepFields(stepRef.current, token, screen)}>
         {screen === 'dados' && <EtapaDados {...common} />}
         {screen === 'familia' && <EtapaFamilia {...common} />}
         {screen === 'pacote' && <EtapaPacote {...common} />}
