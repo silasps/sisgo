@@ -6,6 +6,7 @@ import { GraduationCap, Award } from 'lucide-react'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 import { HEALTH_ROLES } from '@/lib/auth/permissions'
 import { participantNoun } from '@/lib/schools'
+import { atualizarSituacaoParticipante } from '../../actions'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 
 type Props = { params: Promise<{ slug: string; id: string; classId: string }> }
@@ -15,20 +16,6 @@ const STATUS_LABEL: Record<string, { label: string; color: string }> = {
   trancado:   { label: 'Trancado',   color: 'bg-yellow-50 text-yellow-700' },
   concluido:  { label: 'Concluído',  color: 'bg-blue-50 text-blue-700' },
   reprovado:  { label: 'Reprovado',  color: 'bg-red-50 text-red-700' },
-}
-
-async function updateStatus(formData: FormData) {
-  'use server'
-  const { createAdminClient: adm } = await import('@/lib/supabase/admin')
-  const { revalidatePath } = await import('next/cache')
-  const db = adm()
-  const classStudentId = formData.get('class_student_id') as string
-  const status = formData.get('status') as string
-  await db.from('class_students').update({ status }).eq('id', classStudentId)
-  const slugParam = formData.get('slug') as string
-  const schoolId = formData.get('school_id') as string
-  const classId = formData.get('class_id') as string
-  revalidatePath(`/${slugParam}/escolas/${schoolId}/turmas/${classId}/alunos`)
 }
 
 export default async function AlunosTurmaPage({ params }: Props) {
@@ -71,32 +58,32 @@ export default async function AlunosTurmaPage({ params }: Props) {
   const ativos = rows.filter(r => r.status === 'ativo').length
   const concluidos = rows.filter(r => r.status === 'concluido').length
 
+  // Participante = quem já foi aprovado. Quem ainda está em análise ou na
+  // lista de espera aparece aqui só como contagem, com o caminho para a
+  // lista de inscrições já filtrada nesta turma — a tela nunca fica
+  // "zerada" sem dizer por quê.
+  const { data: appRows } = await db.from('school_applications')
+    .select('status, group_role, lista:form_data->ev->lista_espera, school_interest_forms(status)')
+    .eq('class_id', classId).in('status', ['enviado', 'em_analise'])
+  const pendingApps = ((appRows ?? []) as unknown as { status: string; group_role: string | null; lista: unknown; school_interest_forms: { status: string } | null }[])
+    .filter(a => !['descartado', 'excluido', 'convertido'].includes(a.school_interest_forms?.status ?? ''))
+  const waitlisted = pendingApps.filter(a => !!a.lista).length
+  const inReview = pendingApps.length - waitlisted
+  const isEvent = escola.school_type === 'evento'
+  const inscricoesHref = isEvent ? `/${slug}/eventos/${classId}` : `/${slug}/inscricoes?turma=${classId}`
+
   return (
     <>
       <main className="p-4 md:p-6 space-y-4">
 
-        <nav className="text-xs text-gray-400 flex items-center gap-1 flex-wrap">
-          <Link href={`/${slug}/escolas`} className="hover:text-gray-700">Escolas</Link>
-          <span>/</span>
-          <Link href={`/${slug}/escolas/${id}`} className="hover:text-gray-700">{escola.name}</Link>
-          <span>/</span>
-          <Link href={`/${slug}/escolas/${id}/turmas/${classId}`} className="hover:text-gray-700">{turma.name}</Link>
-          <span>/</span>
-          <span className="text-gray-600 font-medium">{participantNoun(escola.school_type, { plural: true })}</span>
-        </nav>
-
-        <div className="flex gap-2 flex-wrap">
-          <Link
-            href={`/${slug}/escolas/${id}/turmas/${classId}`}
-            className="px-3 py-1.5 text-xs font-medium text-gray-500 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-          >
-            ← Voltar à turma
-          </Link>
-          <Link
-            href={`/${slug}/escolas/${id}/turmas/${classId}/presencas`}
-            className="px-3 py-1.5 text-xs font-medium text-brand-600 border border-brand-200 rounded-lg hover:bg-brand-50 transition-colors"
-          >
-            Ver presenças
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm">
+          <p className="text-gray-600">
+            Aqui ficam os {nounPluralLower} <strong className="text-gray-900">aprovados</strong>.
+            {inReview > 0 && <> <strong className="text-blue-700">{inReview}</strong> {inReview === 1 ? 'inscrição está' : 'inscrições estão'} em análise.</>}
+            {waitlisted > 0 && <> <strong className="text-amber-700">{waitlisted}</strong> na lista de espera.</>}
+          </p>
+          <Link href={inscricoesHref} className="shrink-0 text-xs font-semibold text-brand-600 hover:text-brand-800">
+            {isEvent ? 'Abrir painel de inscrições →' : 'Ver inscrições desta turma →'}
           </Link>
         </div>
 
@@ -116,8 +103,12 @@ export default async function AlunosTurmaPage({ params }: Props) {
         {!rows.length ? (
           <div className="bg-white rounded-xl border border-dashed border-gray-300 p-10 text-center">
             <GraduationCap size={32} className="text-gray-200 mx-auto mb-3" />
-            <p className="text-gray-400 text-sm">Nenhum {nounLower} nesta turma ainda.</p>
-            <p className="text-xs text-gray-400 mt-1">Aprovações em Inscrições adicionam {nounPluralLower} aqui.</p>
+            <p className="text-gray-500 text-sm">Nenhum {nounLower} aprovado nesta turma ainda.</p>
+            <p className="text-xs text-gray-400 mt-1">
+              {inReview + waitlisted > 0
+                ? <>Há {inReview + waitlisted} {inReview + waitlisted === 1 ? 'inscrição aguardando' : 'inscrições aguardando'}: ao aprovar, a pessoa aparece aqui. <Link href={inscricoesHref} className="font-semibold text-brand-600 hover:text-brand-800">Ver inscrições</Link></>
+                : <>Ao aprovar uma inscrição, a pessoa aparece aqui.</>}
+            </p>
           </div>
         ) : (
           <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
@@ -156,7 +147,7 @@ export default async function AlunosTurmaPage({ params }: Props) {
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-2">
                           {r.status === 'ativo' && (
-                            <form action={updateStatus}>
+                            <form action={atualizarSituacaoParticipante}>
                               <input type="hidden" name="class_student_id" value={r.id} />
                               <input type="hidden" name="status" value="concluido" />
                               <input type="hidden" name="slug" value={slug} />

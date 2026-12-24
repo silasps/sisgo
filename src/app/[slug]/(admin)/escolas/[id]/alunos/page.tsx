@@ -11,6 +11,7 @@ import { EnviarFormularioAlunoDiretoButton } from '@/components/inscricoes/Envia
 import { getOrCreateShortLink } from '@/lib/shortLinks'
 import { ensureSchoolSlug } from '@/lib/school/schoolSlug'
 import { participantNoun } from '@/lib/schools'
+import { atualizarSituacaoParticipante } from '../turmas/actions'
 
 type Props = { params: Promise<{ slug: string; id: string }> }
 
@@ -19,19 +20,6 @@ const STATUS_LABEL: Record<string, { label: string; color: string }> = {
   trancado:   { label: 'Trancado',   color: 'bg-yellow-50 text-yellow-700' },
   concluido:  { label: 'Concluído',  color: 'bg-blue-50 text-blue-700' },
   reprovado:  { label: 'Reprovado',  color: 'bg-red-50 text-red-700' },
-}
-
-async function updateStatus(formData: FormData) {
-  'use server'
-  const { createAdminClient: adm } = await import('@/lib/supabase/admin')
-  const { revalidatePath } = await import('next/cache')
-  const db = adm()
-  const classStudentId = formData.get('class_student_id') as string
-  const status = formData.get('status') as string
-  await db.from('class_students').update({ status }).eq('id', classStudentId)
-  const slugParam = formData.get('slug') as string
-  const schoolId = formData.get('school_id') as string
-  revalidatePath(`/${slugParam}/escolas/${schoolId}/alunos`)
 }
 
 // Consolida os alunos de TODAS as turmas da escola numa lista só — antes só
@@ -126,6 +114,17 @@ export default async function EscolaAlunosPage({ params }: Props) {
   const ativos = rows.filter(r => r.status === 'ativo').length
   const concluidos = rows.filter(r => r.status === 'concluido').length
 
+  // Participante = quem já foi aprovado. Quem ainda aguarda aparece como
+  // contagem, com o caminho para Inscrições já filtrada nesta escola.
+  const { data: appRows } = await db.from('school_applications')
+    .select('lista:form_data->ev->lista_espera, school_interest_forms(status)')
+    .eq('school_id', id).in('status', ['enviado', 'em_analise'])
+  const pendingApps = ((appRows ?? []) as unknown as { lista: unknown; school_interest_forms: { status: string } | null }[])
+    .filter(a => !['descartado', 'excluido', 'convertido'].includes(a.school_interest_forms?.status ?? ''))
+  const waitlisted = pendingApps.filter(a => !!a.lista).length
+  const inReview = pendingApps.length - waitlisted
+  const inscricoesHref = escolaPublic?.school_type === 'evento' ? `/${slug}/eventos?todos=1` : `/${slug}/inscricoes?unidade=escola:${id}`
+
   return (
     <main className="p-4 md:p-6 space-y-4">
       {(canWrite || isLiderEted) && (
@@ -138,6 +137,17 @@ export default async function EscolaAlunosPage({ params }: Props) {
           />
         </div>
       )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm">
+        <p className="text-gray-600">
+          Aqui ficam os {nounPluralLower} <strong className="text-gray-900">aprovados</strong> de todas as turmas.
+          {inReview > 0 && <> <strong className="text-blue-700">{inReview}</strong> {inReview === 1 ? 'inscrição está' : 'inscrições estão'} em análise.</>}
+          {waitlisted > 0 && <> <strong className="text-amber-700">{waitlisted}</strong> na lista de espera.</>}
+        </p>
+        <Link href={inscricoesHref} className="shrink-0 text-xs font-semibold text-brand-600 hover:text-brand-800">
+          Ver inscrições desta escola →
+        </Link>
+      </div>
 
       <div className="grid grid-cols-3 gap-3 animate-stagger">
         {[
@@ -155,8 +165,12 @@ export default async function EscolaAlunosPage({ params }: Props) {
       {!rows.length ? (
         <div className="bg-white rounded-xl border border-dashed border-gray-300 p-10 text-center">
           <GraduationCap size={32} className="text-gray-200 mx-auto mb-3" />
-          <p className="text-gray-400 text-sm">Nenhum {nounLower} matriculado ainda.</p>
-          <p className="text-xs text-gray-400 mt-1">Aprovações em Inscrições adicionam {nounPluralLower} aqui.</p>
+          <p className="text-gray-500 text-sm">Nenhum {nounLower} aprovado ainda.</p>
+          <p className="text-xs text-gray-400 mt-1">
+            {inReview + waitlisted > 0
+              ? <>Há {inReview + waitlisted} {inReview + waitlisted === 1 ? 'inscrição aguardando' : 'inscrições aguardando'}: ao aprovar, a pessoa aparece aqui. <Link href={inscricoesHref} className="font-semibold text-brand-600 hover:text-brand-800">Ver inscrições</Link></>
+              : <>Ao aprovar uma inscrição, a pessoa aparece aqui.</>}
+          </p>
         </div>
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
@@ -201,7 +215,7 @@ export default async function EscolaAlunosPage({ params }: Props) {
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
                         {r.status === 'ativo' && (
-                          <form action={updateStatus}>
+                          <form action={atualizarSituacaoParticipante}>
                             <input type="hidden" name="class_student_id" value={r.id} />
                             <input type="hidden" name="status" value="concluido" />
                             <input type="hidden" name="slug" value={slug} />

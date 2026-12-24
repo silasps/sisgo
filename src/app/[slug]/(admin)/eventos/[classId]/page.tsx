@@ -1,6 +1,6 @@
 import { notFound, redirect } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
-import { FileText, QrCode, Settings2, Ticket, Users } from 'lucide-react'
+import { Ticket } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
@@ -15,6 +15,8 @@ import type { FormConfig } from '@/lib/school/formConfig'
 import type { ReceiptCheck } from '@/lib/payments/receiptCheck'
 import { ContactButtons } from '@/components/inscricoes/ContactButtons'
 import { CopyEnrollLink } from './CopyEnrollLink'
+import { WorkspaceTabBar } from '@/components/layout/WorkspaceTabBar'
+import { classTabs } from '@/lib/classTabs'
 
 type Props = { params: Promise<{ slug: string; classId: string }> }
 
@@ -149,15 +151,11 @@ export default async function EventoPainelPage({ params }: Props) {
     { label: 'Check-in', value: `${checkins ?? 0}/${tickets ?? 0}`, hint: 'hoje / ingressos' },
   ]
 
-  const actions = [
-    { href: links.checkin, label: 'Abrir check-in', icon: QrCode },
-    { href: links.participantes, label: 'Participantes aprovados', icon: Users },
-    { href: links.ingressos, label: 'Ingressos e credenciadores', icon: Ticket },
-    { href: links.formulario, label: 'Formulário do evento', icon: FileText },
-    { href: links.configurar, label: 'Configurar evento', icon: Settings2 },
-  ]
-
   return (
+    <>
+    {/* Mesmas abas da edição em Escolas (lib/classTabs): check-in,
+        participantes, formulário e configuração a um toque daqui. */}
+    <WorkspaceTabBar variant="sub" title={school.name === turma.name ? turma.name : `${school.name} — ${turma.name}`} tabs={classTabs(slug, turma.school_id, classId, 'evento')} />
     <main className="p-4 md:p-6 max-w-4xl mx-auto space-y-5">
       <div>
         <Link href={`/${slug}/eventos?todos=1`} className="text-xs text-gray-400 hover:text-gray-700">← Todos os eventos</Link>
@@ -172,13 +170,11 @@ export default async function EventoPainelPage({ params }: Props) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {actions.map(a => (
-          <Link key={a.label} href={a.href}
-            className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white p-3 text-sm font-semibold text-gray-700 hover:border-brand-300 hover:bg-brand-50/40">
-            <a.icon className="size-5 shrink-0 text-brand-600" /> {a.label}
-          </Link>
-        ))}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <Link href={links.ingressos}
+          className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white p-3 text-sm font-semibold text-gray-700 hover:border-brand-300 hover:bg-brand-50/40">
+          <Ticket className="size-5 shrink-0 text-brand-600" /> Ingressos e credenciadores
+        </Link>
         {turma.registrations_open && <CopyEnrollLink path={enrollPath} shortUrl={shortUrl} />}
       </div>
 
@@ -263,5 +259,6 @@ export default async function EventoPainelPage({ params }: Props) {
         )}
       </section>
     </main>
+    </>
   )
 }

@@ -9,12 +9,15 @@ import { SubmitButton } from '@/components/ui/SubmitButton'
 
 type Props = {
   params: Promise<{ slug: string }>
-  searchParams: Promise<{ ministry_id?: string }>
+  searchParams: Promise<{ ministry_id?: string; tipo?: string }>
 }
 
 export default async function NovaEscolaPage({ params, searchParams }: Props) {
   const { slug } = await params
-  const { ministry_id: ministryId } = await searchParams
+  const { ministry_id: ministryId, tipo } = await searchParams
+  // "Novo evento" (em /eventos) chega aqui com ?tipo=evento: mesmo cadastro,
+  // já com a categoria marcada e os textos falando de evento.
+  const isEvent = tipo === 'evento'
 
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -140,10 +143,10 @@ export default async function NovaEscolaPage({ params, searchParams }: Props) {
 
   return (
     <>
-      <Header title="Nova escola" />
+      <Header title={isEvent ? 'Novo evento' : 'Nova escola'} backHref={isEvent ? `/${slug}/eventos?todos=1` : `/${slug}/escolas`} />
       <main className="p-4 md:p-6">
         <form action={createSchool} className="bg-white rounded-xl border border-gray-200 p-6 max-w-lg mx-auto space-y-4">
-          <p className="text-sm text-gray-500">Preencha os dados básicos para criar a escola. Você poderá editar todos os detalhes na próxima etapa.</p>
+          <p className="text-sm text-gray-500">Preencha os dados básicos para criar {isEvent ? 'o evento' : 'a escola'}. Você poderá editar todos os detalhes na próxima etapa{isEvent ? ', e depois criar a edição (data e vagas) na aba Edições' : ''}.</p>
 
           {linkedMinistry && (
             <div className="bg-indigo-50 border border-indigo-100 rounded-lg px-3 py-2 text-xs text-indigo-700">
@@ -154,11 +157,12 @@ export default async function NovaEscolaPage({ params, searchParams }: Props) {
           )}
 
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Nome da escola *</label>
-            <input name="name" required defaultValue={linkedMinistry?.name ?? ''} placeholder="Ex: Escola de Treinamento e Discipulado"
+            <label className="block text-xs font-medium text-gray-500 mb-1">{isEvent ? 'Nome do evento *' : 'Nome da escola *'}</label>
+            <input name="name" required defaultValue={linkedMinistry?.name ?? ''} placeholder={isEvent ? 'Ex: Conferência de Missões' : 'Ex: Escola de Treinamento e Discipulado'}
               className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-400" />
           </div>
 
+          {isEvent ? <input type="hidden" name="school_type" value="evento" /> : (
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Categoria</label>
             <select name="school_type" defaultValue="eted"
@@ -167,10 +171,11 @@ export default async function NovaEscolaPage({ params, searchParams }: Props) {
             </select>
             <p className="text-[11px] text-gray-400 mt-1">Define o formato do formulário de inscrição — não aparece pro candidato.</p>
           </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Nome do tipo *</label>
-            <input name="type_name" required list="type-name-suggestions" placeholder="Ex: ETED, Curso Técnico, Pós-graduação..."
+            <input name="type_name" required list="type-name-suggestions" defaultValue={isEvent ? 'Evento' : undefined} placeholder="Ex: ETED, Curso Técnico, Pós-graduação..."
               className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-400" />
             <datalist id="type-name-suggestions">
               {existingTypeNames.map(name => <option key={name} value={name} />)}
@@ -180,12 +185,12 @@ export default async function NovaEscolaPage({ params, searchParams }: Props) {
 
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Descrição rápida</label>
-            <input name="subtitle" placeholder="Uma frase que resume o propósito da escola"
+            <input name="subtitle" placeholder={isEvent ? 'Uma frase que resume o evento' : 'Uma frase que resume o propósito da escola'}
               className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-400" />
           </div>
 
           <div className="flex justify-end gap-3 pt-2">
-            <Link href={`/${slug}/escolas`}
+            <Link href={isEvent ? `/${slug}/eventos?todos=1` : `/${slug}/escolas`}
               className="px-5 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
               Cancelar
             </Link>

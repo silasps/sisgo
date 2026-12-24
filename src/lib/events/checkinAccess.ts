@@ -58,18 +58,3 @@ export async function canCheckInClass(db: AdminClient, ctx: UnitAccessContext, c
   const { data: staff } = await db.from('class_checkin_staff').select('id').eq('class_id', classId).eq('user_id', ctx.userId).maybeSingle()
   return !!staff
 }
-
-/** Eventos (na janela) em que a pessoa pode fazer check-in — alimenta o menu e a tela /checkin. */
-export async function listCheckinClasses(
-  db: AdminClient,
-  ctx: UnitAccessContext,
-  mySchoolIds?: string[],
-): Promise<CheckinClass[]> {
-  const classes = await eventClassesInWindow(db, ctx.orgId)
-  if (classes.length === 0) return []
-  if (isManagementRole(ctx.role)) return classes
-  const schoolIds = new Set(mySchoolIds ?? (await getMySchools(ctx)).map(s => s.id))
-  const { data: staffRows } = await db.from('class_checkin_staff').select('class_id').eq('user_id', ctx.userId).in('class_id', classes.map(c => c.id))
-  const staffClassIds = new Set((staffRows ?? []).map(r => r.class_id))
-  return classes.filter(c => schoolIds.has(c.school_id) || staffClassIds.has(c.id))
-}

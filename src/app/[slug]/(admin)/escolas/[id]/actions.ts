@@ -168,6 +168,10 @@ export async function cancelSchoolObreiroRequest(requestId: string) {
 }
 
 export async function toggleTurmaActive(classId: string, active: boolean) {
+  // Só quem lidera a escola da turma (ou a gestão) — antes qualquer pessoa
+  // logada conseguia chamar a action com um id qualquer.
+  const { leadSchoolOfClass } = await import('@/lib/school/classAccess')
+  if (!(await leadSchoolOfClass(classId))) return
   const sb = createAdminClient()
   await sb.from('school_classes').update({ active: !active }).eq('id', classId)
 }

@@ -70,23 +70,6 @@ export default async function PresencasTurmaPage({ params, searchParams }: Props
     <>
       <main className="p-4 md:p-6 space-y-4 max-w-xl mx-auto">
 
-        <nav className="text-xs text-gray-400 flex items-center gap-1 flex-wrap">
-          <Link href={`/${slug}/escolas`} className="hover:text-gray-700">Escolas</Link>
-          <span>/</span>
-          <Link href={`/${slug}/escolas/${id}`} className="hover:text-gray-700">{escola.name}</Link>
-          <span>/</span>
-          <Link href={`/${slug}/escolas/${id}/turmas/${classId}`} className="hover:text-gray-700">{turma.name}</Link>
-          <span>/</span>
-          <span className="text-gray-600 font-medium">Presenças</span>
-        </nav>
-
-        <Link
-          href={`/${slug}/escolas/${id}/turmas/${classId}/alunos`}
-          className="inline-flex px-3 py-1.5 text-xs font-medium text-gray-500 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-        >
-          ← Voltar para alunos
-        </Link>
-
         {/* Date selector */}
         <div className="bg-white rounded-xl border border-gray-200 p-4">
           <label className="block text-xs font-medium text-gray-500 mb-2">Data da aula</label>

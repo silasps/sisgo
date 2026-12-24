@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { useFormStatus } from 'react-dom'
-import { Search, ClipboardList, Mail, MessageCircle, ChevronDown, Link2, Loader2, RefreshCw } from 'lucide-react'
+import { Search, ClipboardList, Mail, MessageCircle, ChevronDown, Link2, Loader2, RefreshCw, X } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { RecusarModal, ExcluirModal } from './RecusarModal'
 import { DisponibilizarFormularioButton } from './DisponibilizarFormularioButton'
@@ -131,6 +131,8 @@ type Props = {
   allowedSchoolIds: string[] | null
   quota: { exceeded: boolean; dailyExceeded: boolean }
   initialQuery: string
+  /** Filtro de contexto vindo da URL (?unidade=escola:<id>|ministerio:<id> ou ?turma=<id>), já resolvido no servidor. */
+  scope?: { classId: string | null; schoolIds: string[]; ministryIds: string[]; label: string; backHref: string } | null
   updateStatus: (formData: FormData) => Promise<void>
   recusar: (formData: FormData) => Promise<void>
   aprovar: (formData: FormData) => Promise<void>
@@ -551,6 +553,7 @@ export function InscricoesList({
   allowedSchoolIds,
   quota,
   initialQuery,
+  scope,
   updateStatus,
   recusar,
   aprovar,
@@ -569,6 +572,17 @@ export function InscricoesList({
   solicitarTransferenciaObreiro,
 }: Props) {
   const searchParams = useSearchParams()
+  const inScope = (i: InscricaoItem) => {
+    if (!scope) return true
+    if (scope.classId) return i.classId === scope.classId
+    return (!!i.schoolId && scope.schoolIds.includes(i.schoolId)) || (!!i.ministryId && scope.ministryIds.includes(i.ministryId))
+  }
+  const scopeClearHref = (() => {
+    const p = new URLSearchParams(searchParams.toString())
+    p.delete('unidade'); p.delete('turma'); p.delete('highlight')
+    const qs = p.toString()
+    return `/${slug}/inscricoes${qs ? `?${qs}` : ''}`
+  })()
   // ?tab=todas (links antigos, busca global) ou sem tab: abre na trilha do
   // item destacado/buscado; senão em Alunos se houver aluno em andamento.
   const [tab, setTab] = useState(() => {
@@ -576,9 +590,10 @@ export function InscricoesList({
     if (initialTab === 'aluno' || initialTab === 'obreiro') return initialTab
     const hl = searchParams.get('highlight')
     const q = initialQuery.toLowerCase()
-    const hit = items.find(i => i.id === hl) ?? (q ? items.find(i => i.nome.toLowerCase().includes(q)) : undefined)
+    const pool = items.filter(inScope)
+    const hit = pool.find(i => i.id === hl) ?? (q ? pool.find(i => i.nome.toLowerCase().includes(q)) : undefined)
     if (hit) return trackOf(hit)
-    return items.some(i => trackOf(i) === 'aluno' && !isFinalizado(i.status)) ? 'aluno' : 'obreiro'
+    return pool.some(i => trackOf(i) === 'aluno' && !isFinalizado(i.status)) ? 'aluno' : 'obreiro'
   })
   const [etapa, setEtapa] = useState(initialEtapa)
   const [showLinks, setShowLinks] = useState(false)
@@ -661,7 +676,7 @@ export function InscricoesList({
     return false
   }
 
-  const visibleItems = items.filter(i => !hiddenIds.has(i.id))
+  const visibleItems = items.filter(i => !hiddenIds.has(i.id) && inScope(i))
   const tabEtapaFiltered = visibleItems.filter(i => matchesTipo(i, tab) && matchesEtapa(i, etapa))
   const filtered = tabEtapaFiltered.filter(i =>
     !query ||
@@ -708,6 +723,14 @@ export function InscricoesList({
 
   return (
     <div className="space-y-4">
+      {scope && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-200 bg-brand-50/60 px-3 py-2 text-sm">
+          <span className="text-brand-800">Mostrando só: <Link href={scope.backHref} className="font-semibold underline-offset-2 hover:underline" title="Voltar para lá">{scope.label}</Link></span>
+          <Link href={scopeClearHref} className="ml-auto inline-flex items-center gap-1 rounded-full border border-brand-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-brand-700 hover:bg-brand-100">
+            <X size={12} aria-hidden /> Ver todas
+          </Link>
+        </div>
+      )}
       {/* Tabs: tipo de pessoa (quem) — some se só houver um tipo possível (ex: líder de ministério só vê obreiros) */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         {visibleTipoTabs.length > 1 && (

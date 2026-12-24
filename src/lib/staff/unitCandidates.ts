@@ -132,7 +132,7 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
     if (!hospByApp.has(h.staff_application_id)) hospByApp.set(h.staff_application_id, h.status)
   }
 
-  const href = (id: string) => `/${slug}/inscricoes?highlight=${id}`
+  const href = (id: string) => `/${slug}/inscricoes?highlight=${id}&unidade=${unit.type === 'school' ? 'escola' : 'ministerio'}:${unit.id}`
   const out: UnitCandidate[] = []
 
   for (const { r, appRow } of interests) {

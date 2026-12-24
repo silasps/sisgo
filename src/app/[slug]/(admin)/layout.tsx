@@ -503,9 +503,15 @@ export default async function SlugLayout({ children, params }: Props) {
       sbAdmin.from('ministries').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).eq('active', true).then(r => r.count ?? 0),
     ])
     : Promise.resolve([0, 0])
-  // Menu "Eventos": gestão e equipe da escola de um evento ainda por vir (ou
-  // que acabou há pouco), ou credenciador marcado num evento próximo.
-  const checkinAccessPromise = unitLinksPromise.then(async ([schools]) => {
+  // Menu "Eventos" (área própria — evento não aparece mais em Escolas): a
+  // gestão sempre; quem é da equipe de algum evento cadastrado; e o
+  // credenciador marcado num evento próximo.
+  const checkinAccessPromise = isManagementForLabels ? Promise.resolve(true) : unitLinksPromise.then(async ([schools]) => {
+    if (schools.length > 0) {
+      const { count } = await sbAdmin.from('schools').select('id', { count: 'exact', head: true })
+        .in('id', schools.map(sc => sc.id)).eq('school_type', 'evento')
+      if ((count ?? 0) > 0) return true
+    }
     const { listHubEvents } = await import('@/lib/events/eventHub')
     return (await listHubEvents(sbAdmin, unitCtx, schools.map(sc => sc.id)).catch(() => [])).length > 0
   })

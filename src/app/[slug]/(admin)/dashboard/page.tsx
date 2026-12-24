@@ -629,7 +629,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
     supabase.from('people').select('*', { count: 'exact', head: true }).eq('organization_id', orgId),
     supabase.from('staff_profiles').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('active', true),
     supabase.from('student_profiles').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('active', true),
-    supabase.from('schools').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('active', true),
+    supabase.from('schools').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('active', true).neq('school_type', 'evento'),
     supabase.from('ministries').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('active', true),
     sbAdmin.from('school_interest_forms').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).not('status', 'in', FINALIZED_INSCRICAO_FILTER),
     supabase.from('staff_applications').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).in('status', ['pendente', 'em_analise']),
@@ -640,8 +640,9 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
     sbAdmin.from('reservations').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('status', 'pendente'),
     supabase
       .from('school_classes')
-      .select('id, school_id, name, year, semester, starts_at, ends_at, max_students, schools!inner(name, organization_id)')
+      .select('id, school_id, name, year, semester, starts_at, ends_at, max_students, schools!inner(name, organization_id, school_type)')
       .eq('schools.organization_id', orgId)
+      .neq('schools.school_type', 'evento')
       .gte('ends_at', today)
       .order('starts_at', { ascending: true })
       .limit(5),

@@ -1,9 +1,12 @@
 import { notFound, redirect } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
-import { ClipboardList, QrCode, Settings2, Users } from 'lucide-react'
+import { ClipboardList, Plus, QrCode, Settings2, Users } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
+import { isManagementRole } from '@/lib/auth/permissions'
+import { getMySchools } from '@/lib/auth/unit-access'
+import { canCreateSchool } from '@/lib/auth/school-access'
 import { eventLinks, listHubEvents } from '@/lib/events/eventHub'
 import { eventDatesLabel } from '@/lib/events/tickets'
 
@@ -25,7 +28,22 @@ export default async function EventosPage({ params, searchParams }: Props) {
   const { data: org } = await db.from('organizations').select('id').eq('slug', slug).maybeSingle()
   if (!org) notFound()
   const { role, preview } = await getCurrentOrganizationRole(supabase, user.id, org.id)
-  const events = await listHubEvents(db, { userId: user.id, orgId: org.id, role, preview })
+  const ctx = { userId: user.id, orgId: org.id, role, preview }
+  const isManagement = isManagementRole(role)
+  const [events, mySchools, canCreate] = await Promise.all([
+    listHubEvents(db, ctx),
+    isManagement ? Promise.resolve(null) : getMySchools(ctx),
+    canCreateSchool(supabase, user.id, org.id, role),
+  ])
+
+  // Todos os eventos cadastrados (inclusive sem edição marcada ou já
+  // passados): evento é área própria e não aparece mais em Escolas, então
+  // é daqui que se chega a ele.
+  let unitsQuery = db.from('schools').select('id, name, active, school_classes(id, starts_at, active)')
+    .eq('organization_id', org.id).eq('school_type', 'evento').order('name')
+  if (mySchools) unitsQuery = unitsQuery.in('id', mySchools.map(s => s.id).concat('00000000-0000-0000-0000-000000000000'))
+  const { data: unitRows } = await unitsQuery
+  const units = ((unitRows ?? []) as unknown as { id: string; name: string; active: boolean; school_classes: { id: string; starts_at: string | null; active: boolean }[] }[])
 
   if (events.length === 1 && todos !== '1') {
     const links = eventLinks(slug, events[0])
@@ -50,13 +68,22 @@ export default async function EventosPage({ params, searchParams }: Props) {
 
   return (
     <main className="p-4 md:p-6 max-w-3xl mx-auto space-y-4">
-      <div>
-        <h1 className="text-xl font-bold text-gray-900">Eventos</h1>
-        <p className="text-sm text-gray-500 mt-1">Tudo de cada evento a um clique: inscrições, check-in, participantes e configuração.</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-gray-900">Eventos</h1>
+          <p className="text-sm text-gray-500 mt-1">Tudo de cada evento a um clique: inscrições, check-in, participantes e configuração.</p>
+        </div>
+        {canCreate && (
+          <Link href={`/${slug}/escolas/nova?tipo=evento`} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600">
+            <Plus className="size-4" /> Novo evento
+          </Link>
+        )}
       </div>
+      {events.length > 0 && <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-400">Acontecendo e por vir</h2>}
       {events.length === 0 ? (
         <p className="text-sm text-gray-500 bg-white rounded-xl border border-gray-200 p-5">
           Nenhum evento acontecendo ou por vir que você acompanhe.
+          {units.length > 0 && ' Os eventos cadastrados estão logo abaixo — abra um para marcar a próxima edição.'}
         </p>
       ) : (
         <ul className="space-y-3">
@@ -104,6 +131,29 @@ export default async function EventosPage({ params, searchParams }: Props) {
             )
           })}
         </ul>
+      )}
+
+      {units.length > 0 && (
+        <section className="space-y-2 pt-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-400">Eventos cadastrados</h2>
+          <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
+            {units.map(u => {
+              const editions = u.school_classes.length
+              return (
+                <li key={u.id}>
+                  <Link href={`/${slug}/escolas/${u.id}`} className="flex items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-gray-50">
+                    <span className="min-w-0">
+                      <span className="font-medium text-gray-900">{u.name}</span>
+                      {!u.active && <span className="ml-2 rounded-full bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-500">Inativo</span>}
+                      <span className="block text-xs text-gray-500">{editions === 0 ? 'Nenhuma edição ainda' : editions === 1 ? '1 edição' : `${editions} edições`}</span>
+                    </span>
+                    <span className="shrink-0 text-xs font-semibold text-brand-600">Abrir →</span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
       )}
     </main>
   )

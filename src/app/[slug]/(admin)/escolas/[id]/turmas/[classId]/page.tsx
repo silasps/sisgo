@@ -159,14 +159,6 @@ export default async function EditarTurmaPage({ params, searchParams }: Props) {
     <>
       <main className="p-4 md:p-6 space-y-6">
 
-        <nav className="text-xs text-gray-400 flex items-center gap-1">
-          <Link href={`/${slug}/escolas`} className="hover:text-gray-700">Escolas</Link>
-          <span>/</span>
-          <Link href={`/${slug}/escolas/${id}`} className="hover:text-gray-700">{escola.name}</Link>
-          <span>/</span>
-          <span className="text-gray-600">{turma.name}</span>
-        </nav>
-
         {!formConfigConfirmed && !usesEventForm && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-amber-700 uppercase tracking-wide">
@@ -183,24 +175,7 @@ export default async function EditarTurmaPage({ params, searchParams }: Props) {
         )}
 
         <div className="flex gap-2 flex-wrap">
-          <Link
-            href={usesEventForm ? `/${slug}/escolas/${id}/formulario-evento` : `/${slug}/escolas/${id}/turmas/${classId}/formulario`}
-            className="px-3 py-1.5 text-xs font-medium text-indigo-600 border border-indigo-200 rounded-lg hover:bg-indigo-50 transition-colors"
-          >
-            Formulário →
-          </Link>
-          <Link
-            href={`/${slug}/escolas/${id}/turmas/${classId}/alunos`}
-            className="px-3 py-1.5 text-xs font-medium text-brand-600 border border-brand-200 rounded-lg hover:bg-brand-50 transition-colors"
-          >
-            {participantNoun(escola.school_type, { plural: true })} →
-          </Link>
-          <Link
-            href={`/${slug}/escolas/${id}/turmas/${classId}/presencas`}
-            className="px-3 py-1.5 text-xs font-medium text-gray-500 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-          >
-            Presenças →
-          </Link>
+          {/* Formulário, participantes e presenças ficam nas abas da turma (lib/classTabs). */}
           <a
             href="#atividades-extras"
             className="px-3 py-1.5 text-xs font-medium text-gray-500 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"

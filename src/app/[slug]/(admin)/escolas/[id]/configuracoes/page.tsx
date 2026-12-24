@@ -7,13 +7,8 @@ import {
   removeSchoolStaff,
   approveSchoolObreiroRequest,
   rejectSchoolObreiroRequest, cancelSchoolObreiroRequest,
-  deleteTurma,
 } from '../actions'
-import { DeleteTurmaButton } from '../DeleteTurmaButton'
-import { SchoolConfigTabs } from './SchoolConfigTabs'
-import { NovaTurmaModal } from './NovaTurmaModal'
 import { InternationalPhoneField } from '@/components/ui/InternationalPhoneField'
-import { TurmaActiveToggle } from './TurmaActiveToggle'
 import { EmbedCodeBox } from '@/components/ui/EmbedCodeBox'
 import { SearchableSelectModal } from '@/components/ui/SearchableSelectModal'
 import { StaffRequestPersonField } from '@/components/staff/StaffRequestPersonField'
@@ -66,7 +61,8 @@ function WhatsAppButton({ phone }: { phone?: string | null }) {
 export default async function EditarEscolaPage({ params, searchParams }: Props) {
   const { slug, id } = await params
   const { msg, tab, erro } = await searchParams
-  const initialTab = tab === 'turmas' ? 'turmas' as const : 'escola' as const
+  // As turmas têm aba própria (escolas/[id]/turmas); link antigo vai pra lá.
+  if (tab === 'turmas') redirect(`/${slug}/escolas/${id}/turmas`)
   const supabase = await createClient()
   const sbAdmin  = createAdminClient()
 
@@ -142,18 +138,6 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
       .eq('school_id', id),
   ])
 
-  // Motivo que impede excluir cada turma (aluno, inscrição enviada ou
-  // pré-inscrição) e quantos rascunhos ela tem — vão pro modal da lixeira.
-  const { turmaDeleteBlockReason } = await import('@/lib/school/turmaDelete')
-  const { createAdminClient: mkAdminForDelete } = await import('@/lib/supabase/admin')
-  const sbDelete = mkAdminForDelete()
-  const turmaDeleteInfo = new Map(await Promise.all((turmas ?? []).map(async t => {
-    const [blockReason, { count: drafts }] = await Promise.all([
-      turmaDeleteBlockReason(sbDelete, t.id),
-      sbDelete.from('school_applications').select('id', { count: 'exact', head: true }).eq('class_id', t.id).eq('status', 'rascunho'),
-    ])
-    return [t.id, { blockReason, drafts: drafts ?? 0 }] as const
-  })))
 
   // ── Obreiros da escola ───────────────────────────────────────────────────────
   type StaffRow = { id: string; person_id: string; role: string; people: { full_name: string } | null }
@@ -372,35 +356,6 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
     redirect(`/${slug}/escolas/${id}`)
   }
 
-  async function createTurma(formData: FormData) {
-    'use server'
-    const { createAdminClient: mkAdmin } = await import('@/lib/supabase/admin')
-    const sb = mkAdmin()
-
-    // A turma já nasce com o default atual da escola (não o modelo
-    // original, caso a escola já tenha se desviado dele) — fica como
-    // pendência pra alguém revisar/confirmar em Configurar formulário
-    // (ver form_config_confirmed e o banner em turmas/[classId]/page.tsx).
-    const { data: schoolRow } = await sb.from('schools').select('form_config').eq('id', id).single()
-    const schoolHiddenFields = (schoolRow?.form_config as { hidden_fields?: string[] } | null)?.hidden_fields ?? []
-
-    const { data: newClass, error } = await sb.from('school_classes').insert({
-      school_id: id,
-      name: formData.get('name') as string,
-      year: formData.get('year') ? Number(formData.get('year')) : null,
-      semester: formData.get('semester') ? Number(formData.get('semester')) : null,
-      starts_at: (formData.get('starts_at') as string) || null,
-      ends_at: (formData.get('ends_at') as string) || null,
-      max_students: formData.get('max_students') ? Number(formData.get('max_students')) : null,
-      active: true,
-      form_config: { hidden_fields: schoolHiddenFields },
-      form_config_confirmed: false,
-    }).select('id').single()
-    if (error || !newClass) redirect(`/${slug}/escolas/${id}`)
-    await triggerSiteRevalidation(org!.id, 'events')
-    redirect(`/${slug}/escolas/${id}/turmas/${newClass.id}`)
-  }
-
   const handleAssignLeader = async (formData: FormData) => {
     'use server'
     const personId = formData.get('person_id') as string
@@ -495,14 +450,6 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
     redirect(`/${slug}/escolas/${id}`)
   }
 
-  const handleDeleteTurma = async (formData: FormData) => {
-    'use server'
-    const result = await deleteTurma(formData.get('class_id') as string, (formData.get('confirm_name') as string) ?? '')
-    if (result.error) redirect(`/${slug}/escolas/${id}/configuracoes?tab=turmas&erro=${encodeURIComponent(result.error)}`)
-    await triggerSiteRevalidation(org.id, 'events')
-    redirect(`/${slug}/escolas/${id}/configuracoes?tab=turmas`)
-  }
-
   const publicUrl = (escola as unknown as { slug: string | null }).slug
     ? `/${slug}/escola/${(escola as unknown as { slug: string | null }).slug}`
     : null
@@ -529,59 +476,6 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
             </div>
           )}
 
-          <SchoolConfigTabs
-            turmasCount={turmas?.length ?? 0}
-            initialTab={initialTab}
-            turmas={
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h2 className="font-semibold text-gray-900">Turmas</h2>
-                  <NovaTurmaModal action={createTurma} />
-                </div>
-                {turmas && turmas.length > 0 ? (
-                  <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
-                    {turmas.map(t => {
-                      const deleteInfo = turmaDeleteInfo.get(t.id)
-                      return (
-                        <div key={t.id} className="group relative flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-brand-50 transition-colors">
-                          <Link href={`/${slug}/escolas/${id}/turmas/${t.id}`} className="absolute inset-0" aria-label={`Abrir turma ${t.name}`} />
-                          <div className="pointer-events-none min-w-0 flex-1">
-                            <p className="font-medium text-sm text-gray-900 group-hover:text-brand-700 transition-colors truncate">{t.name}</p>
-                            <p className="text-xs text-gray-400">
-                              {[t.year, t.semester ? `${t.semester}º sem.` : null].filter(Boolean).join(' · ')}
-                              {t.starts_at ? ` · Início: ${new Date(t.starts_at).toLocaleDateString('pt-BR')}` : ''}
-                            </p>
-                          </div>
-                          <div className="relative z-10 pointer-events-auto flex items-center gap-1 ml-3 flex-shrink-0">
-                            {/* Olhinho — toggle ativo/inativo */}
-                            <TurmaActiveToggle classId={t.id} active={t.active} organizationId={org.id} />
-                            {/* Lápis — editar */}
-                            <Link
-                              href={`/${slug}/escolas/${id}/turmas/${t.id}`}
-                              title="Editar turma"
-                              className="p-1.5 rounded-lg text-gray-400 hover:text-brand-600 hover:bg-brand-50 transition-colors"
-                            >
-                              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                            </Link>
-                            {/* Lixeira — excluir (só sem alunos/inscrições, digitando o nome) */}
-                            <DeleteTurmaButton
-                              classId={t.id}
-                              className={t.name}
-                              blockReason={deleteInfo?.blockReason ?? null}
-                              draftCount={deleteInfo?.drafts ?? 0}
-                              action={handleDeleteTurma}
-                            />
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-sm text-gray-400">Nenhuma turma cadastrada ainda.</p>
-                )}
-              </div>
-            }
-            escola={
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-stagger">
 
             {/* Coluna principal */}
@@ -937,52 +831,12 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
               </div>
             </div>
           </div>
-            }
-          />
         </main>
       )}
 
       {/* ════════ VISÃO LÍDER DE ESCOLA ═══════════════════════════════════════════════ */}
       {isLiderEted && (
         <main className="p-4 md:p-6 max-w-4xl overflow-y-auto flex-1">
-          <SchoolConfigTabs
-            turmasCount={turmas?.length ?? 0}
-            initialTab={initialTab}
-            turmas={
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h2 className="font-semibold text-gray-900">Turmas</h2>
-                  <NovaTurmaModal action={createTurma} />
-                </div>
-                {turmas && turmas.length > 0 ? (
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {turmas.map(t => (
-                      <div key={t.id} className="group relative bg-white rounded-xl border border-gray-200 p-4 hover:border-brand-200 hover:bg-brand-50 transition-colors">
-                        <Link href={`/${slug}/escolas/${id}/turmas/${t.id}`} className="absolute inset-0 rounded-xl" aria-label={`Abrir turma ${t.name}`} />
-                        <p className="text-sm font-medium text-gray-900 group-hover:text-brand-700 transition-colors truncate pr-1">{t.name}</p>
-                        <p className="text-xs text-gray-400 mt-0.5">
-                          {[t.year, t.semester ? `${t.semester}º sem.` : null].filter(Boolean).join(' · ')}
-                          {t.starts_at ? ` · Início: ${new Date(t.starts_at).toLocaleDateString('pt-BR')}` : ''}
-                        </p>
-                        <div className="relative z-10 pointer-events-auto flex items-center gap-1 mt-3">
-                          <TurmaActiveToggle classId={t.id} active={t.active} organizationId={org.id} />
-                          <Link
-                            href={`/${slug}/escolas/${id}/turmas/${t.id}`}
-                            title="Editar turma"
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-brand-600 hover:bg-brand-50 transition-colors"
-                          >
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                          </Link>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-gray-400">Nenhuma turma cadastrada ainda.</p>
-                )}
-              </div>
-            }
-            escola={
           <div className="space-y-4 md:space-y-6">
           {/* Dados da escola — mesmo formulário da visão de gestão */}
           <form action={updateSchool} className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
@@ -1275,8 +1129,6 @@ export default async function EditarEscolaPage({ params, searchParams }: Props) 
             </Link>
           </div>
           </div>
-            }
-          />
         </main>
       )}
 

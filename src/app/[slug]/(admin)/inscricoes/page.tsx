@@ -29,7 +29,7 @@ import { notifyFinancePendency } from '@/lib/finance/notifyFinancePendency'
 
 type Props = {
   params: Promise<{ slug: string }>
-  searchParams: Promise<{ tab?: string; etapa?: string; q?: string; flash_success?: string }>
+  searchParams: Promise<{ tab?: string; etapa?: string; q?: string; flash_success?: string; unidade?: string; turma?: string }>
 }
 
 type FamilyGroupInfo = {
@@ -193,7 +193,7 @@ type OpenClassOption = {
 
 export default async function InscricoesPage({ params, searchParams }: Props) {
   const { slug } = await params
-  const { tab = 'todas', etapa = 'todas', q } = await searchParams
+  const { tab = 'todas', etapa = 'todas', q, unidade, turma: turmaFilter } = await searchParams
 
   const supabase = await createClient()
   const { data: org } = await supabase.from('organizations').select('id').eq('slug', slug).single()
@@ -1163,6 +1163,30 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
     .filter(s => canWrite || leaderSchoolIds.includes(s.id))
     .map(s => ({ id: s.id, name: s.name }))
   const allMinistries = (allMinistriesRaw ?? []) as Array<{ id: string; name: string }>
+
+  // Filtro de contexto: quem chega de dentro de uma escola, ministério ou
+  // turma (Quadro de Obreiros, Participantes, cartões do Início) vê só o que
+  // é dali, com uma etiqueta para voltar a ver tudo. Só restringe — o que a
+  // pessoa pode ver continua decidido acima (roleFiltered).
+  // Escola vinculada a ministério (linked_ministry_id) é o mesmo time: a
+  // inscrição pode ter chegado por qualquer um dos dois (igual ao Quadro de
+  // Obreiros, ver getOpenStaffCandidatesForUnit).
+  let scope: { classId: string | null; schoolIds: string[]; ministryIds: string[]; label: string; backHref: string } | null = null
+  if (turmaFilter) {
+    const { data: t } = await sb.from('school_classes').select('name, school_id, schools(name, organization_id)').eq('id', turmaFilter).maybeSingle()
+    const sch = t?.schools as unknown as { name: string; organization_id: string } | null
+    if (t && sch && sch.organization_id === orgId) scope = { classId: turmaFilter, schoolIds: [], ministryIds: [], label: sch.name === t.name ? t.name : `${sch.name} · ${t.name}`, backHref: `/${slug}/escolas/${t.school_id}/turmas/${turmaFilter}` }
+  } else if (unidade?.startsWith('escola:')) {
+    const { data: s } = await sb.from('schools').select('id, name, linked_ministry_id').eq('id', unidade.slice(7)).eq('organization_id', orgId).maybeSingle()
+    if (s) scope = { classId: null, schoolIds: [s.id], ministryIds: s.linked_ministry_id ? [s.linked_ministry_id] : [], label: s.name, backHref: `/${slug}/escolas/${s.id}` }
+  } else if (unidade?.startsWith('ministerio:')) {
+    const mid = unidade.slice(11)
+    const [{ data: m }, { data: linked }] = await Promise.all([
+      sb.from('ministries').select('id, name').eq('id', mid).eq('organization_id', orgId).maybeSingle(),
+      sb.from('schools').select('id').eq('linked_ministry_id', mid),
+    ])
+    if (m) scope = { classId: null, schoolIds: (linked ?? []).map(x => x.id), ministryIds: [m.id], label: m.name, backHref: `/${slug}/ministerios/${m.id}` }
+  }
   const publicSchools = (publicSchoolsRaw ?? []).filter((s: { slug: string | null }) => s.slug) as Array<{ id: string; name: string; slug: string }>
   const publicMinistries = (publicMinistriesRaw ?? []).filter((m: { slug: string | null }) => m.slug) as Array<{ id: string; name: string; slug: string }>
   // Link público exibido só cobre o escopo de quem está vendo — mostrar o
@@ -1911,6 +1935,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
           allowedSchoolIds={allowedSchoolIds}
           quota={quota}
           initialQuery={q ?? ''}
+          scope={scope}
           updateStatus={updateStatus}
           recusar={recusar}
           aprovar={aprovar}

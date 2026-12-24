@@ -41,6 +41,13 @@ export async function buildAreaTabs({ supabase, sbAdmin, slug, orgId, userId, ar
   supabase: ServerClient; sbAdmin: AdminClient; slug: string; orgId: string; userId: string; areas: MyAreas
   laundryEnabled: boolean
 }): Promise<Array<{ tab: AreaTab; hero: ReactNode; summary: ReactNode; panel: ReactNode }>> {
+  // Evento é área própria (menu Eventos): não vira aba de escola na Início.
+  if (areas.schools.length > 0) {
+    const { data: evRows } = await sbAdmin.from('schools').select('id')
+      .in('id', areas.schools.map(s => s.id)).eq('school_type', 'evento')
+    const ev = new Set((evRows ?? []).map(r => r.id))
+    if (ev.size > 0) areas = { ...areas, schools: areas.schools.filter(s => !ev.has(s.id)) }
+  }
   if (areas.ministries.length === 0 && areas.schools.length === 0) return []
 
   const now = new Date().toISOString()
@@ -433,9 +440,9 @@ function SchoolStatCards({ slug, school, classes, interests, applications }: {
 } & Omit<SchoolStatsData, 'activeClasses'>) {
   const base = `/${slug}/escolas/${school.id}`
   return [
-    <StatCard key="turmas" label="Turmas ativas" value={classes} icon={BookOpen} href={`${base}/configuracoes?tab=turmas`} color="orange" />,
-    <StatCard key="pre" label="Pré-inscrições" value={interests} icon={ClipboardList} href={`/${slug}/inscricoes`} color="blue" />,
-    <StatCard key="analise" label="Inscrições em análise" value={applications} icon={GraduationCap} href={`/${slug}/inscricoes`} color="purple" />,
+    <StatCard key="turmas" label="Turmas ativas" value={classes} icon={BookOpen} href={`${base}/turmas`} color="orange" />,
+    <StatCard key="pre" label="Pré-inscrições" value={interests} icon={ClipboardList} href={`/${slug}/inscricoes?unidade=escola:${school.id}&etapa=pre_inscricao`} color="blue" />,
+    <StatCard key="analise" label="Inscrições em análise" value={applications} icon={GraduationCap} href={`/${slug}/inscricoes?unidade=escola:${school.id}&etapa=candidatura`} color="purple" />,
   ]
 }
 
@@ -463,7 +470,7 @@ function SchoolActiveClassesCard({ slug, school, activeClasses }: {
   const base = `/${slug}/escolas/${school.id}`
   const monthYear = (d: string) => new Date(d).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' })
   return (
-    <SectionCard title="Turmas ativas" href={`${base}/configuracoes?tab=turmas`} linkLabel="Gerenciar turmas">
+    <SectionCard title="Turmas ativas" href={`${base}/turmas`} linkLabel="Ver turmas">
       {activeClasses.length === 0 ? (
         <EmptyState icon={BookOpen} label="Nenhuma turma ativa nesta escola" />
       ) : (

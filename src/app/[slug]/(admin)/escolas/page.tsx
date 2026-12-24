@@ -109,7 +109,13 @@ export default async function EscolasPage({ params }: Props) {
           <div className="space-y-8 animate-stagger">
             <SchoolSection title="Programas de Formação" schools={eteds} slug={slug} isManagement={isManagement} schoolsWithTurmas={schoolsWithTurmas} onDelete={handleDeleteSchool} />
             {seminarios.length > 0 && <SchoolSection title="Cursos Curtos" schools={seminarios} slug={slug} isManagement={isManagement} schoolsWithTurmas={schoolsWithTurmas} onDelete={handleDeleteSchool} />}
-            {eventos.length > 0 && <SchoolSection title="Eventos" schools={eventos} slug={slug} isManagement={isManagement} schoolsWithTurmas={schoolsWithTurmas} onDelete={handleDeleteSchool} />}
+            {/* Evento é área própria (menu Eventos): aqui fica só o atalho. */}
+            {eventos.length > 0 && (
+              <Link href={`/${slug}/eventos?todos=1`} className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-600 transition-colors hover:border-brand-200 hover:bg-brand-50/40">
+                <span><strong className="text-gray-900">{eventos.length} {eventos.length === 1 ? 'evento' : 'eventos'}</strong> ficam na área Eventos, com inscrições, check-in e participantes.</span>
+                <span className="shrink-0 text-xs font-semibold text-brand-600">Abrir Eventos →</span>
+              </Link>
+            )}
             <SchoolSection title="Nível Avançado" schools={secondLevelSchools} slug={slug} isManagement={isManagement} schoolsWithTurmas={schoolsWithTurmas} onDelete={handleDeleteSchool} />
             {otherSchools.length > 0 && <SchoolSection title="Outras" schools={otherSchools} slug={slug} isManagement={isManagement} schoolsWithTurmas={schoolsWithTurmas} onDelete={handleDeleteSchool} />}
           </div>

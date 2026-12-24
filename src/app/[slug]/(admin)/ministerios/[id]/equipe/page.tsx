@@ -523,7 +523,7 @@ export default async function EquipePage({ params, searchParams }: Props) {
         <UnitCandidatesCard
           candidates={candidates}
           unitLabel={ministryName}
-          inscricoesHref={`/${slug}/inscricoes?tab=obreiro`}
+          inscricoesHref={`/${slug}/inscricoes?tab=obreiro&unidade=ministerio:${id}`}
         />
       )}
       {canSeeCandidates && <UnitTerminationsCard orgId={orgId} slug={slug} requests={terminations} people={unitPeople} />}

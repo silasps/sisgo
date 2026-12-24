@@ -16,8 +16,10 @@ const INPUT = 'w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:
  * Form nativo com a action do servidor direto (sem onSubmit): `createTurma`
  * termina com `redirect()`, que só funciona limpo assim — via fetch manual
  * (`await action(fd)` num onSubmit) o redirect do server action não navega. */
-export function NovaTurmaModal({ action }: { action: Action }) {
+// `noun`: "turma" nas escolas, "edição" nos eventos — mesmo cadastro.
+export function NovaTurmaModal({ action, noun = 'turma' }: { action: Action; noun?: 'turma' | 'edição' }) {
   const [open, setOpen] = useState(false)
+  const isEdition = noun === 'edição'
 
   return (
     <>
@@ -26,16 +28,16 @@ export function NovaTurmaModal({ action }: { action: Action }) {
         onClick={() => setOpen(true)}
         className="inline-flex items-center gap-1.5 px-3 py-2 bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold rounded-lg transition-colors"
       >
-        <Plus className="size-4" /> Nova turma
+        <Plus className="size-4" /> {isEdition ? 'Nova edição' : 'Nova turma'}
       </button>
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Nova turma"
-        subtitle="Só o nome é obrigatório — o resto (custo, local, inscrições) você define na página da turma logo em seguida"
+      <Modal open={open} onClose={() => setOpen(false)} title={isEdition ? 'Nova edição' : 'Nova turma'}
+        subtitle={`Só o nome é obrigatório — o resto (custo, local, inscrições) você define na página da ${noun} logo em seguida`}
         closeOnBackdropClick={false}>
         <form action={action} className="space-y-4 p-5">
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Nome da turma *</label>
-            <input name="name" required placeholder="Ex: ETED Julho 2026" className={INPUT} />
+            <label className="block text-xs font-medium text-gray-600 mb-1">Nome da {noun} *</label>
+            <input name="name" required placeholder={isEdition ? 'Ex: Conferência 2027' : 'Ex: ETED Julho 2026'} className={INPUT} />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -65,7 +67,7 @@ export function NovaTurmaModal({ action }: { action: Action }) {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Vagas (máx. de alunos)</label>
+            <label className="block text-xs font-medium text-gray-600 mb-1">Vagas {isEdition ? '(máx. de participantes)' : '(máx. de alunos)'}</label>
             <input name="max_students" type="number" min="1" placeholder="Ex: 30" className={INPUT} />
             <p className="text-[11px] text-gray-400 mt-1">Em branco = sem limite.</p>
           </div>
@@ -77,7 +79,7 @@ export function NovaTurmaModal({ action }: { action: Action }) {
             </button>
             <SubmitButton
               className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 rounded-lg transition-colors">
-              Criar turma
+              {isEdition ? 'Criar edição' : 'Criar turma'}
             </SubmitButton>
           </div>
         </form>

@@ -40,11 +40,17 @@ export default async function EscolaWorkspaceLayout({ children, params }: Props)
   if (!isManagement && !link) redirect(`/${slug}/escolas`)
 
   const canConfigure = isManagement || link === 'lider'
+  const isEvent = escola.school_type === 'evento'
   const base = `/${slug}/escolas/${id}`
+  // Ordem: o dia a dia primeiro (turmas, participantes, equipe), ajustes no
+  // fim. Turma é coisa do dia a dia — tem aba própria, não fica dentro de
+  // Configurações (antes o alsoMatches de turmas deixava "Configurações"
+  // acesa dentro da turma e o menu nunca mudava).
   const tabs = [
     { href: base, label: 'Geral', icon: 'geral' as const },
-    { href: `${base}/equipe`, label: 'Quadro de Obreiros', icon: 'equipe' as const },
+    { href: `${base}/turmas`, label: isEvent ? 'Edições' : 'Turmas', icon: 'turmas' as const },
     { href: `${base}/alunos`, label: participantNoun(escola.school_type, { plural: true }), icon: 'alunos' as const },
+    { href: `${base}/equipe`, label: 'Quadro de Obreiros', icon: 'equipe' as const },
     // Tarefas é da escola em si: só quem tem vínculo (líder/obreiro) — a
     // gestão sem vínculo entra no resto da escola, não aqui.
     ...(link ? [{ href: `${base}/tarefas`, label: 'Tarefas', icon: 'tarefas' as const }] : []),
@@ -52,13 +58,14 @@ export default async function EscolaWorkspaceLayout({ children, params }: Props)
     ...(canConfigure || isManagement ? [{ href: `${base}/balanco`, label: 'Balanço', icon: 'balanco' as const }] : []),
     ...(canConfigure ? [
       { href: `${base}/pesquisa`, label: 'Pesquisa de Satisfação', icon: 'pesquisa' as const },
-      { href: `${base}/configuracoes`, label: 'Configurações', icon: 'configuracoes' as const, alsoMatches: [`${base}/turmas`, `${base}/formulario`, `${base}/formulario-evento`] },
+      { href: `${base}/configuracoes`, label: 'Configurações', icon: 'configuracoes' as const, alsoMatches: [`${base}/formulario`, `${base}/formulario-evento`] },
     ] : []),
   ]
 
   return (
     <>
-      <Header title={escola.name} backHref={isManagement ? `/${slug}/escolas` : undefined} />
+      {/* Evento é área própria (menu Eventos): voltar leva pra lá, não pra Escolas. */}
+      <Header title={escola.name} backHref={isEvent ? `/${slug}/eventos?todos=1` : isManagement ? `/${slug}/escolas` : undefined} />
       <WorkspaceTabBar tabs={tabs} />
       {children}
     </>
