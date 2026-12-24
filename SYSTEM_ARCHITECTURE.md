@@ -1,6 +1,18 @@
 # SISGO — Arquitetura do Sistema
 
-**Atualizado:** 15 de dezembro de 2026 — ciclo de vida do vínculo do
+**Atualizado:** 24 de dezembro de 2026 — **princípios de tela** aprovados e
+aplicados a todas as telas, com as peças prontas para segui-los (trilha "você
+está aqui", filtro de unidade na URL, tela vazia que explica, contraste
+acessível); turma e evento com abas próprias; evento como área própria
+(`/eventos`); **Cozinha, Solicitações e Financeiro como áreas com abas**;
+liderança definida só no Quadro de Obreiros; e **medição de uso sem dados
+pessoais** (questionário SUS, contagem de telas abertas, teste de navegação).
+Detalhes na seção 1-ter; a mudança na liderança está na 5-sexies. Entre 21 e
+23/12: telas mais rápidas (servidor junto do banco, consultas em paralelo,
+pré-carregamento; regras na seção 10) e **formulário de evento por blocos**,
+com família, pacotes, lista de espera, ingresso com QR e Pix (seção 6-bis).
+
+**Atualização de 15 de dezembro de 2026:** ciclo de vida do vínculo do
 obreiro (desligamento definitivo com cadastro só de consulta, afastamento e
 desligamento temporário de até 3 meses com lembrete/vencimento por cron,
 readmissão com dados recuperados e validação da liderança), busca de
@@ -136,6 +148,167 @@ adotado no `system.architecture.md` do projeto GO Guide.
 
 ---
 
+## 1-ter. Princípios de tela e organização das telas (24/12/2026)
+
+Os princípios da seção 1-bis tratam de comportamento: feedback, fricção e
+confiança. Os desta seção tratam de **onde cada coisa fica e de como a pessoa
+se orienta** num sistema que já tem mais de 90 telas de gestão. Foram
+aprovados pelo usuário em 24/12/2026, a partir do estudo
+["SISGO claro e fácil: estudo e plano"](https://claude.ai/artifact/5fku8PBA9SwhzZx4T9pRkm),
+que reúne a pesquisa e as fontes (Nielsen Norman Group, GOV.UK, SAP Fiori,
+Salesforce, WCAG 2.2, leis de Hick e Fitts, escala SUS) e a aplicação a cada
+área. **Valem para toda tela nova ou alterada.** O `CLAUDE.md` tem o resumo;
+este é o guia completo.
+
+### Os 10 princípios
+
+1. **Um lugar certo para cada coisa.** Uma tela por finalidade; vários links
+   podem levar até ela. Antes de criar uma tela, procure a que já faz aquilo.
+   Ao juntar duas, a rota antiga redireciona para a nova. Já aplicado:
+   - turmas só na aba Turmas da escola (`configuracoes?tab=turmas` redireciona);
+   - obreiros da escola só no Quadro de Obreiros: Configurações mostra um
+     cartão com as pendências e leva até lá;
+   - liderança definida só no bloco "Liderança" do Quadro de Obreiros
+     (seção 5-sexies);
+   - `/checkin` redireciona para `/eventos`.
+2. **O contexto vai junto.** Quem chega de dentro de uma unidade ou turma vê
+   só o que é dela, com uma etiqueta para ver tudo.
+   - Na URL: `?unidade=escola:<id>`, `?unidade=ministerio:<id>` e
+     `?turma=<id>`. Inscrições (`/inscricoes`) e Reservas (`/reservas`) já
+     aceitam.
+   - A etiqueta é o `ScopeChip`: "Mostrando só DNA ✕ ver tudo".
+   - Links que já passam o filtro: Quadro de Obreiros ("Abrir inscrições"),
+     cartões de escola no Início, Configurações da escola, painel do
+     ministério no Início e aba Inscrições da turma.
+3. **"Você está aqui".** A aba certa fica marcada, o nome da unidade aparece
+   no topo e o "voltar" leva para onde a pessoa estava.
+   - A trilha (Início › Escolas › DNA) é montada sozinha pelo `Header` a
+     partir do endereço.
+   - O `WorkspaceTabBar` destaca uma aba só: a de `href` mais específico,
+     contando os `alsoMatches`.
+   - Sub-abas usam `variant="sub"`.
+4. **Operar antes de configurar.** A primeira aba é o trabalho do dia a dia;
+   Configurações fica por último.
+5. **Menu por papel.** Cada papel vê as suas tarefas, e nada some de vez: o
+   que sai do menu lateral fica em abas ou em "ver mais". Uma tela que vira
+   aba sai do menu, mas continua na busca de telas. Cozinha, Solicitações e
+   Financeiro já são áreas com abas (decisão de 24/12/2026). O resto do menu
+   lateral só muda depois do teste de navegação.
+6. **O nome que quem usa usa.** Palavras do dia a dia, verbo nos botões
+   ("Ver dia", não "Ir") e a mesma palavra para a mesma coisa:
+   - o título da tela é o mesmo do item do menu e da trilha (Escolas,
+     Presença, Receitas);
+   - turma × edição de evento: `participantNoun` em `src/lib/schools`.
+7. **Tela vazia que explica.** Diz por que está vazia e qual é o próximo
+   passo, com link (`EmptyState`). Exemplo: Participantes da turma mostra
+   quantas inscrições estão em análise ou na lista de espera e leva para
+   Inscrições já filtradas pela turma.
+8. **Mesmo molde para unidades.** Escola, ministério, evento, turma e pessoa
+   têm o mesmo cabeçalho e as abas na ordem Geral → trabalho → pessoas →
+   configurações (tabela abaixo).
+9. **Uma ação principal por tela.** Um botão principal só. Ação destrutiva
+   sempre por modal (`ConfirmSubmitButton`/`ConfirmDialog`, seção 10). Todo
+   botão de ação mostra que está processando (seção 1-bis, princípio 1).
+10. **Acessível e rápido.**
+    - Contraste de texto de pelo menos 4,5:1.
+    - Alvo de toque de pelo menos 24 px; nos botões principais no celular,
+      44 px.
+    - Ação principal ao alcance do polegar.
+    - O topo da tela carrega primeiro.
+
+### Molde das unidades
+
+| Unidade | Abas, na ordem | Onde |
+|---|---|---|
+| Escola | Geral · Turmas (Edições no evento) · Tarefas · Participantes · Quadro de Obreiros · Balanço · Pesquisa de Satisfação · Configurações | `escolas/[id]/layout.tsx` |
+| Ministério | Geral · Tarefas · Quadro de Obreiros · Balanço | `ministerios/[id]/layout.tsx` |
+| Pessoa | Geral · Carteirinha · Financeiro · Hospedagem · Saúde · Histórico · Acesso | `pessoas/[personId]/layout.tsx` |
+| Turma | Turma · Inscrições (`/inscricoes?turma=`) · Participantes · Presenças · Formulário | `src/lib/classTabs.ts` + layout da turma |
+| Evento | Painel · Participantes · Check-in · Formulário · Configurar | `src/lib/classTabs.ts` (`/eventos/[classId]`) |
+
+Algumas abas só aparecem para quem tem acesso a elas (Tarefas, Balanço e
+parte das abas da pessoa). Escondê-las é permitido; mudar a ordem, não.
+
+### Áreas com abas: Cozinha, Solicitações e Financeiro
+
+| Área (item do menu) | Abas | Quem vê |
+|---|---|---|
+| Cozinha (`/cozinha`) | Refeições · Estoque · Receitas | `KITCHEN_ROLES` |
+| Solicitações (`/manutencao`) | Solicitações · Estoque da manutenção | todos; a aba de estoque só para `MANUTENCAO_ROLES` |
+| Financeiro (`/financeiro`) | Visão geral · Cobranças · Contas a pagar · Relatórios · Tabela de valores · Configurações | `GENERAL_FINANCE_ROLES` |
+
+**Como uma área é montada:**
+- As abas ficam em `src/lib/areaTabs.ts`. Cada aba pode ter um `searchLabel`,
+  o nome com que ela aparece na busca de telas.
+- O `layout.tsx` da área desenha o `Header` com `trail={[]}` e o
+  `WorkspaceTabBar`. A tela de cada aba não desenha `Header` próprio, e o
+  `loading.tsx` da área não desenha o esqueleto do topo.
+- O layout repete a checagem de acesso da área e chama `notFound()` para quem
+  não tem o papel. Sem isso, o topo e as abas apareceriam em cima da página de
+  "não encontrado".
+- O menu lateral tem só o item da área. As abas entram na busca de telas por
+  `buildAreaSearchItems` em `(admin)/layout.tsx`, que monta os
+  `searchNavItems` do `AppShell`, separados dos itens do menu.
+
+**Por que é assim:**
+- **"Solicitações", e não "Manutenção":** `/manutencao` é a central de pedidos
+  de vários setores (hospitalidade, manutenção, secretaria, DH). Com o nome
+  "Manutenção", quem é de outro setor não a acharia.
+- **Caixa da área fica fora do Financeiro:** quem usa o caixa são os líderes
+  de escola e de ministério (`hasOwnCashScope`), que não têm acesso ao
+  Financeiro.
+- **Hospedagem continua como está.** Transformá-la em área com abas só com o
+  ok do usuário.
+
+### Peças prontas (use em vez de recriar)
+
+| Para | Peça | Detalhes |
+|---|---|---|
+| Trilha "você está aqui" e "voltar" | `Header` (`src/components/layout/Header.tsx`) + `src/lib/navTrail.ts` | Monta a trilha a partir do endereço; o "voltar" é o último item dela. Tela nova com subtelas entra no mapa `LABELS`, com o mesmo nome do menu. `trail={[...]}` sobrescreve; `trail={[]}` deixa só o título (áreas). |
+| Abas de unidade ou área | `WorkspaceTabBar` (`src/components/layout/`) | `tabs`, `variant="sub"` para sub-abas, `alsoMatches` para subtelas que pertencem a uma aba; ícones em `ICON_MAP`. Cuidado com `min-w-0` (seção 10). |
+| Abas de turma e evento | `src/lib/classTabs.ts` | A mesma lista serve para o layout da turma e para o painel do evento. |
+| Abas de área | `src/lib/areaTabs.ts` | Seção acima. |
+| Filtro de unidade numa lista geral | `ScopeChip` (`src/components/ui/`) | `label`, `backHref` (volta para a unidade), `clearHref` e `clearLabel` (ver tudo). |
+| Tela vazia | `EmptyState` (`src/components/ui/`) | `description` aceita JSX, botão de próximo passo com altura de 40 px, `compact` dentro de cartão. |
+| Botão de enviar | `SubmitButton` | Bloqueia os botões do form e troca o texto do que foi clicado. Precisa estar dentro do `<form>`. |
+| Ação destrutiva | `ConfirmSubmitButton` | Abre o modal e envia o form. Com `formAction` (e `formNoValidate`), exclui de dentro de um form de edição. **Nunca form dentro de form.** |
+| Definir líder | Bloco "Liderança" do Quadro de Obreiros | Outras telas levam até lá com `/equipe?lider=<personId>`, que já abre "Definir líder" com a pessoa (seção 5-sexies). |
+| Cores com contraste | `tailwind.config.ts` | `text-gray-400` já passa 4,5:1 no branco; texto secundário sobre fundo escuro usa `text-dark-muted` (seção 10). |
+
+### Medição de uso (sem dados pessoais)
+
+O usuário aprovou medir antes de mudar o resto do menu (migrations 194 e 195).
+Tudo é lido e gravado pelo servidor com a service role: as tabelas têm RLS
+ligado e nenhuma policy.
+
+- **Telas abertas** (`screen_view_counts`): quantas vezes cada tela foi aberta
+  por dia, por grupo de papel (`roleGroup` em `src/lib/research/usage.ts`).
+  - Não guarda quem abriu, nem a hora, nem o IP.
+  - O `ScreenViewTracker` (`src/components/research/`) manda um beacon para
+    `/api/uso/tela`, que chama a função `bump_screen_view`.
+  - A 194 tirou o EXECUTE da função e não o deu à service role, então nada era
+    contado; a 195 corrigiu.
+- **Questionário SUS trimestral dos líderes** (`/[slug]/avaliacao`):
+  - `usability_survey_answers` guarda as respostas, sem `user_id`;
+  - `usability_survey_status` só diz se a pessoa já respondeu ou adiou naquele
+    trimestre;
+  - as duas tabelas não se ligam.
+- **Teste de navegação (tree test)** com 5 a 10 pessoas
+  (`/[slug]/avaliacao/navegacao`):
+  - compara a árvore atual do menu com a proposta (`src/lib/research/navTree.ts`);
+  - os resultados levam só uma sessão aleatória (`tree_test_results`), e o
+    participante fica à parte (`tree_test_participants`), para não repetir;
+  - quando uma área muda de verdade, a árvore "proposta" é ajustada junto.
+- **Resultados e link para enviar o teste:** Configurações → Uso do sistema
+  (`configuracoes/uso-do-sistema`).
+
+### Decisões em aberto
+
+- O resto do menu lateral só muda depois do resultado do teste de navegação.
+- Hospedagem como área com abas: só com o ok do usuário.
+
+---
+
 ## 2. Stack
 
 | Camada | Tecnologia |
@@ -172,6 +345,8 @@ adotado no `system.architecture.md` do projeto GO Guide.
 /[slug]/referencia, /servir, /verificar-email → Fluxos públicos diversos
 /[slug]/imprimir-balanco  → Balanço do ano para imprimir/PDF (só gestão; fora do
                             layout do app, uma seção por página A4 deitada)
+/[slug]/avaliacao         → Questionário SUS trimestral dos líderes (seção 1-ter)
+/[slug]/avaliacao/navegacao → Teste de navegação do menu (tree test, seção 1-ter)
 
 /api/public/[slug]/*      → API pública JSON (info, events, schools, stats)
                             com CORS — consumida pelo site institucional
@@ -182,6 +357,8 @@ adotado no `system.architecture.md` do projeto GO Guide.
                             lembrete e vencimento de afastamento/desligamento temporário
                             e cobrança do balanço de fim de ano (seção 5-quinquies)
 /api/auth/native-callback → Passthrough do OAuth nativo (deep link sisgo://)
+/api/uso/tela             → Contagem de tela aberta (beacon do ScreenViewTracker,
+                            sem dados pessoais; seção 1-ter)
 ```
 
 ### Módulos do painel `(admin)`
@@ -191,11 +368,18 @@ adotado no `system.architecture.md` do projeto GO Guide.
 `comunicacao` (anúncios e eventos de base com audiência por papel — lider_base
 e Ministério de Comunicação) · `presenca` · `pendentes` · `financeiro` ·
 `caixa` · `minhas-contas` · `cozinha` · `refeicoes` · `reservas` ·
-`manutencao` · `configuracoes` · `balanco` (balanço de fim de ano, gestão) ·
+`manutencao` · `eventos` (área de eventos, seção 6-bis; `checkin` é a tela do
+leitor de QR) · `configuracoes` · `balanco` (balanço de fim de ano, gestão) ·
 `conta` (perfil pessoal — nome, foto com recorte, senha, contas
 conectadas — aberto a qualquer usuário logado, sem checagem de papel) ·
 `minha-carteirinha` · `minha-lavanderia` (lavanderia como cliente, para
 qualquer usuário logado) · `hospedagem` (quartos/camas, agenda, **lavanderia**)
+
+**Áreas com abas** (seção 1-ter): `cozinha` (Refeições · Estoque · Receitas),
+`manutencao` (área "Solicitações": Solicitações · Estoque da manutenção) e
+`financeiro` (Visão geral · Cobranças · Contas a pagar · Relatórios · Tabela
+de valores · Configurações). Cada uma tem um item só no menu; as abas ficam
+na busca de telas.
 
 ---
 
@@ -1128,9 +1312,10 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
 - **Uma pessoa pode liderar vários ministérios e escolas:** cada liderança
   soma às outras, e o menu dela lista todas. O card do líder mostra
   "Também lidera: …". A busca mostra "Já lidera: …". Na ficha da pessoa
-  (aba Acesso, card "Liderança", `SetAsLeaderCard`) ficam todas as
-  lideranças dela, com "+ Adicionar outra liderança", que não oferece o que
-  ela já lidera.
+  (aba Acesso, card "Liderança", `SetAsLeaderCard`) aparecem todas as
+  lideranças dela, cada uma com um link para o Quadro de Obreiros daquela
+  unidade. "Tornar líder de outra unidade" escolhe a escola ou o ministério e
+  abre o Quadro com a pessoa já escolhida (`?lider=<personId>`).
 - **Liderança principal (migration 188):** quem lidera mais de uma unidade
   marca a principal, onde tem mais atuação. Fica em
   `organization_users.primary_leadership_type/id`.
@@ -1148,8 +1333,8 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
   - Regras em `src/lib/units/primaryLeadership.ts` e
     `primaryLeadershipActions.ts`; tela em
     `components/units/PrimaryLeadershipPicker`.
-- **Lugar principal:** o bloco "Liderança" no topo da aba Equipe de cada
-  escola e ministério (`UnitLeadershipSection` / `UnitLeadershipCard` em
+- **Onde se define:** só no bloco "Liderança" no topo da aba Quadro de
+  Obreiros (`/equipe`) de cada escola e ministério (`UnitLeadershipSection` / `UnitLeadershipCard` em
   `src/components/units`).
   - Mostra nome e foto de quem lidera.
   - Para quem pode atribuir (`canAssignLeadership`): "Definir líder",
@@ -1168,13 +1353,21 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
     obreiro, aluno, pendente ou já é líder (`promoteLeaderRole`). Gestão, DH
     e serviços mantêm o papel e lideram pelo vínculo;
   - ao sair da última liderança, `demoteIfNoLeaderships` devolve o papel.
-- **Caminhos antigos continuam** e levam ao bloco novo por um atalho:
-  - o card em Configurações da escola;
-  - o painel lateral do ministério;
-  - "Funções adicionais" em Obreiros.
+- **Liderança num lugar só (24/12/2026, princípio 1 da seção 1-ter).** As
+  outras telas mostram quem lidera, pelo nome, e levam ao bloco; nenhuma
+  define, troca ou tira líder:
+  - Configurações da escola: resumo com os nomes e "Abrir Quadro de
+    Obreiros";
+  - painel lateral do ministério (`LeaderPanel`): nomes de quem lidera e
+    "Trocar ou adicionar", que leva a `equipe#lideranca`;
+  - ficha da pessoa (`SetAsLeaderCard`): links com `?lider=<personId>`;
+  - o aviso "Esta escola ainda não tem um líder" na visão geral leva a
+    `equipe#lideranca`.
 
-  O aviso "Esta escola ainda não tem um líder" na visão geral leva a
-  `equipe#lideranca`.
+  Ainda resta um caminho fora do bloco: em "Funções adicionais" (ficha da
+  pessoa e Obreiros), marcar "Líder de ministério" escolhe o ministério e
+  chama o mesmo `assignLeader`. As regras valem iguais, mas é uma segunda
+  tela para a mesma coisa; ainda não foi revisto.
 
 ---
 
@@ -1220,6 +1413,87 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
   redireciona) é clicável: célula vazia → aloca ali (quarto+data
   pré-preenchidos); barra de reserva existente → abre gerenciamento
   (check-in/check-out/cancelar, com confirmação+motivo).
+
+---
+
+## 6-bis. Eventos (21 a 24/12/2026)
+
+Evento é uma escola com `school_type = 'evento'`, mas **vive numa área
+própria**: não aparece em Escolas nem nos resumos de escola do Início.
+
+### Área de eventos (`/eventos`, `src/lib/events/eventHub.ts`)
+- **Lista:** os atalhos de cada evento em andamento e, abaixo, todos os
+  eventos cadastrados (inclusive passados), já que é só daqui que se chega a
+  eles.
+  - "Novo evento" abre `escolas/nova?tipo=evento`.
+  - Com um evento só, `/eventos` abre direto o painel dele (o leitor de QR,
+    para o credenciador); `?todos=1` mostra a lista mesmo assim.
+  - O item do menu substituiu "Check-in"; a lista de `/checkin` redireciona
+    para cá.
+- **Painel do evento** (`/eventos/[classId]`):
+  - abas de `classTabs`: Painel · Participantes · Check-in · Formulário ·
+    Configurar; Ingressos é um link à parte;
+  - números, inscrições enviadas (situação, pagamento, "Aprovar" leva a
+    `/inscricoes?q=`) e quem começou e não enviou, com contato;
+  - acesso por `canAccessSchool`; o credenciador vê só o check-in.
+- **Participantes** lista só quem foi aprovado (`class_students`) e mostra
+  quantas inscrições estão em análise ou na lista de espera. Antes, a tela
+  aparecia zerada sem dizer por quê.
+
+### Formulário de evento por blocos (migrations 189 a 191 e 193)
+- É separado do formulário de escola de 16 seções. A configuração fica em
+  `form_config.event_form`; evento sem `event_form` continua no formulário
+  antigo.
+- **Família:** o responsável inscreve todos, com um aviso na capa para não
+  fazer duas inscrições. Cada pessoa vira uma inscrição separada, ligadas
+  pelo `group_id`.
+  - Quem já tinha inscrição própria pode ser vinculado à família por CPF e
+    data de nascimento (`src/lib/events/familyLink.ts`); a inscrição continua
+    valendo, com pagamento e ingresso próprios.
+  - A pessoa vinculada é avisada por e-mail, e a equipe tem "Desvincular".
+  - Hospedagem de quem foi vinculado: filho ou dependente escolhe "com a
+    família" ou "separado"; o cônjuge fica sempre junto. A mudança de quarto
+    vira aviso nas Pendências da hospitalidade (`service_requests` tipo
+    `mudanca_hospedagem`, sem solicitante, `src/lib/events/lodgingAlerts.ts`).
+- **Pacotes e adicionais:** o organizador monta (por pessoa, dia ou noite, com
+  ou sem hospedagem, com limite de vagas) e cada pessoa escolhe. Com um pacote
+  só e sem adicionais, ninguém escolhe nada.
+- **Vaga esgotada:** o aviso aparece logo (na capa e assim que a categoria é
+  conhecida), nunca no fim.
+  - Com a lista de espera ligada, a pessoa termina na fila sem pagar.
+  - A equipe usa "Oferecer vaga"; ninguém da fila é aceito sem a vaga ter
+    sido oferecida antes.
+- **Pagamento:** quem escolhe é o organizador.
+  - Pix automático pelo Asaas se a base tiver gateway; senão, Pix manual com
+    comprovante.
+  - **Conferência do comprovante** (`src/lib/payments/receiptCheck.ts` +
+    `components/forms/useReceiptCheck.ts`):
+    - roda no aparelho da pessoa, de graça: PDF com `unpdf`, imagem ou PDF
+      escaneado com `tesseract.js`;
+    - procura palavras de Pix, o valor esperado, chave ou nome do favorecido e
+      o ID E2E;
+    - nunca bloqueia: se o arquivo não parece comprovante, aparece "Enviar
+      mesmo assim";
+    - o resultado fica em `payment_receipt.check` e aparece no detalhe da
+      inscrição e no painel do evento;
+    - vale também para o formulário de escola.
+- **Ingresso com QR:**
+  - vai por e-mail quando a inscrição é aceita (`src/lib/events/tickets.ts`);
+  - quem lê: a equipe da escola e os credenciadores marcados na turma;
+  - check-in só na chegada ou diário, à escolha do organizador.
+- **Retomar de onde parou:**
+  - recarregar abre na etapa salva (`current_section`);
+  - o que está sendo digitado fica no aparelho (`formBackup.ts`) até salvar a
+    etapa;
+  - reabrir o link no mesmo navegador volta ao rascunho (cookie httpOnly por
+    turma, `draftCookie.ts`);
+  - "Começar outra inscrição" usa `/matricula?nova=1`.
+- **Contato do organizador** (e-mail do evento ou da base +
+  `schools.contact_phone`) em todo lugar que manda "falar com a organização".
+  Todo telefone tem DDI e máscara do país.
+- Antes de mexer, leia `src/lib/school/eventForm.ts`, `eventFormServer.ts`,
+  `eventSubmit.ts`, `eventPayments.ts`, `src/lib/events/tickets.ts` e
+  `familyLink.ts`.
 
 ---
 
@@ -1372,6 +1646,47 @@ Autosserviço com pagamento por tempo. Cada máquina tem um relé Wi-Fi
   — passe nome em `label` e e-mail em `sublabel` (ou vice-versa) pra buscar
   por ambos de uma vez. Renderiza um `<input type="hidden">` por baixo, então
   funciona dentro de `<form action={serverAction}>` sem mudar a action.
+
+- **Tela nova ou alterada segue a seção 1-ter:** procure antes a tela que já
+  faz aquilo, use as peças prontas (trilha, abas, `ScopeChip`, `EmptyState`,
+  `ConfirmSubmitButton`) e coloque a tela no molde da unidade ou da área.
+- **Cores e contraste (WCAG, 4,5:1):** o `tailwind.config.ts` troca só o tom
+  `gray.400` para `#6b7280`: 4,83:1 no branco e 4,63:1 no `gray-50`. Antes era
+  `#9ca3af`, com 2,54:1. Assim, todo `text-gray-400` do sistema passa.
+  - Sobre fundo escuro (menu lateral, topo, login, página de bases), o texto
+    secundário usa `text-dark-muted` (`#9ca3af`), que é claro o bastante
+    ali.
+  - Não use `text-gray-300` para texto em fundo claro; o mínimo é
+    `text-gray-400`.
+- **Velocidade (22/12/2026):** a meta é cada tela abrir em cerca de 3 s. A
+  queixa que motivou estas regras foi de 7 a 10 s.
+  - **Servidor junto do banco:** o Supabase fica em us-west-2 (Oregon), e
+    `vercel.json` fixa `regions: ["pdx1"]`. Em outra região, cada consulta
+    custava cerca de 70 ms a mais. Se a região do Supabase mudar, mude a da
+    Vercel junto.
+  - **Consultas independentes sempre em `Promise.all`**, nunca em fila.
+  - **Cada rota de detalhe tem o próprio `loading.tsx`.**
+  - **Link interno do painel** vem de `@/components/ui/PrefetchLink`, que
+    pré-carrega a rota ao passar o mouse, tocar ou focar. Não use `<a href>`
+    para rota interna.
+  - **Nada de gravar no banco durante a renderização** (por exemplo, marcar
+    como lido): o pré-carregamento renderiza a tela sem a pessoa abrir. A
+    gravação vai num client component com `useEffect` (`MarkMuralRead`,
+    `ChatThread`).
+  - `getCurrentOrganizationRole`, `getMySchools` e `getMyMinistries` usam o
+    `cache` do React: chamar várias vezes na mesma requisição não custa nada.
+  - Não chame `router.refresh()` depois de uma Server Action que já faz
+    `revalidatePath`: a resposta dela já traz a tela nova.
+  - O `next.config` tem `staleTimes { dynamic: 30, static: 60 }`, e o
+    `RefreshOnFocus` espera no mínimo 30 s entre uma atualização e outra.
+  - **Insert em lote no supabase-js:** todas as linhas com as **mesmas
+    chaves**. A chave que falta vira NULL, e um NOT NULL derruba o lote
+    inteiro sem aviso (foi o bug da checklist de antecedentes).
+- **`middleware.ts` da raiz não roda:** com `src/app`, o Next só lê
+  `src/middleware.ts`, que não existe. A checagem de login de verdade é o
+  `auth.getUser()` no layout de cada área. Não ative esse arquivo sem revisar
+  antes: ele redireciona `www` para o domínio sem `www`, e a Vercel faz o
+  contrário, o que daria um loop.
 
 ## 11. Scripts e Operações
 

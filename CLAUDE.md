@@ -52,9 +52,10 @@ no `disabled` e no texto. O botão precisa estar DENTRO do `<form>` (com
 
 ## Princípios de tela (aprovados em 2026-12-24)
 
-Valem para toda tela nova ou alterada. O estudo que fundamenta cada um
-(pesquisa, fontes, aplicação por área) está em
-https://claude.ai/artifact/5fku8PBA9SwhzZx4T9pRkm.
+Valem para toda tela nova ou alterada. O guia completo (molde das unidades,
+áreas com abas, peças prontas, medição) está no `SYSTEM_ARCHITECTURE.md`,
+seção 1-ter. O estudo que fundamenta cada um (pesquisa, fontes, aplicação por
+área) está em https://claude.ai/artifact/5fku8PBA9SwhzZx4T9pRkm.
 
 1. **Um lugar certo para cada coisa.** Uma tela por finalidade; vários links
    podem levar até ela. Antes de criar tela, procure a que já faz aquilo; ao
