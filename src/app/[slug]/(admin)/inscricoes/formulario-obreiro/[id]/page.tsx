@@ -958,6 +958,18 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
         <SectionCard id="antecedentes" title="Verificação de Antecedentes">
           <BackgroundChecksSection
             checks={backgroundChecks ?? []}
+            candidate={{
+              nome: nomeCandidato === '—' ? null : nomeCandidato,
+              cpf: s2ForIdade.cpf || null,
+              dataNascimento: s2ForIdade.data_nascimento || null,
+              rg: s2ForIdade.rg || null,
+              passaporte: s2ForIdade.passaporte || null,
+              nacionalidade: s2ForIdade.is_brasileiro === 'sim' ? 'Brasileira' : (s2ForIdade.nacionalidade || null),
+              // Formulários antigos não tinham a pergunta: sem resposta, conta como brasileiro.
+              isBrasileiro: s2ForIdade.is_brasileiro !== 'nao',
+              cidade: s2ForIdade.cidade || null,
+              estado: s2ForIdade.estado || null,
+            }}
             organizationId={app.organization_id}
             slug={slug}
             staffApplicationId={id}

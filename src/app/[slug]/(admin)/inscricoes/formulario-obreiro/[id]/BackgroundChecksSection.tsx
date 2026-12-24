@@ -2,11 +2,12 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Copy, Check, ExternalLink } from 'lucide-react'
 import { usePendingAction } from '@/hooks/usePendingAction'
 import { updateBackgroundCheck, addBackgroundCheck, criarChecklistPadrao } from './actions'
 import { defaultBackgroundCheckTypes } from '@/lib/background-checks/defaults'
 import { daysUntil, expiryUrgency, expiryLabel, EXPIRY_URGENCY_STYLE } from '@/lib/background-checks/expiry'
+import { formatCpf } from '@/lib/school/eventForm'
 
 export type BackgroundCheck = {
   id: string
@@ -46,8 +47,121 @@ const STATUS_COLORS: Record<string, string> = {
   nao_aplicavel: 'bg-gray-100 text-gray-500',
 }
 
+/** Dados do formulário que os sites das certidões pedem. */
+export type BackgroundCheckCandidate = {
+  nome: string | null
+  cpf: string | null
+  dataNascimento: string | null // aaaa-mm-dd
+  rg: string | null
+  passaporte: string | null
+  nacionalidade: string | null
+  isBrasileiro: boolean
+  cidade: string | null
+  estado: string | null
+}
+
+type ConsultaLink = { label: string; href: string }
+
+// Páginas oficiais e gratuitas de cada certidão brasileira. O site da
+// estadual (SSP/Polícia Civil) muda de endereço por estado: em vez de um
+// link fixo que quebra, vai uma busca já filtrada pela UF em sites gov.br.
+function consultaLinksFor(checkType: string, candidate: BackgroundCheckCandidate | undefined): ConsultaLink[] {
+  if (!candidate?.isBrasileiro) return []
+  if (checkType === 'pf_federal') {
+    return [
+      { label: 'Emitir na PF', href: 'https://www.gov.br/pt-br/servicos/emitir-certidao-de-antecedentes-criminais' },
+      { label: 'Validar certidão', href: 'https://www.gov.br/pt-br/servicos/validar-certidao-de-antecedentes-criminais' },
+    ]
+  }
+  if (checkType === 'ssp_estadual') {
+    const uf = candidate.estado?.trim()
+    const q = `atestado de antecedentes criminais Polícia Civil ${uf ?? ''} site:gov.br`.replace(/\s+/g, ' ')
+    return [
+      { label: uf ? `Buscar site da Polícia Civil (${uf})` : 'Buscar site da Polícia Civil do estado', href: `https://www.google.com/search?q=${encodeURIComponent(q)}` },
+    ]
+  }
+  return []
+}
+
+const MANDADOS_LINK: ConsultaLink = { label: 'Mandados de prisão (CNJ)', href: 'https://portalbnmp.cnj.jus.br/' }
+
+function ConsultaLinks({ links }: { links: ConsultaLink[] }) {
+  if (links.length === 0) return null
+  return (
+    <span className="flex flex-wrap gap-x-3 gap-y-1">
+      {links.map(l => (
+        <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-xs text-blue-700 hover:underline">
+          {l.label}
+          <ExternalLink className="size-3" aria-hidden />
+        </a>
+      ))}
+    </span>
+  )
+}
+
+function CopyField({ label, display, copyValue }: { label: string; display: string | null; copyValue?: string | null }) {
+  const [copied, setCopied] = useState(false)
+  const value = copyValue ?? display
+  return (
+    <div className="flex flex-col gap-0.5 min-w-0">
+      <span className="text-[10px] uppercase tracking-wide text-gray-400">{label}</span>
+      {display ? (
+        <span className="flex items-center gap-1 min-w-0">
+          <span className="text-xs font-medium text-gray-800 truncate">{display}</span>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(value ?? '')
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1500)
+              } catch { /* navegador sem permissão de cópia */ }
+            }}
+            title={copied ? 'Copiado' : `Copiar ${label.toLowerCase()}`}
+            aria-label={`Copiar ${label.toLowerCase()}`}
+            className="shrink-0 p-0.5 rounded text-gray-400 hover:text-gray-700 hover:bg-gray-200"
+          >
+            {copied ? <Check className="size-3 text-green-600" aria-hidden /> : <Copy className="size-3" aria-hidden />}
+          </button>
+        </span>
+      ) : (
+        <span className="text-xs text-gray-400">não informado</span>
+      )}
+    </div>
+  )
+}
+
+function CandidateDataBox({ candidate }: { candidate: BackgroundCheckCandidate }) {
+  const cpfDigits = candidate.cpf?.replace(/\D/g, '') || null
+  const nascimento = candidate.dataNascimento
+    ? candidate.dataNascimento.slice(0, 10).split('-').reverse().join('/')
+    : null
+  const moraEm = [candidate.cidade, candidate.estado].filter(Boolean).join(' / ') || null
+  return (
+    <div className="mb-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+      <p className="text-xs font-semibold text-gray-700 mb-2">Dados para a consulta</p>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2">
+        <div className="col-span-2">
+          <CopyField label="Nome completo" display={candidate.nome} />
+        </div>
+        <CopyField label="CPF" display={cpfDigits ? formatCpf(cpfDigits) : null} copyValue={cpfDigits} />
+        <CopyField label="Nascimento" display={nascimento} />
+        <CopyField label="RG" display={candidate.rg} />
+        <CopyField label="Passaporte" display={candidate.passaporte} />
+        <CopyField label="Nacionalidade" display={candidate.nacionalidade} />
+        <CopyField label="Mora em" display={moraEm} copyValue={candidate.estado} />
+      </div>
+      <div className="mt-2.5 pt-2 border-t border-gray-200">
+        <ConsultaLinks links={[MANDADOS_LINK]} />
+      </div>
+    </div>
+  )
+}
+
 type Props = {
   checks: BackgroundCheck[]
+  candidate?: BackgroundCheckCandidate
   organizationId: string
   slug: string
   staffApplicationId: string
@@ -55,8 +169,9 @@ type Props = {
   readOnly: boolean
 }
 
-function CheckRow({ check, organizationId, slug, staffApplicationId, readOnly }: {
+function CheckRow({ check, candidate, organizationId, slug, staffApplicationId, readOnly }: {
   check: BackgroundCheck
+  candidate?: BackgroundCheckCandidate
   organizationId: string
   slug: string
   staffApplicationId: string
@@ -70,6 +185,7 @@ function CheckRow({ check, organizationId, slug, staffApplicationId, readOnly }:
   const { isPending, run } = usePendingAction()
   const router = useRouter()
 
+  const links = readOnly ? [] : consultaLinksFor(check.check_type, candidate)
   const daysLeft = expiresAt ? daysUntil(expiresAt) : null
   const urgency = daysLeft !== null ? expiryUrgency(daysLeft) : null
 
@@ -114,6 +230,12 @@ function CheckRow({ check, organizationId, slug, staffApplicationId, readOnly }:
           </span>
         </div>
       </div>
+
+      {links.length > 0 && (
+        <div className="mb-2">
+          <ConsultaLinks links={links} />
+        </div>
+      )}
 
       {readOnly ? (
         notes && <p className="text-xs text-gray-500 whitespace-pre-wrap">{notes}</p>
@@ -187,7 +309,7 @@ function CheckRow({ check, organizationId, slug, staffApplicationId, readOnly }:
   )
 }
 
-export default function BackgroundChecksSection({ checks, organizationId, slug, staffApplicationId, personId, readOnly }: Props) {
+export default function BackgroundChecksSection({ checks, candidate, organizationId, slug, staffApplicationId, personId, readOnly }: Props) {
   const [items, setItems] = useState(checks)
   const [adding, setAdding] = useState(false)
   const [newCountry, setNewCountry] = useState('')
@@ -224,6 +346,7 @@ export default function BackgroundChecksSection({ checks, organizationId, slug, 
 
   return (
     <div>
+      {!readOnly && candidate && <CandidateDataBox candidate={candidate} />}
       {items.length === 0 && (readOnly ? (
         <p className="text-xs text-gray-400 py-2">Nenhuma verificação registrada ainda.</p>
       ) : (
@@ -249,6 +372,7 @@ export default function BackgroundChecksSection({ checks, organizationId, slug, 
         <CheckRow
           key={check.id}
           check={check}
+          candidate={candidate}
           organizationId={organizationId}
           slug={slug}
           staffApplicationId={staffApplicationId}
