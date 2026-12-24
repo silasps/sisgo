@@ -100,6 +100,14 @@ export const enDict: FormDict = {
     pix_copied: 'Key copied!',
     payer_name: 'Name of the person making the payment',
     confirmation_notice: 'Your spot is only confirmed after the team validates the payment.',
+    receipt_check_running: 'Checking the receipt…',
+    receipt_check_ok: 'Pix receipt recognized.',
+    receipt_check_ok_amount: 'Pix receipt of {valor} recognized.',
+    receipt_check_doubt: 'This looks like a receipt, but we could not find the amount ({valor}) or the recipient. Make sure it is the Pix for this application.',
+    receipt_check_not_receipt: 'This file does not look like a Pix receipt. Make sure you attached the right file.',
+    receipt_check_unreadable: 'We could not read the file automatically. No problem: the team will check it.',
+    receipt_check_confirm: 'If this really is the receipt, you can send it. The team will check it.',
+    receipt_send_anyway: 'Send anyway',
   },
 
   s1: {

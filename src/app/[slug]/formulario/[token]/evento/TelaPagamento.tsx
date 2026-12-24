@@ -1,8 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Check, Copy, FileText, Loader2 } from 'lucide-react'
 import { FileInputField } from '@/components/ui/FileInputField'
+import { ReceiptCheckNotice } from '@/components/forms/ReceiptCheckNotice'
+import { useReceiptCheck } from '@/components/forms/useReceiptCheck'
 import type { PixInfo } from '@/lib/school/formConfig'
 import type { EventPrice } from '@/lib/school/eventForm'
 import { anexarComprovante } from '../actions'
@@ -15,6 +17,9 @@ import type { EvFormData, StepProps } from './types'
 // inscrição só é enviada depois de o comprovante subir (o servidor também
 // exige — enviarInscricaoEvento). `alreadySubmitted` = link reenviado pela
 // equipe pra quem enviou sem comprovante: só anexa.
+// O comprovante é lido no aparelho ao ser escolhido (useReceiptCheck): se
+// não parecer Pix, avisa e pede "Enviar mesmo assim"; o resultado vai junto
+// para a equipe ver (lib/payments/receiptCheck.ts).
 export function TelaPagamento({ d, slug, token, data, price, lodgingBlock, pix, paymentInfo, alreadySubmitted, onBack, onDone }: {
   d: StepProps['d']; slug: string; token: string; data: EvFormData; price: EventPrice; lodgingBlock: boolean
   pix: PixInfo | null; paymentInfo: string | null; alreadySubmitted: boolean
@@ -23,6 +28,11 @@ export function TelaPagamento({ d, slug, token, data, price, lodgingBlock, pix, 
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
+  const receipt = useReceiptCheck({ amount: price.total, pixKey: pix?.key ?? null, beneficiary: pix?.beneficiary ?? null })
+  // Arquivo que não parece comprovante: o 1º envio para e mostra "Enviar mesmo assim".
+  const [needConfirm, setNeedConfirm] = useState(false)
+  const confirmedRef = useRef(false)
+  const amountLabel = price.total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
   async function copyKey() {
     if (!pix) return
@@ -35,12 +45,23 @@ export function TelaPagamento({ d, slug, token, data, price, lodgingBlock, pix, 
     }
   }
 
+  function onFile(file: File | null) {
+    setNeedConfirm(false)
+    confirmedRef.current = false
+    receipt.onFile(file)
+  }
+
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    const form = e.currentTarget
     setSending(true)
     setError('')
-    const receipt = await anexarComprovante(slug, token, new FormData(e.currentTarget))
-    if ('error' in receipt) { setError(receipt.error ?? d.nav.error_generic); setSending(false); return }
+    const check = await receipt.settle()
+    if (check?.verdict === 'nao_parece' && !confirmedRef.current) { setNeedConfirm(true); setSending(false); return }
+    const fd = new FormData(form)
+    if (check) fd.set('comprovante_check', JSON.stringify({ ...check, ...(confirmedRef.current ? { confirmed: true } : {}) }))
+    const attached = await anexarComprovante(slug, token, fd)
+    if ('error' in attached) { setError(attached.error ?? d.nav.error_generic); setSending(false); return }
     if (alreadySubmitted) { onDone([]); return }
     const sent = await enviarInscricaoEvento(slug, token)
     if ('error' in sent) { setError(sent.error ?? d.nav.error_generic); setSending(false); return }
@@ -90,14 +111,29 @@ export function TelaPagamento({ d, slug, token, data, price, lodgingBlock, pix, 
             title={d.pagamento.receipt_label} subtitle={d.pagamento.receipt_hint}
             badgeLabel={d.pagamento.file_required} readyLabel={d.pagamento.file_ready}
             dropLabel={d.pagamento.file_drop} dropHint={d.pagamento.file_drop_hint} attachedLabel={d.pagamento.file_attached}
-            changeLabel={d.pagamento.file_change} removeLabel={d.pagamento.file_remove} />
+            changeLabel={d.pagamento.file_change} removeLabel={d.pagamento.file_remove} onFileChange={onFile} />
+          <ReceiptCheckNotice state={receipt.state} amountLabel={amountLabel} labels={{
+            running: d.pagamento.check_running, ok: d.pagamento.check_ok, okAmount: d.pagamento.check_ok_amount,
+            doubt: d.pagamento.check_doubt, notReceipt: d.pagamento.check_not_receipt, unreadable: d.pagamento.check_unreadable,
+          }} />
           <p className="rounded-lg bg-white/70 px-3 py-2 text-xs font-medium text-green-900">{d.pagamento.notice}</p>
           {error && <ErrorBox>{error}</ErrorBox>}
-          <button type="submit" disabled={sending}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-3 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-60">
-            {sending && <Loader2 className="size-4 animate-spin" aria-hidden />}
-            {sending ? d.pagamento.receipt_sending : d.pagamento.receipt_send}
-          </button>
+          {needConfirm ? (
+            <div className="space-y-2">
+              <p className="text-xs text-gray-600">{d.pagamento.check_confirm}</p>
+              <button type="submit" disabled={sending} onClick={() => { confirmedRef.current = true }}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-green-600 bg-white px-4 py-3 text-sm font-semibold text-green-700 hover:bg-green-50 disabled:opacity-60">
+                {sending && <Loader2 className="size-4 animate-spin" aria-hidden />}
+                {sending ? d.pagamento.receipt_sending : d.pagamento.send_anyway}
+              </button>
+            </div>
+          ) : (
+            <button type="submit" disabled={sending}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-3 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-60">
+              {sending && <Loader2 className="size-4 animate-spin" aria-hidden />}
+              {sending ? (receipt.state.status === 'running' ? d.pagamento.check_running : d.pagamento.receipt_sending) : d.pagamento.receipt_send}
+            </button>
+          )}
         </form>
       </div>
 

@@ -4,6 +4,10 @@ import { notFound } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
 import { getRolePreview } from '@/lib/role-preview'
 import { canAccessSchool, canLeadSchool } from '@/lib/auth/unit-access'
+import { receiptCheckSummary, type ReceiptCheck } from '@/lib/payments/receiptCheck'
+
+// Cor do resumo da leitura automática do comprovante.
+const RECEIPT_TONE = { green: 'bg-white text-green-800', amber: 'bg-amber-100 text-amber-900', red: 'bg-red-100 text-red-800', gray: 'bg-white text-gray-600' } as const
 import { EventTicketPanel } from './EventTicketPanel'
 import { OfferSpotButton, UnlinkFamilyButton } from './EventFamilyActions'
 import { ticketPageUrl } from '@/lib/events/tickets'
@@ -353,7 +357,9 @@ export default async function FormularioViewerPage({ params }: Props) {
   const paymentReceipt = formData.payment_receipt as {
     path?: string; name?: string; uploaded_at?: string; payer_name?: string
     expected?: { daily_rate: number; nights: number; people: number; total: number } | null
+    check?: ReceiptCheck
   } | undefined
+  const receiptSummary = receiptCheckSummary(paymentReceipt?.check)
 
   const DOCUMENT_LABELS: Record<string, string> = {
     doc_foto: 'Foto do rosto',
@@ -497,6 +503,11 @@ export default async function FormularioViewerPage({ params }: Props) {
                       Valor esperado: <strong>{formatBRL(paymentReceipt.expected.total)}</strong>
                       {' '}({paymentReceipt.expected.nights} diária(s) de {formatBRL(paymentReceipt.expected.daily_rate)}
                       {paymentReceipt.expected.people === 2 ? ' · casal, 2 pessoas' : ''})
+                    </p>
+                  )}
+                  {receiptSummary && (
+                    <p className={`mt-1.5 inline-block rounded-md px-2 py-0.5 text-xs font-medium ${RECEIPT_TONE[receiptSummary.tone]}`}>
+                      {receiptSummary.label}{paymentReceipt.check?.confirmed ? ' · a pessoa viu o aviso e enviou assim mesmo' : ''}
                     </p>
                   )}
                 </div>

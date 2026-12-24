@@ -12,6 +12,7 @@ import { readEventData } from '@/lib/school/eventForm'
 import { applicationPeople } from '@/lib/students/classCapacity'
 import { getOrCreateShortLink } from '@/lib/shortLinks'
 import type { FormConfig } from '@/lib/school/formConfig'
+import type { ReceiptCheck } from '@/lib/payments/receiptCheck'
 import { ContactButtons } from '@/components/inscricoes/ContactButtons'
 import { CopyEnrollLink } from './CopyEnrollLink'
 
@@ -36,6 +37,7 @@ const TONE = {
   amber: 'bg-amber-50 text-amber-700',
   indigo: 'bg-indigo-50 text-indigo-700',
   gray: 'bg-gray-100 text-gray-500',
+  red: 'bg-red-50 text-red-700',
 }
 
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -115,9 +117,16 @@ export default async function EventoPainelPage({ params }: Props) {
       : waitlist ? { label: 'Lista de espera', tone: TONE.amber }
       : { label: 'Em análise', tone: TONE.blue }
     const total = ev?.valor?.total ?? 0
-    const receipt = (r.form_data?.payment_receipt as { path?: string } | undefined)?.path
+    const receiptData = r.form_data?.payment_receipt as { path?: string; check?: ReceiptCheck } | undefined
+    const receipt = receiptData?.path
+    // Leitura automática do comprovante (lib/payments/receiptCheck.ts): só um indício, a equipe confere.
+    const check = receiptData?.check
+    const receiptChip: Chip = check?.verdict === 'nao_parece' ? { label: 'Comprovante não parece Pix', tone: TONE.red }
+      : check?.verdict === 'duvida' ? { label: 'Comprovante a conferir', tone: TONE.amber }
+      : check?.verdict === 'ok' && check.amount_ok ? { label: 'Comprovante: valor confere', tone: TONE.indigo }
+      : { label: 'Comprovante enviado', tone: TONE.indigo }
     const pagamento: Chip | null = ev?.pagamento ? { label: 'Pago', tone: TONE.green }
-      : receipt ? { label: 'Comprovante enviado', tone: TONE.indigo }
+      : receipt ? receiptChip
       : total > 0 && !waitlist ? { label: 'Aguardando pagamento', tone: TONE.amber }
       : null
     const familia = (ev?.familia ?? []).map(m => m.nome.split(' ')[0]).filter(Boolean)
@@ -128,7 +137,7 @@ export default async function EventoPainelPage({ params }: Props) {
   const emAnalise = list.filter(i => !i.approved && !i.waitlist).length
   const aprovadas = list.filter(i => i.approved).length
   const espera = list.filter(i => i.waitlist).length
-  const aguardando = list.filter(i => i.pagamento?.label === 'Aguardando pagamento' || i.pagamento?.label === 'Comprovante enviado').length
+  const aguardando = list.filter(i => !!i.pagamento && i.pagamento.label !== 'Pago').length
 
   const kpis: { label: string; value: string; hint?: string }[] = [
     { label: 'Pessoas inscritas', value: String(peopleIn), hint: turma.max_students ? `de ${turma.max_students} vagas` : undefined },

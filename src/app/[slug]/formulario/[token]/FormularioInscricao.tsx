@@ -4,7 +4,7 @@ import { useRef, useState, useEffect, useContext, createContext, useMemo } from 
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import { getFormDict, normalizeLang, t } from '@/lib/i18n/forms'
 import type { FormDict, Lang } from '@/lib/i18n/forms'
-import { HeartHandshake, Camera, IdCard, FileText, LogOut, Copy, Check } from 'lucide-react'
+import { HeartHandshake, Camera, IdCard, FileText, LogOut, Copy, Check, Loader2 } from 'lucide-react'
 import { ptDict } from '@/lib/i18n/forms'
 import { orgShortName } from '@/lib/orgShortName'
 import { LangSwitcher } from '@/components/ui/LangSwitcher'
@@ -47,6 +47,8 @@ import { salvarSecao, enviarFormulario, gerarLinkReferencia, anexarComprovante, 
 import { InternationalPhoneField } from '@/components/ui/InternationalPhoneField'
 import { MaskedInput, useMask } from '@/components/ui/MaskedInput'
 import { FileInputField } from '@/components/ui/FileInputField'
+import { ReceiptCheckNotice } from '@/components/forms/ReceiptCheckNotice'
+import { useReceiptCheck } from '@/components/forms/useReceiptCheck'
 
 type Prefill = {
   nome?: string
@@ -1528,6 +1530,10 @@ function PaymentGateScreen({ slug, token, paymentInfo, pix, pricing, stay, alrea
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
   const total = pricing ? computeLodgingTotal(pricing, stay) : null
+  // Leitura do comprovante no aparelho (igual ao formulário de evento — ver useReceiptCheck).
+  const receipt = useReceiptCheck({ amount: total?.total ?? null, pixKey: pix?.key ?? null, beneficiary: pix?.beneficiary ?? null })
+  const [needConfirm, setNeedConfirm] = useState(false)
+  const confirmedRef = useRef(false)
 
   async function copyPixKey() {
     if (!pix) return
@@ -1540,11 +1546,22 @@ function PaymentGateScreen({ slug, token, paymentInfo, pix, pricing, stay, alrea
     }
   }
 
+  function onReceiptFile(file: File | null) {
+    setNeedConfirm(false)
+    confirmedRef.current = false
+    receipt.onFile(file)
+  }
+
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    const form = e.currentTarget
     setStatus('sending')
     setError('')
-    const receiptResult = await anexarComprovante(slug, token, new FormData(e.currentTarget))
+    const check = await receipt.settle()
+    if (check?.verdict === 'nao_parece' && !confirmedRef.current) { setNeedConfirm(true); setStatus('idle'); return }
+    const fd = new FormData(form)
+    if (check) fd.set('comprovante_check', JSON.stringify({ ...check, ...(confirmedRef.current ? { confirmed: true } : {}) }))
+    const receiptResult = await anexarComprovante(slug, token, fd)
     if ('error' in receiptResult) {
       setError(receiptResult.error ?? '')
       setStatus('idle')
@@ -1633,14 +1650,30 @@ function PaymentGateScreen({ slug, token, paymentInfo, pix, pricing, stay, alrea
               title={d.submitted.receipt_label} subtitle={d.submitted.receipt_hint}
               badgeLabel={d.nav.doc_required} readyLabel={d.nav.doc_ready}
               dropLabel={d.nav.doc_drop_generic} dropHint={d.nav.doc_drop_hint} attachedLabel={d.nav.doc_attached}
-              changeLabel={d.nav.change_file} removeLabel={d.nav.remove_file} />
+              changeLabel={d.nav.change_file} removeLabel={d.nav.remove_file} onFileChange={onReceiptFile} />
           </div>
+          <ReceiptCheckNotice state={receipt.state} amountLabel={total ? formatBRL(total.total) : '—'} labels={{
+            running: d.submitted.receipt_check_running, ok: d.submitted.receipt_check_ok, okAmount: d.submitted.receipt_check_ok_amount,
+            doubt: d.submitted.receipt_check_doubt, notReceipt: d.submitted.receipt_check_not_receipt, unreadable: d.submitted.receipt_check_unreadable,
+          }} />
           <p className="rounded-lg bg-white/70 px-3 py-2 text-xs font-medium text-green-900">{d.submitted.confirmation_notice}</p>
           {error && <p className="text-sm text-red-600">{error}</p>}
-          <button type="submit" disabled={status === 'sending'}
-            className="w-full rounded-xl bg-green-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-green-700 disabled:opacity-60">
-            {status === 'sending' ? d.submitted.receipt_sending : d.submitted.receipt_send}
-          </button>
+          {needConfirm ? (
+            <div className="space-y-2">
+              <p className="text-xs text-gray-600">{d.submitted.receipt_check_confirm}</p>
+              <button type="submit" disabled={status === 'sending'} onClick={() => { confirmedRef.current = true }}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-green-600 bg-white px-4 py-3 text-sm font-semibold text-green-700 transition-colors hover:bg-green-50 disabled:opacity-60">
+                {status === 'sending' && <Loader2 className="size-4 animate-spin" aria-hidden />}
+                {status === 'sending' ? d.submitted.receipt_sending : d.submitted.receipt_send_anyway}
+              </button>
+            </div>
+          ) : (
+            <button type="submit" disabled={status === 'sending'}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-green-700 disabled:opacity-60">
+              {status === 'sending' && <Loader2 className="size-4 animate-spin" aria-hidden />}
+              {status === 'sending' ? (receipt.state.status === 'running' ? d.submitted.receipt_check_running : d.submitted.receipt_sending) : d.submitted.receipt_send}
+            </button>
+          )}
         </form>
       </div>
       {onBack && (

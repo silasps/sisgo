@@ -100,6 +100,14 @@ export const esDict: FormDict = {
     pix_copied: '¡Clave copiada!',
     payer_name: 'Nombre del responsable del pago',
     confirmation_notice: 'La confirmación de tu cupo depende de que el equipo valide el pago.',
+    receipt_check_running: 'Revisando el comprobante…',
+    receipt_check_ok: 'Comprobante de Pix reconocido.',
+    receipt_check_ok_amount: 'Comprobante de Pix de {valor} reconocido.',
+    receipt_check_doubt: 'Parece un comprobante, pero no encontramos el monto ({valor}) ni el destinatario. Revisa que sea el Pix de esta inscripción.',
+    receipt_check_not_receipt: 'Este archivo no parece un comprobante de Pix. Revisa si adjuntaste el archivo correcto.',
+    receipt_check_unreadable: 'No pudimos leer el archivo automáticamente. No hay problema: el equipo lo revisa.',
+    receipt_check_confirm: 'Si este es realmente el comprobante, puedes enviarlo. El equipo lo revisará.',
+    receipt_send_anyway: 'Enviar de todos modos',
   },
 
   s1: {

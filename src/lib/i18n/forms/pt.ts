@@ -100,6 +100,14 @@ export const ptDict: FormDict = {
     pix_copied: 'Chave copiada!',
     payer_name: 'Nome do responsável pelo pagamento',
     confirmation_notice: 'A confirmação da sua vaga está condicionada à validação do pagamento pela equipe.',
+    receipt_check_running: 'Conferindo o comprovante…',
+    receipt_check_ok: 'Comprovante de Pix reconhecido.',
+    receipt_check_ok_amount: 'Comprovante de Pix de {valor} reconhecido.',
+    receipt_check_doubt: 'Parece um comprovante, mas não encontramos o valor ({valor}) nem o favorecido. Confira se é o Pix desta inscrição.',
+    receipt_check_not_receipt: 'Este arquivo não parece um comprovante de Pix. Confira se anexou o arquivo certo.',
+    receipt_check_unreadable: 'Não conseguimos ler o arquivo automaticamente. Sem problema: a equipe confere.',
+    receipt_check_confirm: 'Se este é mesmo o comprovante, pode enviar. A equipe vai conferir.',
+    receipt_send_anyway: 'Enviar mesmo assim',
   },
 
   s1: {

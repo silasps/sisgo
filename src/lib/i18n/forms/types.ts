@@ -104,6 +104,14 @@ export interface FormDict {
     pix_copied: string
     payer_name: string
     confirmation_notice: string
+    receipt_check_running: string
+    receipt_check_ok: string
+    receipt_check_ok_amount: string
+    receipt_check_doubt: string
+    receipt_check_not_receipt: string
+    receipt_check_unreadable: string
+    receipt_check_confirm: string
+    receipt_send_anyway: string
   }
 
   // ── Section 1 ──────────────────────────────────────────────────────────

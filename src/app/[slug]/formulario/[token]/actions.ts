@@ -1,6 +1,7 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import { sanitizeReceiptCheck } from '@/lib/payments/receiptCheck'
 import { headers } from 'next/headers'
 import { basicImageSanity } from '@/lib/documents/basicImageSanity'
 import { classifyDocument, type DocumentKind } from '@/lib/documents/classifyDocument'
@@ -320,7 +321,9 @@ export async function anexarComprovante(slug: string, token: string, formData: F
   })
   if (uploadError) return { error: 'Não foi possível enviar o comprovante. Tente novamente.' }
 
-  const paymentReceipt = { path, name: file.name, type: file.type, size: file.size, uploaded_at: new Date().toISOString(), payer_name: payerName, expected }
+  // Leitura automática feita no aparelho (lib/payments/receiptCheck.ts) — só um indício para a equipe.
+  const check = sanitizeReceiptCheck(formData.get('comprovante_check'))
+  const paymentReceipt = { path, name: file.name, type: file.type, size: file.size, uploaded_at: new Date().toISOString(), payer_name: payerName, expected, ...(check ? { check } : {}) }
   const { error: updateError } = await sb.from('school_applications')
     .update({ form_data: { ...existingData, payment_receipt: paymentReceipt } })
     .eq('id', app.id)
