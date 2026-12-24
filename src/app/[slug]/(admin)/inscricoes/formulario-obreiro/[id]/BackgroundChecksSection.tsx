@@ -56,6 +56,8 @@ export type BackgroundCheckCandidate = {
   passaporte: string | null
   nacionalidade: string | null
   isBrasileiro: boolean
+  nomeMae: string | null
+  nomeMaeOrigem: string | null // de onde veio, já que o formulário de obreiro não pergunta
   cidade: string | null
   estado: string | null
 }
@@ -85,12 +87,34 @@ function consultaLinksFor(checkType: string, candidate: BackgroundCheckCandidate
 
 const MANDADOS_LINK: ConsultaLink = { label: 'Mandados de prisão (CNJ)', href: 'https://portalbnmp.cnj.jus.br/' }
 
+// Com o SISGO instalado no celular (app da tela inicial), um link com
+// target=_blank abre num navegador por cima do app, e fechar ele perde a
+// página. Para dar pra alternar entre o SISGO e o site da certidão, o link
+// sai para o navegador de verdade: Safari no iPhone, Chrome no Android.
+function externalHref(url: string): string {
+  if (typeof window === 'undefined') return url
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true
+  if (!standalone) return url
+  const ua = navigator.userAgent
+  if (/iPhone|iPad|iPod/.test(ua)) return url.replace(/^https:\/\//, 'x-safari-https://')
+  if (/Android/.test(ua)) {
+    const u = new URL(url)
+    return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url)};end`
+  }
+  return url
+}
+
 function ConsultaLinks({ links }: { links: ConsultaLink[] }) {
   if (links.length === 0) return null
   return (
     <span className="flex flex-wrap gap-x-3 gap-y-1">
       {links.map(l => (
         <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer"
+          onClick={e => {
+            const href = externalHref(l.href)
+            if (href !== l.href) { e.preventDefault(); window.location.href = href }
+          }}
           className="inline-flex items-center gap-1 text-xs text-blue-700 hover:underline">
           {l.label}
           <ExternalLink className="size-3" aria-hidden />
@@ -147,6 +171,14 @@ function CandidateDataBox({ candidate }: { candidate: BackgroundCheckCandidate }
         </div>
         <CopyField label="CPF" display={cpfDigits ? formatCpf(cpfDigits) : null} copyValue={cpfDigits} />
         <CopyField label="Nascimento" display={nascimento} />
+        <div className="col-span-2">
+          <CopyField label="Nome da mãe" display={candidate.nomeMae} />
+          <span className="text-[10px] text-gray-400">
+            {candidate.nomeMae
+              ? `Veio ${candidate.nomeMaeOrigem}: confira com a pessoa.`
+              : 'O formulário de obreiro não pergunta. A PF exige: peça à pessoa.'}
+          </span>
+        </div>
         <CopyField label="RG" display={candidate.rg} />
         <CopyField label="Passaporte" display={candidate.passaporte} />
         <CopyField label="Nacionalidade" display={candidate.nacionalidade} />

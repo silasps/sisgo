@@ -293,6 +293,16 @@ const STATUS_LABELS: Record<string, string> = {
   aprovado: 'Aprovado', reprovado: 'Reprovado', cancelado: 'Cancelado',
 }
 
+// Nome da mãe para as certidões: da inscrição antiga de aluno ou, se o
+// contato de emergência do formulário for a mãe, o nome dele.
+function nomeMaeParaConsulta(s2: Record<string, string>, fromStudentApp: string | null): { nomeMae: string | null; nomeMaeOrigem: string | null } {
+  if (fromStudentApp) return { nomeMae: fromStudentApp, nomeMaeOrigem: 'da inscrição de aluno' }
+  const parentesco = (s2.emergencia_parentesco ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const nome = (s2.emergencia_nome ?? '').trim()
+  if (nome && parentesco === 'mae') return { nomeMae: nome, nomeMaeOrigem: 'do contato de emergência' }
+  return { nomeMae: null, nomeMaeOrigem: null }
+}
+
 export default async function FormularioObreiroViewerPage({ params, searchParams }: Props) {
   const { slug, id } = await params
   const { aprovar } = await searchParams
@@ -398,12 +408,18 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
       })
       : Promise.resolve({ places: [], sameOrgPeople: [] } as Awaited<ReturnType<typeof loadCrossOrgForApplication>>),
     (async () => {
-      if (!canManageChecks || !app.person_id) return { wasStudentBefore: false, summary: null as PersonFinanceSummary | null }
-      const [{ data: priorStudentProfile }, summary] = await Promise.all([
+      if (!canManageChecks || !app.person_id) return { wasStudentBefore: false, summary: null as PersonFinanceSummary | null, nomeMae: null as string | null }
+      const [{ data: priorStudentProfile }, summary, { data: priorStudentApp }] = await Promise.all([
         sb.from('student_profiles').select('id').eq('person_id', app.person_id).limit(1).maybeSingle(),
         getPersonFinanceSummary(app.organization_id, app.person_id),
+        // O formulário de obreiro não pergunta o nome da mãe; o de aluno sim
+        // (s7.nome_mae). A certidão da PF exige esse dado.
+        sb.from('school_applications').select('nome_mae:form_data->s7->>nome_mae')
+          .eq('person_id', app.person_id).not('form_data->s7->>nome_mae', 'is', null)
+          .order('created_at', { ascending: false }).limit(1).maybeSingle(),
       ])
-      return { wasStudentBefore: !!priorStudentProfile, summary }
+      const nomeMae = ((priorStudentApp as { nome_mae?: string | null } | null)?.nome_mae ?? '').trim() || null
+      return { wasStudentBefore: !!priorStudentProfile, summary, nomeMae }
     })(),
     Promise.all([
       userDisplayName(app.pastor_reference_skipped_by),
@@ -967,6 +983,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
               nacionalidade: s2ForIdade.is_brasileiro === 'sim' ? 'Brasileira' : (s2ForIdade.nacionalidade || null),
               // Formulários antigos não tinham a pergunta: sem resposta, conta como brasileiro.
               isBrasileiro: s2ForIdade.is_brasileiro !== 'nao',
+              ...nomeMaeParaConsulta(s2ForIdade, exAluno.nomeMae),
               cidade: s2ForIdade.cidade || null,
               estado: s2ForIdade.estado || null,
             }}
