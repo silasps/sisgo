@@ -4,8 +4,9 @@
 antecedentes** (obrigatória para aprovar, reduzida no aparelho antes do envio,
 miniatura que amplia ao clicar, pendência no cadastro da pessoa enquanto
 faltar), consulta de mandados de prisão (BNMP) como verificação própria e
-**certidão da PF opcional no formulário de entrada**, que já chega na
-verificação para o DH só conferir (seção 5-septies). Também: aba **Resumo** no
+**atestado da PF no formulário de entrada** (obrigatório desde 25/12/2026: a
+pessoa anexa ou pede ajuda ao DH), que já chega na verificação para o DH só
+conferir (seção 5-septies). Também: aba **Resumo** no
 cadastro da pessoa, só para o DH, com tudo o que ela tem no nome para ver no
 celular ou imprimir numa reunião (seção 5-octies).
 
@@ -1401,22 +1402,27 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
   Inscrições quando a etapa atual é a de antecedentes.
 - **Lista padrão** (`seedDefaultBackgroundChecks`, criada no envio do
   formulário):
-  - brasileiro: PF, mandados de prisão no BNMP/CNJ, autodeclaração (já entra
-    aprovada) e referência de conduta com menores. A estadual (SSP/Polícia
-    Civil) saiu em 25/12/2026 (migration 197 tirou as que ninguém tinha
+  - brasileiro: atestado de bons antecedentes da PF, mandados de prisão no
+    BNMP/CNJ e autodeclaração (já entra aprovada). Em 25/12/2026 saíram a
+    estadual (SSP/Polícia Civil, migration 197) e a referência de conduta com
+    menores (migration 198): as duas migrations tiram só as que ninguém tinha
     começado; as antigas com registro ficam como histórico, sem exigir
-    arquivo);
-  - estrangeiro: uma Police Clearance por país onde morou nos últimos 5 anos;
-    se morou no Brasil, PF e BNMP daqui.
-- **A própria pessoa pode adiantar (formulário de entrada, seção 10):** no fim
-  dos documentos, um bloco pequeno e opcional "Certidão de antecedentes
-  criminais (Polícia Federal)" (só brasileiros; estrangeiro já tinha a Police
-  Clearance).
+    arquivo;
+  - estrangeiro: uma Police Clearance por país onde morou nos últimos 5 anos
+    e a autodeclaração; se morou no Brasil, PF e BNMP daqui.
+- **Quem anexa o atestado da PF é a própria pessoa (formulário de entrada,
+  seção 10):** no fim dos documentos, o bloco "Atestado de bons antecedentes
+  (Polícia Federal)" (só brasileiros; estrangeiro já tinha a Police
+  Clearance). É obrigatório desde 25/12/2026, porque ninguém coloca os dados
+  melhor do que a pessoa.
+  - Se ela tiver dificuldade (protocolo, dados que não conferem), marca
+    "preciso de ajuda do DH" e conta o que houve (`antecedentes_pf_ajuda` +
+    `antecedentes_pf_ajuda_motivo` em s10). O relato vai para a observação da
+    verificação da PF, e a tela do DH mostra um aviso amarelo acima de "Dados
+    para a consulta" enquanto não houver atestado anexado.
   - Tem o botão para a página oficial do gov.br (`PF_CERTIDAO_URL`) e um passo
     a passo curto, recolhido, para leigos: Iniciar, dados iguais ao RG/CPF
     (nome, CPF, nascimento, nome da mãe), salvar em PDF ou print, anexar.
-  - Deixa claro que dá para avançar sem ela, e que a instituição faz essa
-    etapa (também em caso de nome igual ou protocolo da PF).
   - O campo usa `FileInputField compress`: reduz o arquivo no aparelho e manda
     a miniatura em `<campo>_miniatura` (o servidor não aplica a ela a checagem
     de tamanho mínimo das fotos).

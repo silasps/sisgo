@@ -34,11 +34,12 @@ function isBrazil(country: string): boolean {
 /** Checklist padrão de verificação de antecedentes — varia por nacionalidade. */
 export function defaultBackgroundCheckTypes(isBrasileiro: boolean): string[] {
   return isBrasileiro
-    // Sem a certidão estadual (SSP/Polícia Civil): decisão de 25/12/2026, a da
-    // PF basta. A consulta de mandados (BNMP) fica porque mostra mandado de
-    // prisão em aberto, que a certidão da PF não mostra.
-    ? ['pf_federal', 'bnmp_mandados', 'autodeclaracao_conduta', 'referencia_conduta_menores']
-    : ['police_clearance_estrangeiro', 'autodeclaracao_conduta', 'referencia_conduta_menores']
+    // Decisões de 25/12/2026: sem a certidão estadual (SSP/Polícia Civil), a da
+    // PF basta; sem a checagem de referência de conduta com menores. A
+    // consulta de mandados (BNMP) fica porque mostra mandado de prisão em
+    // aberto, que a certidão da PF não mostra.
+    ? ['pf_federal', 'bnmp_mandados', 'autodeclaracao_conduta']
+    : ['police_clearance_estrangeiro', 'autodeclaracao_conduta']
 }
 
 /**
@@ -126,7 +127,7 @@ export async function seedDefaultBackgroundChecks(
   // enviarCertidaoAntecedentes).
   const s10 = (formSections as unknown as Record<string, Record<string, unknown>>).s10 ?? {}
   const attachments: { key: string; checkType: string; note: string }[] = [
-    { key: 'doc_antecedentes_pf', checkType: 'pf_federal', note: 'Certidão enviada pela pessoa no formulário. Confira (Validar certidão) e marque como aprovada.' },
+    { key: 'doc_antecedentes_pf', checkType: 'pf_federal', note: 'Atestado enviado pela pessoa no formulário. Confira (Validar certidão) e marque como aprovado.' },
     { key: 'doc_antecedentes_exterior', checkType: 'police_clearance_estrangeiro', note: 'Enviada pela pessoa no formulário (pode reunir mais de um país).' },
   ]
   for (const { key, checkType, note } of attachments) {
@@ -149,6 +150,16 @@ export async function seedDefaultBackgroundChecks(
       continue
     }
     Object.assign(row, { status: 'em_analise', notes: note, document_path: doc.path })
+  }
+
+  // Sem o atestado e com pedido de ajuda: o que a pessoa contou fica na
+  // observação da verificação da PF (a tela do DH também mostra um aviso).
+  const pfRow = created.find(c => c.check_type === 'pf_federal')
+  if (pfRow && !pfRow.document_path && s10.antecedentes_pf_ajuda === 'sim') {
+    const motivo = typeof s10.antecedentes_pf_ajuda_motivo === 'string' ? s10.antecedentes_pf_ajuda_motivo.trim() : ''
+    const note = `A pessoa pediu ajuda do DH para tirar o atestado.${motivo ? ` O que ela contou: ${motivo.slice(0, 500)}` : ''}`
+    const { error: noteError } = await sb.from('background_checks').update({ notes: note }).eq('id', pfRow.id)
+    if (!noteError) pfRow.notes = note
   }
   return created
 }

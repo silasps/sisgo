@@ -378,6 +378,10 @@ export interface StaffFormDict {
     doc_antecedentes_pf_passo3: string
     doc_antecedentes_pf_passo4: string
     doc_antecedentes_pf_problema: string
+    doc_antecedentes_pf_ajuda_label: string
+    doc_antecedentes_pf_ajuda_motivo: string
+    doc_antecedentes_pf_ajuda_motivo_ph: string
+    doc_antecedentes_pf_required_error: string
     doc_compressing: string
     doc_tipo_rg: string
     doc_tipo_cnh: string

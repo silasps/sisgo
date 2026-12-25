@@ -1285,6 +1285,11 @@ function S10DocumentosAceite({ data, isBrazilian, estadoCivil, temPassaporte, se
   // mãos agora" que existia lá: skip com motivo obrigatório em vez de
   // bloquear o avanço da última seção.
   const [certidaoSkipped, setCertidaoSkipped] = useState(!!data?.certidao_casamento_skip_reason)
+  // Atestado da PF: obrigatório para brasileiro, e quem anexa é a própria
+  // pessoa (ninguém coloca os dados dela melhor do que ela). Se tiver
+  // dificuldade, marca que precisa de ajuda e conta o que houve: o pedido
+  // chega ao DH na verificação de antecedentes (seedDefaultBackgroundChecks).
+  const [pfAjuda, setPfAjuda] = useState(data?.antecedentes_pf_ajuda === 'sim')
   const rgCompleta = hasRgFrente && hasRgVerso
   const rgObrigatoria = !hasCnh
   const cnhObrigatoria = !rgCompleta
@@ -1430,10 +1435,10 @@ function S10DocumentosAceite({ data, isBrazilian, estadoCivil, temPassaporte, se
 
         <p className="text-xs text-gray-400 -mt-1">{d.s10.doc_hint_generic}</p>
 
-        {/* Certidão da PF: opcional, pequena e por último. Quem já tira e
-            anexa adianta o processo; quem não consegue segue e a instituição
-            faz a verificação (o arquivo vai direto para a verificação de
-            antecedentes da inscrição, ver seedDefaultBackgroundChecks). */}
+        {/* Atestado de bons antecedentes da PF, por último: a própria pessoa
+            tira e anexa (obrigatório) ou pede ajuda ao DH. O arquivo vai
+            direto para a verificação de antecedentes da inscrição, ver
+            seedDefaultBackgroundChecks. */}
         {isBrazilian && (
           <div className="min-w-0 space-y-2 rounded-xl border border-gray-200 bg-gray-50/60 p-3">
             <p className="text-xs leading-relaxed text-gray-600">{d.s10.doc_antecedentes_pf_intro}</p>
@@ -1451,7 +1456,22 @@ function S10DocumentosAceite({ data, isBrazilian, estadoCivil, temPassaporte, se
               </ol>
               <p className="mt-1.5 text-gray-500">{d.s10.doc_antecedentes_pf_problema}</p>
             </details>
-            {renderDoc({ name: 'doc_antecedentes_pf', label: d.s10.doc_antecedentes_pf, required: false, icon: 'id', compress: true })}
+            {!pfAjuda && renderDoc({ name: 'doc_antecedentes_pf', label: d.s10.doc_antecedentes_pf, required: true, icon: 'id', compress: true })}
+            <label className="flex min-h-[24px] items-start gap-2 text-xs text-gray-600">
+              <input type="checkbox" className="mt-0.5" checked={pfAjuda}
+                onChange={e => setPfAjuda(e.target.checked)} />
+              {d.s10.doc_antecedentes_pf_ajuda_label}
+            </label>
+            {/* Vai sempre (sim/nao): a seção salva por cima do que já estava, e
+                desmarcar precisa apagar o pedido de antes. */}
+            <input type="hidden" name="antecedentes_pf_ajuda" value={pfAjuda ? 'sim' : 'nao'} />
+            {pfAjuda && (
+              <>
+                <TextArea label={d.s10.doc_antecedentes_pf_ajuda_motivo} name="antecedentes_pf_ajuda_motivo"
+                  defaultValue={data?.antecedentes_pf_ajuda_motivo} required rows={2}
+                  placeholder={d.s10.doc_antecedentes_pf_ajuda_motivo_ph} />
+              </>
+            )}
           </div>
         )}
       </div>
@@ -1844,6 +1864,11 @@ export function FormularioObreiro({
         const cnhOk = hasDoc('doc_cnh')
         if (!rgOk && !cnhOk) {
           setError(d.s10.doc_id_required_error)
+          setSaving(false)
+          return
+        }
+        if (!hasDoc('doc_antecedentes_pf') && fd.get('antecedentes_pf_ajuda') !== 'sim') {
+          setError(d.s10.doc_antecedentes_pf_required_error)
           setSaving(false)
           return
         }

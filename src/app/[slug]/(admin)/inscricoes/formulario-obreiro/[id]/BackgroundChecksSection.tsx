@@ -65,6 +65,8 @@ export type BackgroundCheckCandidate = {
   maeNaoConsta: boolean // a pessoa disse que o registro de nascimento não tem nome da mãe
   cidade: string | null
   estado: string | null
+  /** A pessoa marcou no formulário que precisa de ajuda do DH para tirar o atestado da PF (o que ela contou). */
+  pedidoAjudaPf?: string | null
 }
 
 type ConsultaLink = { label: string; href: string }
@@ -537,6 +539,13 @@ export default function BackgroundChecksSection({ checks, candidate, organizatio
 
   return (
     <div>
+      {!readOnly && candidate?.pedidoAjudaPf && items.some(c => c.check_type === 'pf_federal' && !c.document_path) && (
+        <div className="mb-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <p className="font-semibold">A pessoa pediu ajuda do DH para tirar o atestado da PF</p>
+          <p className="mt-0.5 whitespace-pre-line">&ldquo;{candidate.pedidoAjudaPf}&rdquo;</p>
+          <p className="mt-1 text-amber-800">Fale com ela para resolver juntos, ou tire o atestado com os dados abaixo e anexe na linha da PF.</p>
+        </div>
+      )}
       {!readOnly && candidate && <CandidateDataBox candidate={candidate} showMandadosLink={!items.some(c => c.check_type === 'bnmp_mandados')} />}
       {!readOnly && items.length > 0 && (
         <p className="mb-1 text-[11px] text-gray-500">

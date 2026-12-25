@@ -2,7 +2,7 @@
 // 196). Compartilhado entre servidor e tela, sem nada de servidor aqui.
 
 export const CHECK_TYPE_LABELS: Record<string, string> = {
-  pf_federal: 'Certidão de Antecedentes Criminais — Polícia Federal (BR)',
+  pf_federal: 'Atestado de bons antecedentes — Polícia Federal (BR)',
   ssp_estadual: 'Certidão Estadual — SSP/Polícia Civil (BR)',
   bnmp_mandados: 'Mandados de prisão — BNMP/CNJ (BR)',
   police_clearance_estrangeiro: 'Police Clearance — certidão de antecedentes do país',

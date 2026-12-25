@@ -940,6 +940,9 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
               ...nomeMaeParaConsulta(s2ForIdade, exAluno.nomeMae),
               cidade: s2ForIdade.cidade || null,
               estado: s2ForIdade.estado || null,
+              pedidoAjudaPf: (formData.s10 as Record<string, string> | undefined)?.antecedentes_pf_ajuda === 'sim'
+                ? ((formData.s10 as Record<string, string>).antecedentes_pf_ajuda_motivo || 'Sem detalhes.')
+                : null,
             }}
             organizationId={app.organization_id}
             slug={slug}
