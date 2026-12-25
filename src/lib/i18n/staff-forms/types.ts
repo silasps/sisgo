@@ -141,8 +141,16 @@ export interface StaffFormDict {
     documentos_section: string
     rg: string
     cpf: string
+    nome_mae: string
+    nome_mae_hint: string
+    nome_mae_nao_consta: string
     passaporte_opcional: string
     passaporte_obrigatorio: string
+    paises_residencia: string
+    paises_residencia_hint: string
+    paises_residencia_ph: string
+    paises_residencia_add: string
+    paises_residencia_remove: string
     // Address
     endereco_section: string
     cep: string
@@ -359,6 +367,8 @@ export interface StaffFormDict {
     doc_passaporte: string
     doc_id_outro: string
     doc_id_outro_hint: string
+    doc_antecedentes_exterior: string
+    doc_antecedentes_exterior_hint: string
     doc_tipo_rg: string
     doc_tipo_cnh: string
     doc_cnh: string

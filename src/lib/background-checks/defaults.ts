@@ -11,6 +11,25 @@ export type SeededBackgroundCheck = {
   flagged_concern: boolean
 }
 
+/** "Estados Unidos, Alemanha" → ['Estados Unidos', 'Alemanha'], sem repetidos. */
+export function parseCountriesLived(raw: string | null | undefined): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const part of (raw ?? '').split(/[,;\n]/)) {
+    const name = part.trim()
+    const key = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    if (!name || seen.has(key)) continue
+    seen.add(key)
+    out.push(name)
+  }
+  return out
+}
+
+function isBrazil(country: string): boolean {
+  const k = country.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  return k === 'brasil' || k === 'brazil'
+}
+
 /** Checklist padrão de verificação de antecedentes — varia por nacionalidade. */
 export function defaultBackgroundCheckTypes(isBrasileiro: boolean): string[] {
   return isBrasileiro
@@ -44,7 +63,27 @@ export async function seedDefaultBackgroundChecks(
   const isBrasileiro = formSections.s2?.is_brasileiro !== 'nao'
   const today = new Date().toISOString().slice(0, 10)
 
-  const rows = defaultBackgroundCheckTypes(isBrasileiro).map(check_type => {
+  // Estrangeiro: uma Police Clearance por país onde morou nos últimos 5 anos
+  // (o que o Decreto 9.199/2017 pede para a residência). Se morou no Brasil,
+  // a daqui é a certidão da PF. Sem a lista (inscrições antigas), fica uma só,
+  // com a nacionalidade.
+  const types: { check_type: string; country: string | null }[] = []
+  for (const check_type of defaultBackgroundCheckTypes(isBrasileiro)) {
+    if (check_type !== 'police_clearance_estrangeiro') {
+      types.push({ check_type, country: null })
+      continue
+    }
+    const countries = parseCountriesLived(formSections.s2?.paises_residencia)
+    if (countries.length === 0) {
+      types.push({ check_type, country: formSections.s2?.nacionalidade?.trim() || null })
+      continue
+    }
+    for (const country of countries) {
+      types.push(isBrazil(country) ? { check_type: 'pf_federal', country: null } : { check_type, country })
+    }
+  }
+
+  const rows = types.map(({ check_type, country }) => {
     // "Autodeclaração de conduta" já foi respondida pelo próprio candidato no
     // formulário (checkbox obrigatório decl_sem_condenacao_menor, seção 8) —
     // não faz sentido o DH preencher de novo, então já entra aprovada.
@@ -54,6 +93,7 @@ export async function seedDefaultBackgroundChecks(
       staff_application_id: app.id,
       person_id: app.person_id,
       check_type,
+      country,
       status: autodeclarada ? 'aprovado' : 'pendente',
       issued_at: autodeclarada ? today : null,
       notes: autodeclarada ? 'Autodeclarado pelo(a) candidato(a) no formulário de inscrição.' : null,

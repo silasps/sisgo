@@ -105,6 +105,74 @@ function Field({ label, name, defaultValue, placeholder, required, type = 'text'
   )
 }
 
+// A certidão de antecedentes da Polícia Federal só sai com o nome da mãe, e a
+// PF confere nome, nascimento e mãe com o cadastro do CPF na Receita: precisa
+// estar igual ao documento. O texto explica o porquê e lembra, com cuidado,
+// de quem já perdeu a mãe. Quem não tem mãe no registro marca a caixinha (na
+// PF é o "Não" ao lado do campo, que só passa se o CPF também não tiver).
+function MotherNameField({ data }: { data?: Record<string, string> }) {
+  const d = useContext(DictCtx)
+  const [naoConsta, setNaoConsta] = useState(data?.nome_mae_nao_consta === 'sim')
+  return (
+    <div className="sm:col-span-2" data-field="nome_mae">
+      <label className="block text-sm font-medium text-gray-700 mb-1">
+        {d.s2.nome_mae}{!naoConsta && <span className="text-red-500 ml-0.5">*</span>}
+      </label>
+      <p className="text-xs text-gray-500 mb-2">{d.s2.nome_mae_hint}</p>
+      {!naoConsta && (
+        <input name="nome_mae" type="text" defaultValue={data?.nome_mae} required maxLength={150}
+          className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 bg-gray-50" />
+      )}
+      <label className="flex items-start gap-2 mt-2 text-xs text-gray-600">
+        <input type="checkbox" className="mt-0.5" checked={naoConsta}
+          onChange={e => setNaoConsta(e.target.checked)} />
+        {d.s2.nome_mae_nao_consta}
+      </label>
+      <input type="hidden" name="nome_mae_nao_consta" value={naoConsta ? 'sim' : 'nao'} />
+    </div>
+  )
+}
+
+// Estrangeiro: cada país onde morou nos últimos 5 anos vira uma verificação
+// de antecedentes (Police Clearance) no painel do DH. É a mesma exigência do
+// Decreto 9.199/2017 para a autorização de residência. Fica salvo como texto
+// "País A, País B" para aparecer legível na inscrição e no lápis.
+function CountriesLivedField({ data }: { data?: Record<string, string> }) {
+  const d = useContext(DictCtx)
+  const [rows, setRows] = useState<string[]>(() => {
+    const parsed = (data?.paises_residencia ?? '').split(/[,;\n]/).map(s => s.trim()).filter(Boolean)
+    return parsed.length ? parsed : ['']
+  })
+  const inputClass = "w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 bg-gray-50"
+  return (
+    <div className="sm:col-span-2" data-field="paises_residencia">
+      <label className="block text-sm font-medium text-gray-700 mb-1">
+        {d.s2.paises_residencia}<span className="text-red-500 ml-0.5">*</span>
+      </label>
+      <p className="text-xs text-gray-500 mb-2">{d.s2.paises_residencia_hint}</p>
+      <div className="space-y-2">
+        {rows.map((value, i) => (
+          <div key={i} className="flex gap-2">
+            <input type="text" value={value} required={i === 0} maxLength={80} placeholder={d.s2.paises_residencia_ph}
+              onChange={e => setRows(prev => prev.map((r, idx) => idx === i ? e.target.value.replace(/[,;]/g, ' ') : r))}
+              className={inputClass} />
+            {i > 0 && (
+              <button type="button" onClick={() => setRows(prev => prev.filter((_, idx) => idx !== i))}
+                aria-label={d.s2.paises_residencia_remove}
+                className="px-3 py-2.5 text-gray-400 hover:text-red-500 text-sm">✕</button>
+            )}
+          </div>
+        ))}
+      </div>
+      <button type="button" onClick={() => setRows(prev => [...prev, ''])}
+        className="mt-2 text-xs font-medium text-amber-700 hover:underline">
+        {d.s2.paises_residencia_add}
+      </button>
+      <input type="hidden" name="paises_residencia" value={rows.map(r => r.trim()).filter(Boolean).join(', ')} />
+    </div>
+  )
+}
+
 function TextArea({ label, name, defaultValue, placeholder, required, rows = 4 }: {
   label: string; name: string; defaultValue?: string; placeholder?: string; required?: boolean; rows?: number
 }) {
@@ -518,11 +586,13 @@ function S2Dados({ prefill, data, onNationalityChange, orgName }: {
           <MaskedInput mask="rg" name="rg" label={d.s2.rg} defaultValue={data?.rg} />
           <MaskedInput mask="cpf" name="cpf" label={d.s2.cpf} defaultValue={data?.cpf} required />
           <Field label={d.s2.passaporte_opcional} name="passaporte" defaultValue={data?.passaporte} maxLength={20} />
+          <MotherNameField data={data} />
         </>) : (<>
           <div className="sm:col-span-2">
             <Field label={d.s2.passaporte_obrigatorio} name="passaporte" defaultValue={data?.passaporte}
               required maxLength={20} placeholder="Ex: AB123456" />
           </div>
+          <CountriesLivedField data={data} />
         </>)}
 
         {!estrangeiro
@@ -1246,6 +1316,7 @@ function S10DocumentosAceite({ data, isBrazilian, estadoCivil, temPassaporte, se
     ...(!isBrazilian ? [
       { name: 'doc_passaporte', label: d.s10.doc_passaporte, required: true, icon: 'id' as const },
       { name: 'doc_id_outro', label: d.s10.doc_id_outro, required: false, icon: 'id' as const, hint: d.s10.doc_id_outro_hint },
+      { name: 'doc_antecedentes_exterior', label: d.s10.doc_antecedentes_exterior, required: false, icon: 'id' as const, hint: d.s10.doc_antecedentes_exterior_hint },
     ] : []),
     ...(isMinor ? [
       { name: 'doc_autorizacao_responsavel', label: d.s10.doc_autorizacao_responsavel, required: false, icon: 'id' as const, hint: d.s10.doc_autorizacao_responsavel_hint },

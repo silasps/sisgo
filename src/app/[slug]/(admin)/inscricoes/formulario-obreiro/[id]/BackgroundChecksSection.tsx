@@ -23,7 +23,7 @@ export type BackgroundCheck = {
 const CHECK_TYPE_LABELS: Record<string, string> = {
   pf_federal: 'Certidão de Antecedentes Criminais — Polícia Federal (BR)',
   ssp_estadual: 'Certidão Estadual — SSP/Polícia Civil (BR)',
-  police_clearance_estrangeiro: 'Police Clearance — país de cidadania/residência (estrangeiro)',
+  police_clearance_estrangeiro: 'Police Clearance — certidão de antecedentes do país',
   autodeclaracao_conduta: 'Autodeclaração de conduta',
   referencia_conduta_menores: 'Checagem de referência — conduta com menores',
   outro: 'Outro',
@@ -56,8 +56,10 @@ export type BackgroundCheckCandidate = {
   passaporte: string | null
   nacionalidade: string | null
   isBrasileiro: boolean
+  paisesResidencia: string | null // estrangeiro: países onde morou nos últimos 5 anos
   nomeMae: string | null
-  nomeMaeOrigem: string | null // de onde veio, já que o formulário de obreiro não pergunta
+  nomeMaeOrigem: string | null // null = a própria pessoa respondeu no formulário
+  maeNaoConsta: boolean // a pessoa disse que o registro de nascimento não tem nome da mãe
   cidade: string | null
   estado: string | null
 }
@@ -68,14 +70,22 @@ type ConsultaLink = { label: string; href: string }
 // estadual (SSP/Polícia Civil) muda de endereço por estado: em vez de um
 // link fixo que quebra, vai uma busca já filtrada pela UF em sites gov.br.
 function consultaLinksFor(checkType: string, candidate: BackgroundCheckCandidate | undefined): ConsultaLink[] {
-  if (!candidate?.isBrasileiro) return []
+  if (!candidate) return []
+  // Cada país tem o seu órgão e o seu jeito de emitir: o governo britânico
+  // mantém um guia oficial, país por país, de como pedir a certidão.
+  if (checkType === 'police_clearance_estrangeiro') {
+    return [
+      { label: 'Como tirar em cada país (guia oficial)', href: 'https://www.gov.uk/government/publications/criminal-records-checks-for-overseas-applicants' },
+    ]
+  }
+  // A da PF também vale para estrangeiro que morou no Brasil.
   if (checkType === 'pf_federal') {
     return [
       { label: 'Emitir na PF', href: 'https://www.gov.br/pt-br/servicos/emitir-certidao-de-antecedentes-criminais' },
-      { label: 'Validar certidão', href: 'https://www.gov.br/pt-br/servicos/validar-certidao-de-antecedentes-criminais' },
+      { label: 'Validar certidão', href: 'https://servicos.pf.gov.br/epol-sinic-publico/validar-cac/' },
     ]
   }
-  if (checkType === 'ssp_estadual') {
+  if (checkType === 'ssp_estadual' && candidate.isBrasileiro) {
     const uf = candidate.estado?.trim()
     const q = `atestado de antecedentes criminais Polícia Civil ${uf ?? ''} site:gov.br`.replace(/\s+/g, ' ')
     return [
@@ -84,6 +94,10 @@ function consultaLinksFor(checkType: string, candidate: BackgroundCheckCandidate
   }
   return []
 }
+
+// Mensagem da PF "Dados (nome, nome da mãe ou data de nascimento) não conferem
+// com o CPF informado": ela confere com o cadastro do CPF na Receita.
+const PF_DICA = 'Se a PF disser que os dados não conferem com o CPF: nome, nome da mãe e nascimento precisam estar iguais ao cadastro do CPF (como no RG). Se a página ficar parada, recarregue e tente de novo.'
 
 const MANDADOS_LINK: ConsultaLink = { label: 'Mandados de prisão (CNJ)', href: 'https://portalbnmp.cnj.jus.br/' }
 
@@ -169,18 +183,39 @@ function CandidateDataBox({ candidate }: { candidate: BackgroundCheckCandidate }
         <div className="col-span-2">
           <CopyField label="Nome completo" display={candidate.nome} />
         </div>
-        <CopyField label="CPF" display={cpfDigits ? formatCpf(cpfDigits) : null} copyValue={cpfDigits} />
+        {candidate.isBrasileiro && (
+          <CopyField label="CPF" display={cpfDigits ? formatCpf(cpfDigits) : null} copyValue={cpfDigits} />
+        )}
         <CopyField label="Nascimento" display={nascimento} />
-        <div className="col-span-2">
-          <CopyField label="Nome da mãe" display={candidate.nomeMae} />
-          <span className="text-[10px] text-gray-400">
-            {candidate.nomeMae
-              ? `Veio ${candidate.nomeMaeOrigem}: confira com a pessoa.`
-              : 'O formulário de obreiro não pergunta. A PF exige: peça à pessoa.'}
-          </span>
-        </div>
-        <CopyField label="RG" display={candidate.rg} />
-        <CopyField label="Passaporte" display={candidate.passaporte} />
+        {!candidate.isBrasileiro && <CopyField label="Passaporte" display={candidate.passaporte} />}
+        {!candidate.isBrasileiro && (
+          <div className="col-span-2">
+            <CopyField label="Países onde morou (5 anos)" display={candidate.paisesResidencia} />
+          </div>
+        )}
+        {candidate.isBrasileiro && <div className="col-span-2">
+          {candidate.maeNaoConsta ? (
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[10px] uppercase tracking-wide text-gray-400">Nome da mãe</span>
+              <span className="text-xs text-gray-700">
+                Não consta no registro de nascimento (informado pela pessoa). Na PF, deixe em &quot;Não&quot; ao lado de Nome da mãe.
+              </span>
+            </div>
+          ) : (
+            <>
+              <CopyField label="Nome da mãe" display={candidate.nomeMae} />
+              {(candidate.nomeMaeOrigem || !candidate.nomeMae) && (
+                <span className="text-[10px] text-gray-400">
+                  {candidate.nomeMae
+                    ? `Veio ${candidate.nomeMaeOrigem}: confira com a pessoa.`
+                    : 'Não informado no formulário. A PF exige: peça à pessoa.'}
+                </span>
+              )}
+            </>
+          )}
+        </div>}
+        {candidate.isBrasileiro && <CopyField label="RG" display={candidate.rg} />}
+        {candidate.isBrasileiro && <CopyField label="Passaporte" display={candidate.passaporte} />}
         <CopyField label="Nacionalidade" display={candidate.nacionalidade} />
         <CopyField label="Mora em" display={moraEm} copyValue={candidate.estado} />
       </div>
@@ -266,6 +301,7 @@ function CheckRow({ check, candidate, organizationId, slug, staffApplicationId, 
       {links.length > 0 && (
         <div className="mb-2">
           <ConsultaLinks links={links} />
+          {check.check_type === 'pf_federal' && <p className="mt-1 text-[11px] text-gray-400">{PF_DICA}</p>}
         </div>
       )}
 
@@ -386,7 +422,7 @@ export default function BackgroundChecksSection({ checks, candidate, organizatio
           <p className="text-xs text-gray-600">
             Nenhuma verificação criada ainda. A lista padrão tem:{' '}
             {defaultBackgroundCheckTypes(true).map(t => CHECK_TYPE_LABELS[t]?.split(' — ')[0] ?? t).join(', ')}
-            {' '}(estrangeiro: Police Clearance no lugar das certidões brasileiras).
+            {' '}(estrangeiro: uma Police Clearance de cada país onde morou nos últimos 5 anos, no lugar das certidões brasileiras).
           </p>
           <button
             type="button"

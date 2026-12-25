@@ -30,6 +30,8 @@ const SECTION_FIELDS: { key: string; title: string; fields: { label: string; nam
       { label: 'RG', name: 'rg' },
       { label: 'CPF', name: 'cpf' },
       { label: 'Passaporte', name: 'passaporte' },
+      { label: 'Nome da mãe', name: 'nome_mae' },
+      { label: 'Países onde morou (últimos 5 anos)', name: 'paises_residencia' },
       { label: 'CEP', name: 'cep' },
       { label: 'Endereço', name: 'endereco' },
       { label: 'Bairro', name: 'bairro' },
@@ -161,6 +163,7 @@ export default async function EditarFormularioObreiroPage({ params }: Props) {
     { key: 'doc_rg_frente', label: 'RG — Frente' },
     { key: 'doc_rg_verso', label: 'RG — Verso' },
     { key: 'doc_passaporte', label: 'Passaporte' },
+    { key: 'doc_antecedentes_exterior', label: 'Certidão de antecedentes (exterior)' },
     { key: 'doc_certidao_casamento_s10', label: 'Certidão de casamento' },
   ]
   const s3Docs = (formData.s3 as Record<string, { path?: string; name?: string; type?: string }> | undefined) ?? {}

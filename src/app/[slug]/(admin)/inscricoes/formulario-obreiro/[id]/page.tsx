@@ -295,12 +295,15 @@ const STATUS_LABELS: Record<string, string> = {
 
 // Nome da mãe para as certidões: da inscrição antiga de aluno ou, se o
 // contato de emergência do formulário for a mãe, o nome dele.
-function nomeMaeParaConsulta(s2: Record<string, string>, fromStudentApp: string | null): { nomeMae: string | null; nomeMaeOrigem: string | null } {
-  if (fromStudentApp) return { nomeMae: fromStudentApp, nomeMaeOrigem: 'da inscrição de aluno' }
+function nomeMaeParaConsulta(s2: Record<string, string>, fromStudentApp: string | null): { nomeMae: string | null; nomeMaeOrigem: string | null; maeNaoConsta: boolean } {
+  const proprio = (s2.nome_mae ?? '').trim()
+  if (proprio) return { nomeMae: proprio, nomeMaeOrigem: null, maeNaoConsta: false }
+  if (s2.nome_mae_nao_consta === 'sim') return { nomeMae: null, nomeMaeOrigem: null, maeNaoConsta: true }
+  if (fromStudentApp) return { nomeMae: fromStudentApp, nomeMaeOrigem: 'da inscrição de aluno', maeNaoConsta: false }
   const parentesco = (s2.emergencia_parentesco ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   const nome = (s2.emergencia_nome ?? '').trim()
-  if (nome && parentesco === 'mae') return { nomeMae: nome, nomeMaeOrigem: 'do contato de emergência' }
-  return { nomeMae: null, nomeMaeOrigem: null }
+  if (nome && parentesco === 'mae') return { nomeMae: nome, nomeMaeOrigem: 'do contato de emergência', maeNaoConsta: false }
+  return { nomeMae: null, nomeMaeOrigem: null, maeNaoConsta: false }
 }
 
 export default async function FormularioObreiroViewerPage({ params, searchParams }: Props) {
@@ -366,6 +369,8 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
     doc_rg_frente: 'RG (frente)',
     doc_rg_verso: 'RG (verso)',
     doc_passaporte: 'Passaporte',
+    doc_id_outro: 'Outro documento de identificação',
+    doc_antecedentes_exterior: 'Certidão de antecedentes (exterior)',
     doc_certidao_casamento: 'Certidão de casamento',
     doc_certidao_casamento_s10: 'Certidão de casamento',
   }
@@ -983,6 +988,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
               nacionalidade: s2ForIdade.is_brasileiro === 'sim' ? 'Brasileira' : (s2ForIdade.nacionalidade || null),
               // Formulários antigos não tinham a pergunta: sem resposta, conta como brasileiro.
               isBrasileiro: s2ForIdade.is_brasileiro !== 'nao',
+              paisesResidencia: s2ForIdade.paises_residencia || null,
               ...nomeMaeParaConsulta(s2ForIdade, exAluno.nomeMae),
               cidade: s2ForIdade.cidade || null,
               estado: s2ForIdade.estado || null,
