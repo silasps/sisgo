@@ -8,7 +8,7 @@
 // Chrome do Android não mostra PDF dentro da página.
 
 import { useEffect, useState } from 'react'
-import { ExternalLink, FileText, Loader2, ZoomIn } from 'lucide-react'
+import { Download, ExternalLink, FileText, Loader2, ZoomIn } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 
 type Urls = { url: string | null; thumbUrl: string | null }
@@ -21,6 +21,8 @@ type Props = {
   thumbUrl?: string | null
   /** Sem URLs prontas (ex.: cartão da lista): busca na hora de abrir. */
   loadUrls?: () => Promise<Urls>
+  /** Nome do arquivo ao baixar (sem ele, usa o rótulo). */
+  fileName?: string | null
   className?: string
 }
 
@@ -77,11 +79,41 @@ function PdfPages({ url, label, placeholder }: { url: string; label: string; pla
   )
 }
 
-export function DocumentPreview({ label, mime, url, thumbUrl, loadUrls, className }: Props) {
+function extForMime(mime: string | null) {
+  return mime === 'application/pdf' ? 'pdf' : mime === 'image/webp' ? 'webp' : mime === 'image/png' ? 'png' : 'jpg'
+}
+
+export function DocumentPreview({ label, mime, url, thumbUrl, loadUrls, fileName, className }: Props) {
   const [open, setOpen] = useState(false)
   const [urls, setUrls] = useState<Urls>({ url: url ?? null, thumbUrl: thumbUrl ?? null })
   const [loading, setLoading] = useState(false)
+  const [downloading, setDownloading] = useState(false)
   const isPdf = mime === 'application/pdf'
+  const downloadName = fileName?.trim() || `${label.replace(/[\\/:*?"<>|]+/g, ' ').trim()}.${extForMime(mime)}`
+
+  // A URL assinada é de outro domínio (Storage), onde o atributo download do
+  // <a> não vale: baixa o arquivo e salva por um link local. Se o navegador
+  // não deixar, pede ao Storage para entregar como download.
+  async function handleDownload() {
+    if (!urls.url) return
+    setDownloading(true)
+    try {
+      const res = await fetch(urls.url)
+      if (!res.ok) throw new Error('fetch')
+      const href = URL.createObjectURL(await res.blob())
+      const a = document.createElement('a')
+      a.href = href
+      a.download = downloadName
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(href), 2000)
+    } catch {
+      window.open(`${urls.url}${urls.url.includes('?') ? '&' : '?'}download=${encodeURIComponent(downloadName)}`, '_blank')
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   async function handleOpen() {
     if (!urls.url && loadUrls) {
@@ -127,10 +159,17 @@ export function DocumentPreview({ label, mime, url, thumbUrl, loadUrls, classNam
         size="xl"
         hideFooter
         headerExtra={urls.url ? (
-          <a href={urls.url} target="_blank" rel="noopener noreferrer"
-            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-medium text-brand-700 hover:bg-brand-50">
-            Abrir em nova aba <ExternalLink className="size-3.5" aria-hidden />
-          </a>
+          <>
+            <button type="button" onClick={handleDownload} disabled={downloading}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-70">
+              {downloading ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Download className="size-3.5" aria-hidden />}
+              {downloading ? 'Baixando…' : 'Baixar'}
+            </button>
+            <a href={urls.url} target="_blank" rel="noopener noreferrer"
+              className="hidden min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-medium text-brand-700 hover:bg-brand-50 sm:inline-flex">
+              Abrir em nova aba <ExternalLink className="size-3.5" aria-hidden />
+            </a>
+          </>
         ) : undefined}
       >
         {urls.url && (isPdf

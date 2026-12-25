@@ -37,7 +37,7 @@ export function FileInputField({
   name, accept, required, tone = 'amber', onFileChange,
   title, subtitle, icon, badgeLabel, readyLabel,
   dropLabel, dropHint, attachedLabel,
-  changeLabel, removeLabel, modelGraphic, crop,
+  changeLabel, removeLabel, modelGraphic, crop, compress, compressingLabel,
   existingFileUrl, existingFileName, existingFileType, existingFileSize,
 }: {
   name: string
@@ -59,6 +59,13 @@ export function FileInputField({
   modelGraphic?: React.ReactNode
   /** Quando definido, todo arquivo (novo ou já anexado) passa por recorte/zoom antes de valer — com um lápis pra reabrir o ajuste sem escolher o arquivo de novo. */
   crop?: CropOptions
+  /**
+   * Reduz o arquivo no aparelho antes de valer (foto em WebP até 1800 px, PDF
+   * leve como está; ver lib/files/compressDocument) e manda junto uma
+   * miniatura no campo `<name>_miniatura`.
+   */
+  compress?: boolean
+  compressingLabel?: string
   existingFileUrl?: string | null
   existingFileName?: string | null
   existingFileType?: string | null
@@ -69,6 +76,8 @@ export function FileInputField({
   const [removedExisting, setRemovedExisting] = useState(false)
   const [cropSource, setCropSource] = useState<{ url: string; revoke: boolean; fileName: string } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const thumbRef = useRef<HTMLInputElement>(null)
+  const [compressing, setCompressing] = useState(false)
   const toneText = tone === 'amber' ? 'text-amber-600' : tone === 'green' ? 'text-green-700' : 'text-indigo-600'
   const toneBg = tone === 'amber' ? 'bg-amber-50' : tone === 'green' ? 'bg-green-50' : 'bg-indigo-50'
   const toneBorderHover = tone === 'amber' ? 'hover:border-amber-400 hover:bg-amber-50/30' : tone === 'green' ? 'hover:border-green-400 hover:bg-green-50/30' : 'hover:border-indigo-400 hover:bg-indigo-50/30'
@@ -98,12 +107,40 @@ export function FileInputField({
     onFileChange?.(f)
   }
 
+  function setThumb(thumb: Blob | null) {
+    if (!thumbRef.current) return
+    if (thumb) {
+      const dt = new DataTransfer()
+      dt.items.add(new File([thumb], `${name}_miniatura.${thumb.type === 'image/webp' ? 'webp' : 'jpg'}`, { type: thumb.type }))
+      thumbRef.current.files = dt.files
+    } else {
+      thumbRef.current.value = ''
+    }
+  }
+
   function handleRemove() {
     pickFile(null)
+    setThumb(null)
     if (existingFileUrl) setRemovedExisting(true)
   }
 
-  function handleSelected(f: File | null) {
+  async function handleSelected(f: File | null) {
+    if (f && compress) {
+      setCompressing(true)
+      try {
+        const { prepareDocumentForUpload } = await import('@/lib/files/compressDocument')
+        const prepared = await prepareDocumentForUpload(f)
+        pickFile(prepared.file)
+        setThumb(prepared.thumb)
+      } catch {
+        // Não deu para reduzir (formato que o navegador não abre): vai o original.
+        pickFile(f)
+        setThumb(null)
+      } finally {
+        setCompressing(false)
+      }
+      return
+    }
     if (f && crop && f.type.startsWith('image/')) {
       setCropSource({ url: URL.createObjectURL(f), revoke: true, fileName: f.name })
       return
@@ -177,6 +214,14 @@ export function FileInputField({
         id={`file-${name}`}
       />
       {removedExisting && <input type="hidden" name={`remove_${name}`} value="1" />}
+      {compress && <input ref={thumbRef} type="file" name={`${name}_miniatura`} className="hidden" tabIndex={-1} aria-hidden />}
+      {compress && removedExisting && <input type="hidden" name={`remove_${name}_miniatura`} value="1" />}
+      {compressing && (
+        <p className="mb-2 flex items-center gap-1.5 text-xs text-gray-500" role="status">
+          <span className="inline-block size-3 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600" aria-hidden />
+          {compressingLabel ?? 'Preparing file…'}
+        </p>
+      )}
 
       {showingSomething ? (
         <div className="flex items-center gap-2.5 bg-green-50/40 border border-green-200/80 rounded-xl px-3 py-2.5">

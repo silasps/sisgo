@@ -4,7 +4,7 @@ import { Header } from '@/components/layout/Header'
 import { WorkspaceTabBar } from '@/components/layout/WorkspaceTabBar'
 import { notFound, redirect } from 'next/navigation'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
-import { PROFILE_ROLES, HEALTH_ROLES, MANAGEMENT_ROLES } from '@/lib/auth/permissions'
+import { PROFILE_ROLES, HEALTH_ROLES, MANAGEMENT_ROLES, canSeePersonSummary } from '@/lib/auth/permissions'
 import { requestEmergencyAccess } from './emergencia/actions'
 import { REASON_LABELS } from './emergencia/constants'
 import { EmergencyRequestForm } from './emergencia/EmergencyRequestForm'
@@ -33,7 +33,7 @@ export default async function PessoaWorkspaceLayout({ children, params }: Props)
 
   const db = createAdminClient()
   // Papel e pessoa não dependem um do outro.
-  const [{ role }, { data: person }] = await Promise.all([
+  const [{ role, accumulatedRoles, extraRoles }, { data: person }] = await Promise.all([
     getCurrentOrganizationRole(supabase, user.id, org.id),
     db.from('people').select('id, full_name').eq('id', personId).eq('organization_id', org.id).single(),
   ])
@@ -142,6 +142,8 @@ export default async function PessoaWorkspaceLayout({ children, params }: Props)
   // histórico → Acesso (o ajuste da conta) por último.
   const tabs = [
     ...(MANAGEMENT_ROLES.includes(role as never) ? [{ href: `${base}/dados`, label: 'Geral', icon: 'geral' as const }] : []),
+    // Resumo para reunião (avaliações, inscrição, referências, antecedentes, linha do tempo): só DH.
+    ...(canSeePersonSummary([role, ...accumulatedRoles, ...extraRoles]) ? [{ href: `${base}/resumo`, label: 'Resumo', icon: 'resumo' as const }] : []),
     { href: `${base}/carteirinha`, label: 'Carteirinha', icon: 'carteirinha' as const },
     { href: `${base}/financeiro`, label: 'Financeiro', icon: 'financeiro' as const },
     { href: `${base}/hospedagem`, label: 'Hospedagem', icon: 'hospedagem' as const },

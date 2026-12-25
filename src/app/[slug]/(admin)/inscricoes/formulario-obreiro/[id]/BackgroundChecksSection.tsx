@@ -379,6 +379,7 @@ function CheckRow({ check, candidate, organizationId, slug, staffApplicationId, 
               mime={doc.mime}
               url={doc.url}
               thumbUrl={doc.thumbUrl}
+              fileName={doc.name}
               loadUrls={() => linkCertidaoAntecedentes({ organizationId, checkId: check.id })}
             />
           ) : null}

@@ -164,6 +164,7 @@ export default async function EditarFormularioObreiroPage({ params }: Props) {
     { key: 'doc_rg_verso', label: 'RG — Verso' },
     { key: 'doc_passaporte', label: 'Passaporte' },
     { key: 'doc_antecedentes_exterior', label: 'Certidão de antecedentes (exterior)' },
+    { key: 'doc_antecedentes_pf', label: 'Certidão de antecedentes (Polícia Federal)' },
     { key: 'doc_certidao_casamento_s10', label: 'Certidão de casamento' },
   ]
   const s3Docs = (formData.s3 as Record<string, { path?: string; name?: string; type?: string }> | undefined) ?? {}

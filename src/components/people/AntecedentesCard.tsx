@@ -2,21 +2,9 @@ import Link from '@/components/ui/PrefetchLink'
 import { AlertTriangle, ShieldAlert } from 'lucide-react'
 import { DocumentPreview } from '@/components/ui/DocumentPreview'
 import { checkTypeShortLabel, missingCertidoes, formatFileSize } from '@/lib/background-checks/documents'
+import type { AntecedenteCheck } from '@/lib/background-checks/loadWithUrls'
 
-export type AntecedenteCheck = {
-  id: string
-  check_type: string
-  country: string | null
-  status: string
-  flagged_concern: boolean
-  expires_at: string | null
-  document_path: string | null
-  document_name: string | null
-  document_mime: string | null
-  document_size: number | null
-  document_url: string | null
-  document_thumb_url: string | null
-}
+export type { AntecedenteCheck }
 
 const STATUS_LABEL: Record<string, string> = {
   pendente: 'Pendente', solicitado: 'Solicitado', em_analise: 'Em análise',
@@ -91,7 +79,7 @@ export function AntecedentesCard({ checks, verificacaoHref, approved }: {
             const label = `${checkTypeShortLabel(c.check_type)}${c.country ? ` — ${c.country}` : ''}`
             return (
               <li key={c.id} className="flex items-start gap-3">
-                <DocumentPreview label={label} mime={c.document_mime} url={c.document_url} thumbUrl={c.document_thumb_url} />
+                <DocumentPreview label={label} mime={c.document_mime} url={c.document_url} thumbUrl={c.document_thumb_url} fileName={c.document_name} />
                 <div className="min-w-0 text-xs">
                   <p className="font-medium text-gray-800">{label}</p>
                   <p className="text-gray-500">{STATUS_LABEL[c.status] ?? c.status}{c.expires_at ? ` · válida até ${fmtDate(c.expires_at)}` : ''}</p>

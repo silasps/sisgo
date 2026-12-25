@@ -3,7 +3,7 @@
 import { useRef, useState, useEffect, useContext, createContext } from 'react'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { HeartHandshake, Camera, IdCard, FileText, KeyRound, Copy, Check, LogOut } from 'lucide-react'
+import { HeartHandshake, Camera, IdCard, FileText, KeyRound, Copy, Check, LogOut, ExternalLink } from 'lucide-react'
 import { salvarSecaoObreiro, salvarSecaoObreiroComArquivos, enviarFormularioObreiro, gerarLinkReferenciaObreiro, enviarRegrasInstituicaoEmail } from './actions'
 
 const SECTIONS_COM_ARQUIVO = new Set([3, 7, 10])
@@ -1034,6 +1034,10 @@ function S6ServirBase({ data, ministries, ministryId, isUpdatingExisting }: {
   )
 }
 
+// Página oficial do serviço (gov.br), com o botão "Iniciar" que leva ao
+// sistema da Polícia Federal. Gratuito, emissão na hora, validade de 90 dias.
+const PF_CERTIDAO_URL = 'https://www.gov.br/pt-br/servicos/emitir-certidao-de-antecedentes-criminais'
+
 function DocUpload({ label, name, documentUrls }: { label: string; name: string; documentUrls?: DocumentUrls }) {
   const d = useContext(DictCtx)
   return (
@@ -1296,6 +1300,8 @@ function S10DocumentosAceite({ data, isBrazilian, estadoCivil, temPassaporte, se
     // refletindo `required` normalmente, só a checagem do navegador que fica
     // de fora pra esses casos.
     noNativeRequired?: boolean
+    /** Reduz o arquivo no aparelho antes do envio e manda a miniatura junto. */
+    compress?: boolean
   }
   // A página se ajusta ao que a pessoa já respondeu nas seções anteriores:
   // passaporte só entra aqui (e, se entrar, é obrigatório) se ela já tiver
@@ -1316,7 +1322,7 @@ function S10DocumentosAceite({ data, isBrazilian, estadoCivil, temPassaporte, se
     ...(!isBrazilian ? [
       { name: 'doc_passaporte', label: d.s10.doc_passaporte, required: true, icon: 'id' as const },
       { name: 'doc_id_outro', label: d.s10.doc_id_outro, required: false, icon: 'id' as const, hint: d.s10.doc_id_outro_hint },
-      { name: 'doc_antecedentes_exterior', label: d.s10.doc_antecedentes_exterior, required: false, icon: 'id' as const, hint: d.s10.doc_antecedentes_exterior_hint },
+      { name: 'doc_antecedentes_exterior', label: d.s10.doc_antecedentes_exterior, required: false, icon: 'id' as const, hint: d.s10.doc_antecedentes_exterior_hint, compress: true },
     ] : []),
     ...(isMinor ? [
       { name: 'doc_autorizacao_responsavel', label: d.s10.doc_autorizacao_responsavel, required: false, icon: 'id' as const, hint: d.s10.doc_autorizacao_responsavel_hint },
@@ -1329,6 +1335,7 @@ function S10DocumentosAceite({ data, isBrazilian, estadoCivil, temPassaporte, se
         {doc.hint && <p className="text-xs text-gray-400 mb-1.5 px-1">{doc.hint}</p>}
         <FileInputField name={doc.name} accept="image/jpeg,image/png,image/webp,application/pdf"
           required={doc.noNativeRequired ? false : doc.required} tone="amber" onFileChange={doc.onFileChange}
+          compress={doc.compress} compressingLabel={d.s10.doc_compressing}
           icon={doc.icon === 'foto' ? <Camera size={16} aria-hidden /> : <IdCard size={16} aria-hidden />}
           title={doc.label}
           badgeLabel={doc.required ? d.nav.doc_required : d.nav.doc_optional}
@@ -1422,6 +1429,31 @@ function S10DocumentosAceite({ data, isBrazilian, estadoCivil, temPassaporte, se
         {renderDoc({ name: 'doc_outro_extra', label: d.s10.doc_outro_extra, required: false, icon: 'id' })}
 
         <p className="text-xs text-gray-400 -mt-1">{d.s10.doc_hint_generic}</p>
+
+        {/* Certidão da PF: opcional, pequena e por último. Quem já tira e
+            anexa adianta o processo; quem não consegue segue e a instituição
+            faz a verificação (o arquivo vai direto para a verificação de
+            antecedentes da inscrição, ver seedDefaultBackgroundChecks). */}
+        {isBrazilian && (
+          <div className="min-w-0 space-y-2 rounded-xl border border-gray-200 bg-gray-50/60 p-3">
+            <p className="text-xs leading-relaxed text-gray-600">{d.s10.doc_antecedentes_pf_intro}</p>
+            <a href={PF_CERTIDAO_URL} target="_blank" rel="noopener noreferrer"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-50">
+              {d.s10.doc_antecedentes_pf_link} <ExternalLink size={13} aria-hidden />
+            </a>
+            <details className="text-xs text-gray-600">
+              <summary className="cursor-pointer py-1 font-medium text-gray-700">{d.s10.doc_antecedentes_pf_passos_titulo}</summary>
+              <ol className="mt-1 list-decimal space-y-1 pl-5 leading-relaxed">
+                <li>{d.s10.doc_antecedentes_pf_passo1}</li>
+                <li>{d.s10.doc_antecedentes_pf_passo2}</li>
+                <li>{d.s10.doc_antecedentes_pf_passo3}</li>
+                <li>{d.s10.doc_antecedentes_pf_passo4}</li>
+              </ol>
+              <p className="mt-1.5 text-gray-500">{d.s10.doc_antecedentes_pf_problema}</p>
+            </details>
+            {renderDoc({ name: 'doc_antecedentes_pf', label: d.s10.doc_antecedentes_pf, required: false, icon: 'id', compress: true })}
+          </div>
+        )}
       </div>
 
       {!!readm?.documentos?.length && (

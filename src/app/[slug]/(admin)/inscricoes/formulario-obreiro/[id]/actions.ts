@@ -479,7 +479,9 @@ export async function enviarCertidaoAntecedentes(formData: FormData): Promise<{ 
     return { error: 'Não foi possível registrar a certidão. Tente de novo.' }
   }
 
-  const old = [check.document_path, check.document_thumb_path].filter((p): p is string => !!p)
+  // Só apaga o que foi anexado aqui; a certidão que veio do formulário da
+  // pessoa continua nos documentos da inscrição.
+  const old = [check.document_path, check.document_thumb_path].filter((p): p is string => !!p && p.startsWith('antecedentes/'))
   if (old.length) await sb.storage.from(CERTIDAO_BUCKET).remove(old)
 
   const toSign = [path, ...(thumbPath ? [thumbPath] : [])]

@@ -3,8 +3,11 @@
 **Atualizado:** 25 de dezembro de 2026 — **certidão anexada na verificação de
 antecedentes** (obrigatória para aprovar, reduzida no aparelho antes do envio,
 miniatura que amplia ao clicar, pendência no cadastro da pessoa enquanto
-faltar) e consulta de mandados de prisão (BNMP) como verificação própria
-(seção 5-septies).
+faltar), consulta de mandados de prisão (BNMP) como verificação própria e
+**certidão da PF opcional no formulário de entrada**, que já chega na
+verificação para o DH só conferir (seção 5-septies). Também: aba **Resumo** no
+cadastro da pessoa, só para o DH, com tudo o que ela tem no nome para ver no
+celular ou imprimir numa reunião (seção 5-octies).
 
 **24 de dezembro de 2026:** **princípios de tela** aprovados e
 aplicados a todas as telas, com as peças prontas para segui-los (trilha "você
@@ -1398,6 +1401,22 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
     autodeclaração (já entra aprovada) e referência de conduta com menores;
   - estrangeiro: uma Police Clearance por país onde morou nos últimos 5 anos;
     se morou no Brasil, PF e BNMP daqui.
+- **A própria pessoa pode adiantar (formulário de entrada, seção 10):** no fim
+  dos documentos, um bloco pequeno e opcional "Certidão de antecedentes
+  criminais (Polícia Federal)" (só brasileiros; estrangeiro já tinha a Police
+  Clearance).
+  - Tem o botão para a página oficial do gov.br (`PF_CERTIDAO_URL`) e um passo
+    a passo curto, recolhido, para leigos: Iniciar, dados iguais ao RG/CPF
+    (nome, CPF, nascimento, nome da mãe), salvar em PDF ou print, anexar.
+  - Deixa claro que dá para avançar sem ela, e que a instituição faz essa
+    etapa (também em caso de nome igual ou protocolo da PF).
+  - O campo usa `FileInputField compress`: reduz o arquivo no aparelho e manda
+    a miniatura em `<campo>_miniatura` (o servidor não aplica a ela a checagem
+    de tamanho mínimo das fotos).
+  - No envio, `seedDefaultBackgroundChecks` aponta a verificação da PF (ou a
+    primeira Police Clearance) para esse arquivo, em análise, com a observação
+    "enviada pela pessoa". Trocar o arquivo na verificação não apaga o
+    original do formulário (só se apaga o que está em `antecedentes/`).
 - **Certidão anexada (196):** cada verificação aceita um arquivo; para as
   certidões (PF, Polícia Civil, BNMP e Police Clearance, `requiresDocument` em
   `src/lib/background-checks/documents.ts`) ele é **obrigatório para marcar
@@ -1421,7 +1440,9 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
   - sempre gera uma miniatura de cerca de 420 px;
   - nunca envia um arquivo maior que o original.
 - **Ver rápido:** `DocumentPreview` (`src/components/ui/`) mostra a miniatura;
-  o clique abre o arquivo numa janela grande (`Modal size="xl"`). PDF é
+  o clique abre o arquivo numa janela grande (`Modal size="xl"`), com
+  **Baixar** (busca o arquivo e salva com o nome original; se o navegador não
+  deixar, pede ao Storage com `?download=`) e "Abrir em nova aba". PDF é
   desenhado como imagem no aparelho (unpdf), porque o Chrome do Android não
   mostra PDF dentro da página. As URLs só são assinadas para quem gerencia
   antecedentes (superadmin, admin_base, lider_base, dh); os outros veem só
@@ -1433,6 +1454,44 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
   Geral (`pessoas/[personId]/dados/AntecedentesCard.tsx`), com o que falta, as
   miniaturas das certidões anexadas e o link para a verificação. Anexar é só
   na verificação da inscrição (um lugar só).
+
+---
+
+## 5-octies. Resumo da pessoa para o DH (aba "Resumo")
+
+- **Para que serve:** levar a uma reunião o que a pessoa tem no nome, sem abrir
+  cinco telas. Rota `pessoas/[personId]/resumo`; a aba aparece logo depois de
+  Geral.
+- **Quem vê:** só o DH (papel `dh`, inclusive acumulado ou como função
+  adicional) e o superadmin, para suporte (`canSeePersonSummary` em
+  `src/lib/auth/permissions.ts`). Liderança e gestão não veem, porque junta
+  avaliações e pareceres.
+- **Não é um cadastro novo:** só junta o que já existe, e editar continua em
+  cada lugar (princípio 1). Seções:
+  - **Visão geral:** situação, tempo na instituição, área e função, onde serve,
+    o que lidera, inscrição, avaliações (com a média) e movimentações; alertas
+    de antecedentes pendentes ou preocupantes e de aprovação com pendência;
+  - **Avaliações das lideranças:** palavra da liderança na entrada
+    (`staff_applications.leader_word`); em cada transferência, as notas por
+    critério e o relato de quem envia, a nota do líder de destino e a do DH
+    (`getProcessesForPerson`); com mais de uma avaliação, a média por critério;
+  - **Inscrição:** as respostas do formulário por seção (`SECTIONS`), as
+    justificativas de aprovação com pendência e o link para a inscrição;
+  - **Referências:** pastor, liderança anterior, amigo e responsável, com o
+    essencial em destaque (recomenda, dificuldades, conduta com menores) e as
+    respostas completas recolhidas (`src/lib/staff/referenceDisplay.ts`,
+    compartilhado com a inscrição);
+  - **Antecedentes:** o mesmo `AntecedentesCard` da aba Geral;
+  - **Linha do tempo:** `getPersonTimeline`;
+  - **Outras instituições:** `CrossOrgHistoryCard`.
+  As peças da aba Histórico (`TimelineItem`, `MoveItem`) ficam em
+  `src/components/people/PersonHistoryParts.tsx`.
+- **Por páginas:** etiquetas no topo (`ResumoPages`). Tocar numa delas mostra
+  só aquela seção, com "anterior / próxima" no pé; "Tudo" mostra o resumo
+  inteiro. O endereço guarda a seção (`#avaliacoes`).
+- **Imprimir / salvar PDF:** botão que chama a impressão do navegador. Na
+  impressão saem todas as seções, com as partes recolhidas abertas, e um
+  título só de papel com o nome, a data e "uso interno, confidencial".
 
 ---
 
@@ -1712,6 +1771,12 @@ Autosserviço com pagamento por tempo. Cada máquina tem um relé Wi-Fi
   por ambos de uma vez. Renderiza um `<input type="hidden">` por baixo, então
   funciona dentro de `<form action={serverAction}>` sem mudar a action.
 
+- **Impressão de uma tela do painel:** menu lateral, barra de baixo, topo e
+  abas têm `print:hidden`, e o `globals.css` (`@media print`) solta a altura
+  fixa e a rolagem interna do app, para o conteúdo não ser cortado na primeira
+  página. O topo some porque é escuro (sem o fundo, o título branco não
+  aparece no papel): a tela que imprime põe um título próprio com
+  `hidden print:block` (como o Resumo da pessoa).
 - **Tela nova ou alterada segue a seção 1-ter:** procure antes a tela que já
   faz aquilo, use as peças prontas (trilha, abas, `ScopeChip`, `EmptyState`,
   `ConfirmSubmitButton`) e coloque a tela no molde da unidade ou da área.

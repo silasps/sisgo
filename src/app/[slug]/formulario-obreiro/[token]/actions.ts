@@ -148,9 +148,15 @@ export async function salvarSecaoObreiroComArquivos(slug: string, token: string,
       if (value.size === 0) continue
       if (!DOCUMENT_TYPES[value.type]) return { error: `Envie imagens (JPG, PNG ou WebP) ou PDF em "${key}".` }
       if (value.size > 10 * 1024 * 1024) return { error: 'Cada arquivo deve ter no máximo 10 MB.' }
+      // Miniatura gerada pelo próprio formulário (FileInputField compress) para
+      // a visualização rápida: pequena de propósito, então não passa pela
+      // checagem de tamanho mínimo das fotos de documento. Fora do esperado,
+      // é só ignorada (o documento em si segue).
+      const isThumb = key.endsWith('_miniatura')
+      if (isThumb && (value.size > 400 * 1024 || !value.type.startsWith('image/'))) continue
 
       const fileBuffer = Buffer.from(await value.arrayBuffer())
-      const sanity = await basicImageSanity(fileBuffer, value.type)
+      const sanity = isThumb ? { valid: true as const, reason: undefined } : await basicImageSanity(fileBuffer, value.type)
       if (!sanity.valid) return { error: sanity.reason }
       const kind = DOCUMENT_KIND_BY_KEY[key]
       if (kind) {

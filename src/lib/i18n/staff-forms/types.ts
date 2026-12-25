@@ -369,6 +369,16 @@ export interface StaffFormDict {
     doc_id_outro_hint: string
     doc_antecedentes_exterior: string
     doc_antecedentes_exterior_hint: string
+    doc_antecedentes_pf: string
+    doc_antecedentes_pf_intro: string
+    doc_antecedentes_pf_link: string
+    doc_antecedentes_pf_passos_titulo: string
+    doc_antecedentes_pf_passo1: string
+    doc_antecedentes_pf_passo2: string
+    doc_antecedentes_pf_passo3: string
+    doc_antecedentes_pf_passo4: string
+    doc_antecedentes_pf_problema: string
+    doc_compressing: string
     doc_tipo_rg: string
     doc_tipo_cnh: string
     doc_cnh: string

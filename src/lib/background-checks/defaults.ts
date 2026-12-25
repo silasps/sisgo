@@ -9,6 +9,7 @@ export type SeededBackgroundCheck = {
   expires_at: string | null
   notes: string | null
   flagged_concern: boolean
+  document_path?: string | null
 }
 
 /** "Estados Unidos, Alemanha" → ['Estados Unidos', 'Alemanha'], sem repetidos. */
@@ -113,5 +114,38 @@ export async function seedDefaultBackgroundChecks(
     console.error('[background-checks] falha ao criar checklist padrão', app.id, error.message)
     throw new Error('Não foi possível criar a lista de verificações.')
   }
-  return (data ?? []) as SeededBackgroundCheck[]
+  const created = (data ?? []) as SeededBackgroundCheck[]
+
+  // Certidão que a própria pessoa tirou e anexou no formulário (seção 10):
+  // entra direto na verificação, em análise, para o DH só conferir e aprovar.
+  // O arquivo continua o mesmo do formulário (a verificação só aponta para
+  // ele; trocar na verificação não apaga o original, ver
+  // enviarCertidaoAntecedentes).
+  const s10 = (formSections as unknown as Record<string, Record<string, unknown>>).s10 ?? {}
+  const attachments: { key: string; checkType: string; note: string }[] = [
+    { key: 'doc_antecedentes_pf', checkType: 'pf_federal', note: 'Certidão enviada pela pessoa no formulário. Confira (Validar certidão) e marque como aprovada.' },
+    { key: 'doc_antecedentes_exterior', checkType: 'police_clearance_estrangeiro', note: 'Enviada pela pessoa no formulário (pode reunir mais de um país).' },
+  ]
+  for (const { key, checkType, note } of attachments) {
+    const doc = s10[key] as { path?: string; name?: string; type?: string; size?: number; uploaded_at?: string } | undefined
+    const thumb = s10[`${key}_miniatura`] as { path?: string } | undefined
+    const row = created.find(c => c.check_type === checkType)
+    if (!doc?.path || !row) continue
+    const { error: attachError } = await sb.from('background_checks').update({
+      document_path: doc.path,
+      document_thumb_path: thumb?.path ?? null,
+      document_name: doc.name ?? null,
+      document_mime: doc.type ?? null,
+      document_size: doc.size ?? null,
+      document_uploaded_at: doc.uploaded_at ?? new Date().toISOString(),
+      status: 'em_analise',
+      notes: note,
+    }).eq('id', row.id)
+    if (attachError) {
+      console.error('[background-checks] falha ao anexar a certidão do formulário', app.id, attachError.message)
+      continue
+    }
+    Object.assign(row, { status: 'em_analise', notes: note, document_path: doc.path })
+  }
+  return created
 }

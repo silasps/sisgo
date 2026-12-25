@@ -9,14 +9,11 @@ import { EditNameCard } from './EditNameCard'
 import { EditContactCard } from './EditContactCard'
 import { DocumentField } from './DocumentField'
 import { EditableFormField } from './EditableFormField'
-import { AntecedentesCard, type AntecedenteCheck } from './AntecedentesCard'
+import { AntecedentesCard } from '@/components/people/AntecedentesCard'
+import { loadChecksWithUrls, type AntecedenteCheck } from '@/lib/background-checks/loadWithUrls'
 
 type Props = { params: Promise<{ slug: string; personId: string }> }
 
-const DOCUMENT_KEYS = new Set([
-  'doc_foto', 'doc_rg_frente', 'doc_rg_verso', 'doc_cnh',
-  'doc_passaporte', 'doc_passaporte_opcional', 'doc_certidao_casamento', 'doc_certidao_casamento_s10',
-])
 // Chaves de controle interno do formulário, não dado da pessoa em si —
 // não faz sentido mostrar na área de "Dados".
 const SKIP_KEYS = new Set(['prefill'])
@@ -66,25 +63,7 @@ export default async function DadosPessoaPage({ params }: Props) {
 
   // Antecedentes da inscrição mais recente, com as certidões assinadas para a
   // miniatura (esta aba já é só da gestão, que também gerencia antecedentes).
-  let antecedentes: AntecedenteCheck[] = []
-  if (application) {
-    const { data: checks } = await db.from('background_checks')
-      .select('id, check_type, country, status, flagged_concern, expires_at, document_path, document_thumb_path, document_name, document_mime, document_size')
-      .eq('staff_application_id', application.id)
-      .order('created_at', { ascending: true })
-    const rows = checks ?? []
-    const paths = rows.flatMap(c => [c.document_path, c.document_thumb_path]).filter((p): p is string => !!p)
-    const urls = new Map<string, string>()
-    if (paths.length) {
-      const { data: signed } = await db.storage.from('staff-application-documents').createSignedUrls(paths, 60 * 60)
-      for (const row of signed ?? []) if (row.path && row.signedUrl) urls.set(row.path, row.signedUrl)
-    }
-    antecedentes = rows.map(({ document_thumb_path, ...c }) => ({
-      ...c,
-      document_url: c.document_path ? urls.get(c.document_path) ?? null : null,
-      document_thumb_url: document_thumb_path ? urls.get(document_thumb_path) ?? null : null,
-    }))
-  }
+  const antecedentes: AntecedenteCheck[] = application ? await loadChecksWithUrls(db, application.id) : []
 
   const currentEmail = (contacts ?? []).find(c => c.type === 'email')?.value ?? ''
   // Pode haver mais de um contato de telefone (ex.: "phone" de uma
@@ -102,7 +81,7 @@ export default async function DadosPessoaPage({ params }: Props) {
   for (const s of sections) {
     const sectionData = formData[s] as Record<string, unknown>
     for (const [key, value] of Object.entries(sectionData)) {
-      if (DOCUMENT_KEYS.has(key) && isDocValue(value)) docPaths.push(value.path)
+      if (isDocValue(value) && !key.endsWith('_miniatura')) docPaths.push(value.path)
     }
   }
   const signedUrls = new Map<string, string>()
@@ -138,14 +117,16 @@ export default async function DadosPessoaPage({ params }: Props) {
               const sectionDict = (ptDict as unknown as Record<string, Record<string, string>>)[sectionKey] ?? {}
               const sectionData = formData[sectionKey] as Record<string, unknown>
               const entries = Object.entries(sectionData).filter(([k, v]) =>
-                v !== null && v !== undefined && v !== '' && k !== 'escolas_instituicao' && !k.endsWith('_country'))
+                v !== null && v !== undefined && v !== '' && k !== 'escolas_instituicao' && !k.endsWith('_country') && !k.endsWith('_miniatura'))
               if (!entries.length) return null
               return (
                 <div key={sectionKey} className="border-t border-gray-100 pt-4 first:border-t-0 first:pt-0">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
                     {entries.map(([key, value]) => {
                       const label = sectionDict[key] ?? key
-                      if (DOCUMENT_KEYS.has(key) && isDocValue(value)) {
+                      // Qualquer anexo do formulário (inclusive os mais novos, como a
+                      // certidão de antecedentes) aparece como documento, não como texto.
+                      if (isDocValue(value)) {
                         return (
                           <DocumentField
                             key={key}

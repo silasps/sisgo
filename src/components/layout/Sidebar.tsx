@@ -107,7 +107,7 @@ export function Sidebar({ items, isOpen = false, onClose, user, collapsed = fals
       onMouseEnter={() => setHovering(true)}
       onMouseLeave={() => setHovering(false)}
       className={[
-        'fixed inset-y-0 z-30 w-64 bg-dark-950 flex flex-col overflow-x-hidden',
+        'fixed inset-y-0 z-30 w-64 bg-dark-950 flex flex-col overflow-x-hidden print:hidden',
         'left-0 border-r border-dark-800',
         'pt-[env(safe-area-inset-top)] pb-20 md:pb-0',
         'transition-[transform,width] duration-200 ease-in-out',

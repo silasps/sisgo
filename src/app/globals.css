@@ -280,3 +280,14 @@
   body { background: white !important; padding: 0 !important; }
   main { max-width: 100% !important; padding: 1rem !important; }
 }
+
+/* Imprimir uma tela do painel (ex.: Resumo da pessoa → "Imprimir / salvar
+   PDF"): o menu, o topo e as abas somem (print:hidden nos componentes) e a
+   rolagem interna do app não pode cortar o conteúdo na primeira página. */
+@media print {
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+  .h-dvh, .h-screen { height: auto !important; }
+  .overflow-hidden, .overflow-y-auto { overflow: visible !important; }
+  .min-h-0 { min-height: auto !important; }
+  details > summary { list-style: none; }
+}

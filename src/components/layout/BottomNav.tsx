@@ -61,7 +61,7 @@ export function BottomNav({ items }: { items: BottomBarItem[] }) {
       {/* Tab Bar — fixed overlay so content scrolls behind (glass effect) */}
       {/* Glass/opaque styling comes from .bottom-nav-bar in globals.css via @supports */}
       <nav
-        className={`bottom-nav-bar fixed bottom-0 inset-x-0 z-40 md:hidden pb-[env(safe-area-inset-bottom)] ${tabBarExtra[platform]}`}
+        className={`bottom-nav-bar fixed bottom-0 inset-x-0 z-40 md:hidden print:hidden pb-[env(safe-area-inset-bottom)] ${tabBarExtra[platform]}`}
       >
         <div
           className={`flex items-stretch ${platform === 'android' ? 'h-20' : 'h-16'}`}

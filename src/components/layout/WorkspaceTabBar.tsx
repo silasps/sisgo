@@ -23,6 +23,7 @@ const ICON_MAP = {
   hospedagem: BedDouble,
   saude: HeartPulse,
   historico: History,
+  resumo: ClipboardList,
   acesso: KeyRound,
   refeicoes: UtensilsCrossed,
   estoque: Package,
@@ -64,7 +65,7 @@ export function WorkspaceTabBar({ tabs, variant = 'main', title }: { tabs: Tab[]
 
   if (variant === 'sub') {
     return (
-      <nav className="flex w-full min-w-0 shrink-0 items-center gap-1 overflow-x-auto border-b border-gray-100 bg-gray-50/80 px-4 py-1.5 md:px-6 scrollbar-none">
+      <nav className="flex w-full min-w-0 shrink-0 items-center gap-1 overflow-x-auto border-b border-gray-100 bg-gray-50/80 px-4 py-1.5 md:px-6 scrollbar-none print:hidden">
         {title && <span className="mr-2 shrink-0 max-w-[40vw] truncate text-xs font-semibold text-gray-700" title={title}>{title}</span>}
         {tabs.map((tab, i) => {
           const active = i === activeIndex

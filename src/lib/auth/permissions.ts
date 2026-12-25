@@ -90,6 +90,15 @@ export const PESSOAS_ROLES: readonly Role[] = [
 /** Papéis com acesso a dados sensíveis de saúde (LGPD — dado sensível) */
 export const HEALTH_ROLES: readonly Role[] = MANAGEMENT_ROLES
 
+/**
+ * Resumo da pessoa (aba "Resumo" do cadastro, para reunião): só o DH — todos
+ * de papel dh, inclusive acumulado ou como função adicional — e o superadmin,
+ * para suporte. Liderança e gestão não veem: junta avaliações e pareceres.
+ */
+export function canSeePersonSummary(roles: readonly string[]) {
+  return roles.includes('dh') || roles.includes('superadmin')
+}
+
 /** Papéis com acesso ao módulo de cozinha e estoque */
 export const KITCHEN_ROLES: readonly Role[] = [
   'superadmin',
