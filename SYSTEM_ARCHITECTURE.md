@@ -1368,6 +1368,12 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
     "Líder de ministério" nem "Líder de escola": tem só a escolha do
     ministério e o link "Abrir Quadro de Obreiros" (`?lider=<personId>`).
     O `updateExtraRoles` descarta esses dois papéis se chegarem.
+  - "Área e função" (mesma aba e cadastro de obreiro) só oferece Obreiro e
+    Voluntário. Quem já é líder vê "Líder · muda no Quadro de Obreiros", e
+    salvar a área mantém o papel. `changeRole` e `createStaffUser` recusam
+    `lider_eted`/`lider_ministerio` para quem ainda não é líder. Nos
+    ministérios especiais (DH, Secretaria, Hospitalidade, Cozinha) o papel do
+    obreiro e o do líder são o mesmo, então nada muda para eles.
 
 ---
 

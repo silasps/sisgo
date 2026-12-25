@@ -49,11 +49,19 @@ function areaForScope(scope: string, fallbackArea?: string | null) {
   return fallbackArea ?? ''
 }
 
+// Líder de escola/ministério não se escolhe em "Área e função": liderança se
+// define só no Quadro de Obreiros (lib/units/leadership promove e devolve o
+// papel sozinho). Quem já é líder vê a função fixa, e salvar a área mantém o
+// papel de líder.
+function isUnitLeaderRole(roleName: string) {
+  return roleName === 'lider_eted' || roleName === 'lider_ministerio'
+}
+
 function assignmentForRole(roleName: string, roleTitle?: string | null) {
+  if (isUnitLeaderRole(roleName)) return 'lider'
   const title = roleTitle?.trim().toLowerCase()
   if (title === 'voluntário' || title === 'voluntario') return 'voluntario'
   if (title === 'obreiro') return 'obreiro'
-  if (roleName === 'lider_eted' || roleName === 'lider_ministerio') return 'lider'
   if (Object.values(SPECIAL_MINISTRIES).some(ministry => ministry.leaderRole === roleName)) return 'lider'
   return 'obreiro'
 }
@@ -132,12 +140,15 @@ function FunctionSelector({
   setAssignmentRole,
   compact,
   formId,
+  leaderLocked = false,
 }: {
   scope: string
   assignmentRole: string
   setAssignmentRole: (value: string) => void
   compact?: boolean
   formId?: string
+  /** a pessoa já tem papel de líder de unidade: função fixa, muda no Quadro de Obreiros */
+  leaderLocked?: boolean
 }) {
   const isScoped = scope.startsWith('school:') || scope.startsWith('ministry:')
   const selectClassName = compact
@@ -152,18 +163,32 @@ function FunctionSelector({
     )
   }
 
+  if (leaderLocked && assignmentRole === 'lider') {
+    return (
+      <div className={compact ? 'text-xs text-gray-700' : 'rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700'}>
+        Líder
+        <span className="block text-xs text-gray-500">Muda no Quadro de Obreiros</span>
+      </div>
+    )
+  }
+
+  // "lider" que sobra fora do caso acima é o de ministério especial (DH,
+  // Secretaria…), onde o papel é o mesmo do obreiro: mostra "Obreiro" e,
+  // sem mexer, salva igual a antes (mantém a função descritiva).
   return (
-    <select
-      value={assignmentRole}
-      onChange={event => setAssignmentRole(event.target.value)}
-      className={selectClassName}
-      form={formId}
-      required
-    >
-      <option value="obreiro">Obreiro</option>
-      <option value="voluntario">Voluntário</option>
-      <option value="lider">Líder</option>
-    </select>
+    <div>
+      <select
+        value={assignmentRole === 'lider' ? 'obreiro' : assignmentRole}
+        onChange={event => setAssignmentRole(event.target.value)}
+        className={selectClassName}
+        form={formId}
+        required
+      >
+        <option value="obreiro">Obreiro</option>
+        <option value="voluntario">Voluntário</option>
+      </select>
+      {!compact && <p className="mt-1 text-xs text-gray-500">Líder se define no Quadro de Obreiros da unidade.</p>}
+    </div>
   )
 }
 
@@ -194,10 +219,15 @@ export function ChangeRoleCells({
 }) {
   const [scope, setScope] = useState(scopeForRole(currentRoleName, currentArea))
   const [assignmentRole, setAssignmentRole] = useState(assignmentForRole(currentRoleName, currentRoleTitle))
-  const roleName = roleForScope(scope, assignmentRole)
-  const roleId = useMemo(() => roleIdForName(roles, roleName), [roleName, roles])
   const area = areaForScope(scope, currentArea)
   const isSpecialMinistry = scope.startsWith('ministry:') && Boolean(specialMinistryByName(area))
+  const leaderLocked = isUnitLeaderRole(currentRoleName)
+  // "lider" só vale para quem já é líder (função fixa) ou em ministério
+  // especial, onde o papel é o mesmo do obreiro. Trocar a área de quem está
+  // no DH para outro ministério não pode promover a líder sem querer.
+  const effectiveAssignment = assignmentRole === 'lider' && !leaderLocked && !isSpecialMinistry ? 'obreiro' : assignmentRole
+  const roleName = roleForScope(scope, effectiveAssignment)
+  const roleId = useMemo(() => roleIdForName(roles, roleName), [roleName, roles])
   const roleTitle = assignmentRole === 'voluntario'
     ? 'Voluntário'
     : isSpecialMinistry && assignmentRole === 'obreiro'
@@ -239,6 +269,7 @@ export function ChangeRoleCells({
               setAssignmentRole={setAssignmentRole}
               compact
               formId={formId}
+              leaderLocked={leaderLocked}
             />
             <SubmitButton className="rounded-lg bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700 transition-colors hover:bg-brand-100 disabled:opacity-60">
               Salvar
@@ -346,10 +377,15 @@ export function ObreiroCard({
   const [open, setOpen] = useState(isPending)
   const [scope, setScope] = useState(scopeForRole(currentRoleName, currentArea))
   const [assignmentRole, setAssignmentRole] = useState(assignmentForRole(currentRoleName, currentRoleTitle))
-  const roleName = roleForScope(scope, assignmentRole)
-  const roleId = useMemo(() => roleIdForName(roles, roleName), [roleName, roles])
   const area = areaForScope(scope, currentArea)
   const isSpecialMinistry = scope.startsWith('ministry:') && Boolean(specialMinistryByName(area))
+  const leaderLocked = isUnitLeaderRole(currentRoleName)
+  // "lider" só vale para quem já é líder (função fixa) ou em ministério
+  // especial, onde o papel é o mesmo do obreiro. Trocar a área de quem está
+  // no DH para outro ministério não pode promover a líder sem querer.
+  const effectiveAssignment = assignmentRole === 'lider' && !leaderLocked && !isSpecialMinistry ? 'obreiro' : assignmentRole
+  const roleName = roleForScope(scope, effectiveAssignment)
+  const roleId = useMemo(() => roleIdForName(roles, roleName), [roleName, roles])
   const roleTitle = assignmentRole === 'voluntario'
     ? 'Voluntário'
     : isSpecialMinistry && assignmentRole === 'obreiro'
@@ -443,7 +479,7 @@ export function ObreiroCard({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-gray-600">Função</label>
-                <FunctionSelector scope={scope} assignmentRole={assignmentRole} setAssignmentRole={setAssignmentRole} />
+                <FunctionSelector scope={scope} assignmentRole={assignmentRole} setAssignmentRole={setAssignmentRole} leaderLocked={leaderLocked} />
               </div>
             </div>
             <SubmitButton className="w-full rounded-lg bg-brand-500 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-600">

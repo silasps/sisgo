@@ -32,6 +32,10 @@ async function linkPersonToUnitByName(
 import { type AccountCredentials, lookupPersonPhone, buildWelcomeWhatsappMessage } from '@/lib/staff/accountCredentials'
 
 const BLOCKED_ROLE_NAMES = ['superadmin', 'admin_base', 'lider_base']
+// Papel de líder de unidade só vem do Quadro de Obreiros (lib/units/leadership
+// promove ao definir e devolve ao tirar). Aqui só se mantém o de quem já é.
+const UNIT_LEADER_ROLE_NAMES = ['lider_eted', 'lider_ministerio']
+const LEADER_VIA_QUADRO_MSG = 'Líder se define no Quadro de Obreiros da escola ou do ministério.'
 const REQUIRED_STAFF_ROLES: Record<string, { label: string; description: string }> = {
   lider_eted: {
     label: 'Líder de Escola',
@@ -109,6 +113,11 @@ export async function changeRole(formData: FormData) {
   if (roleLock) redirect(withLockError(redirectTo, roleLock))
   const role = await resolveRole(admin, roleId)
   if (!role || BLOCKED_ROLE_NAMES.includes(role.name)) return
+  if (UNIT_LEADER_ROLE_NAMES.includes(role.name)) {
+    const { data: current } = await admin.from('organization_users').select('roles(name)').eq('id', orgUserId).maybeSingle()
+    const currentName = (current?.roles as unknown as { name: string } | null)?.name ?? ''
+    if (!UNIT_LEADER_ROLE_NAMES.includes(currentName)) redirect(withLockError(redirectTo, LEADER_VIA_QUADRO_MSG))
+  }
 
   if (role.id !== currentRoleId) {
     await admin
@@ -158,6 +167,7 @@ export async function createStaffUser(formData: FormData): Promise<{ error: stri
 
   const role = await resolveRole(admin, roleId)
   if (!role || BLOCKED_ROLE_NAMES.includes(role.name)) return { error: 'Função inválida.' }
+  if (UNIT_LEADER_ROLE_NAMES.includes(role.name)) return { error: LEADER_VIA_QUADRO_MSG }
 
   const { data: { users } } = await admin.auth.admin.listUsers({ perPage: 1000 })
   const existingAuthUser = users.find(u => u.email?.toLowerCase() === email)
