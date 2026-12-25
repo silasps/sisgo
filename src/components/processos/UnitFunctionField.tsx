@@ -2,10 +2,11 @@
 
 import { useState } from 'react'
 
-// "Função em <destino>" no OK final do DH: Obreiro, Líder ou Outro (função
+// "Função em <destino>" no OK final do DH: Obreiro ou Outro (função
 // específica de obreiro, ex. Ajuda, Suporte — digitada). No ministério, as
-// funções já cadastradas nele também aparecem.
-// Campos: role_choice ('obreiro' | 'lider' | 'outro' | 'funcao'), role (texto:
+// funções já cadastradas nele também aparecem. Líder não se escolhe aqui:
+// liderança se define só no Quadro de Obreiros do destino (lib/units/leadership).
+// Campos: role_choice ('obreiro' | 'outro' | 'funcao'), role (texto:
 // escola grava em school_staff.role; ministério cria/acha a função pelo nome),
 // role_id (função do ministério escolhida na lista).
 export function UnitFunctionField({ toName, toUnitType, roleOptions, defaultRoleId, defaultRoleText, inputClassName }: {
@@ -24,12 +25,12 @@ export function UnitFunctionField({ toName, toUnitType, roleOptions, defaultRole
     if (toUnitType === 'ministry') {
       const r = roleOptions.find(o => o.id === defaultRoleId)
       if (!r) return { choice: 'obreiro', text: '' }
-      if (isFixed(r.name)) return { choice: r.name.trim().toLowerCase().startsWith('l') ? 'lider' : 'obreiro', text: '' }
+      if (isFixed(r.name)) return { choice: 'obreiro', text: '' }
       return { choice: `funcao:${r.id}`, text: '' }
     }
     const t = defaultRoleText?.trim() ?? ''
     if (!t || t.toLowerCase() === 'obreiro') return { choice: 'obreiro', text: '' }
-    if (['líder', 'lider'].includes(t.toLowerCase())) return { choice: 'lider', text: '' }
+    if (['líder', 'lider'].includes(t.toLowerCase())) return { choice: 'obreiro', text: '' }
     return { choice: 'outro', text: t }
   })()
 
@@ -44,7 +45,6 @@ export function UnitFunctionField({ toName, toUnitType, roleOptions, defaultRole
       <input type="hidden" name="role_id" value={roleIdChosen} />
       <select value={choice} onChange={e => setChoice(e.target.value)} className={inputClassName}>
         <option value="obreiro">Obreiro</option>
-        <option value="lider">Líder</option>
         {extraRoles.map(r => <option key={r.id} value={`funcao:${r.id}`}>{r.name}</option>)}
         <option value="outro">Outro (digitar a função)</option>
       </select>
@@ -58,11 +58,9 @@ export function UnitFunctionField({ toName, toUnitType, roleOptions, defaultRole
           className={inputClassName}
         />
       ) : (
-        <input type="hidden" name="role" value={choice === 'lider' ? 'Líder' : 'Obreiro'} />
+        <input type="hidden" name="role" value="Obreiro" />
       )}
-      {choice === 'lider' && (
-        <p className="text-[11px] text-purple-700">Com o OK final, passa a liderar {toName} junto com quem já lidera.</p>
-      )}
+      <p className="text-[11px] text-purple-700">Para liderar {toName}, defina depois no Quadro de Obreiros de lá.</p>
       {choice === 'outro' && (
         <p className="text-[11px] text-purple-700">Continua como obreiro, com essa função específica.</p>
       )}

@@ -1,7 +1,7 @@
 import Link from '@/components/ui/PrefetchLink'
 import { AlertTriangle, ShieldAlert } from 'lucide-react'
 import { DocumentPreview } from '@/components/ui/DocumentPreview'
-import { checkTypeShortLabel, missingCertidoes, formatFileSize } from '@/lib/background-checks/documents'
+import { checkTypeShortLabel, missingCertidoes, formatFileSize, sortChecks } from '@/lib/background-checks/documents'
 import type { AntecedenteCheck } from '@/lib/background-checks/loadWithUrls'
 
 export type { AntecedenteCheck }
@@ -26,7 +26,7 @@ export function AntecedentesCard({ checks, verificacaoHref, approved }: {
 }) {
   const missing = missingCertidoes(checks)
   const concern = checks.some(c => c.status === 'reprovado' || c.flagged_concern)
-  const withDoc = checks.filter(c => c.document_path)
+  const withDoc = sortChecks(checks.filter(c => c.document_path))
 
   return (
     <section id="antecedentes" className="scroll-mt-20 rounded-xl border border-gray-200 bg-white p-5">

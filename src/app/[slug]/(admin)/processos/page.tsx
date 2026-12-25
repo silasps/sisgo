@@ -269,14 +269,17 @@ export default async function ProcessosPage({ params, searchParams }: Props) {
     const approve = formData.get('decision') === 'efetivar'
     const notes = (formData.get('notes') as string)?.trim() || null
     const moveType: MoveType = formData.get('move_type') === 'transferencia' ? 'transferencia' : 'acumulo'
-    // Função no destino (UnitFunctionField): obreiro, líder, função do
-    // ministério da lista ou "outro" digitado.
-    const roleChoice = (formData.get('role_choice') as string) || 'obreiro'
-    const roleText = ((formData.get('role') as string) || '').trim() || null
+    // Função no destino (UnitFunctionField): obreiro, função do ministério da
+    // lista ou "outro" digitado. Líder não entra por aqui: liderança se define
+    // só no Quadro de Obreiros do destino; um "lider" que chegue vira obreiro.
+    const rawChoice = (formData.get('role_choice') as string) || 'obreiro'
+    const roleChoice = rawChoice === 'lider' ? 'obreiro' : rawChoice
+    const rawRole = ((formData.get('role') as string) || '').trim()
+    const roleText = (['líder', 'lider'].includes(rawRole.toLowerCase()) ? 'Obreiro' : rawRole) || null
     const dest = approve ? await getProcessDestination(kind, processId) : null
     let ministryRoleId = (formData.get('role_id') as string) || null
     if (dest?.type === 'ministry' && roleChoice !== 'funcao') {
-      const name = roleChoice === 'outro' ? roleText : roleChoice === 'lider' ? 'Líder' : 'Obreiro'
+      const name = roleChoice === 'outro' ? roleText : 'Obreiro'
       ministryRoleId = await ministryRoleByName(dest.id, name, roleChoice === 'outro')
     }
     try {
@@ -285,36 +288,17 @@ export default async function ProcessosPage({ params, searchParams }: Props) {
         await decideStaffLoanAsDH(processId, user.id, approve, notes, {
           moveType,
           ministryRoleId,
-          role: (formData.get('role') as string) || null,
+          role: roleText,
           startsOn: (formData.get('starts_on') as string) || null,
           endsOn: (formData.get('ends_on') as string) || null,
         })
       } else {
         await confirmTransferAsDH(processId, user.id, approve, notes, {
-          moveType, ministryRoleId, role: (formData.get('role') as string) || null,
+          moveType, ministryRoleId, role: roleText,
         })
       }
     } catch (e) {
       redirect(`/${slug}/processos?erro=${encodeURIComponent(e instanceof Error ? e.message : 'Não foi possível concluir.')}`)
-    }
-    // "Líder": além de entrar na equipe, passa a liderar o destino junto com
-    // quem já lidera (colíder — lib/units/leadership).
-    if (approve && roleChoice === 'lider' && dest) {
-      const { addSchoolCoLeaderByPerson } = await import('../escolas/[id]/actions')
-      const { addMinistryCoLeaderByPerson } = await import('../ministerios/[id]/actions')
-      let leaderError: string | undefined
-      try {
-        const res = dest.type === 'school'
-          ? await addSchoolCoLeaderByPerson(orgId, dest.id, dest.personId)
-          : await addMinistryCoLeaderByPerson(orgId, dest.id, dest.personId)
-        leaderError = res.error
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : ''
-        if (!msg.includes('duplicate')) leaderError = msg || 'erro desconhecido'
-      }
-      if (leaderError) {
-        redirect(`/${slug}/processos?highlight=${processId}&erro=${encodeURIComponent(`A movimentação foi feita, mas não deu para colocar como líder: ${leaderError}`)}`)
-      }
     }
     if (approve) {
       await notifyFinanceAfterMove(orgId, kind, processId, formData.get('notify_candidate') === 'on', formData.get('notify_leader') === 'on')

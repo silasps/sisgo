@@ -34,7 +34,10 @@ function isBrazil(country: string): boolean {
 /** Checklist padrão de verificação de antecedentes — varia por nacionalidade. */
 export function defaultBackgroundCheckTypes(isBrasileiro: boolean): string[] {
   return isBrasileiro
-    ? ['pf_federal', 'ssp_estadual', 'bnmp_mandados', 'autodeclaracao_conduta', 'referencia_conduta_menores']
+    // Sem a certidão estadual (SSP/Polícia Civil): decisão de 25/12/2026, a da
+    // PF basta. A consulta de mandados (BNMP) fica porque mostra mandado de
+    // prisão em aberto, que a certidão da PF não mostra.
+    ? ['pf_federal', 'bnmp_mandados', 'autodeclaracao_conduta', 'referencia_conduta_menores']
     : ['police_clearance_estrangeiro', 'autodeclaracao_conduta', 'referencia_conduta_menores']
 }
 

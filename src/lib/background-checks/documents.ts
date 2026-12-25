@@ -20,8 +20,19 @@ export function checkTypeShortLabel(checkType: string) {
 // outras verificações (autodeclaração, referência, outro) aceitam anexo, mas
 // não exigem.
 // A consulta de mandados (BNMP) entra junto: o resultado impresso ou a foto
-// da tela é o comprovante.
-const CERTIDAO_TYPES = new Set(['pf_federal', 'ssp_estadual', 'bnmp_mandados', 'police_clearance_estrangeiro'])
+// da tela é o comprovante. A estadual (SSP) saiu da lista padrão em
+// 25/12/2026; as antigas continuam aparecendo, mas sem exigir arquivo.
+const CERTIDAO_TYPES = new Set(['pf_federal', 'bnmp_mandados', 'police_clearance_estrangeiro'])
+
+// Ordem na tela: as consultas que usam o bloco "Dados para a consulta" logo
+// abaixo dele (PF e mandados), depois as outras.
+const CHECK_TYPE_ORDER = ['pf_federal', 'bnmp_mandados', 'police_clearance_estrangeiro', 'ssp_estadual', 'autodeclaracao_conduta', 'referencia_conduta_menores', 'outro']
+
+/** Ordena as verificações pela ordem da tela, mantendo a ordem de criação entre as do mesmo tipo. */
+export function sortChecks<T extends { check_type: string }>(checks: T[]): T[] {
+  const rank = (t: string) => { const i = CHECK_TYPE_ORDER.indexOf(t); return i === -1 ? CHECK_TYPE_ORDER.length : i }
+  return checks.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c.check_type) - rank(b.c.check_type) || a.i - b.i).map(x => x.c)
+}
 
 export function requiresDocument(checkType: string) {
   return CERTIDAO_TYPES.has(checkType)

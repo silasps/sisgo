@@ -1379,6 +1379,10 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
     "Líder de ministério" nem "Líder de escola": tem só a escolha do
     ministério e o link "Abrir Quadro de Obreiros" (`?lider=<personId>`).
     O `updateExtraRoles` descarta esses dois papéis se chegarem.
+  - Processos: o OK final do DH numa movimentação (`UnitFunctionField`) não
+    tem mais "Líder": a pessoa entra como obreiro, ou na função escolhida, e a
+    liderança se define depois no Quadro de Obreiros do destino. Um "lider"
+    que chegue ao servidor vira obreiro.
   - "Área e função" (mesma aba e cadastro de obreiro) só oferece Obreiro e
     Voluntário. Quem já é líder vê "Líder · muda no Quadro de Obreiros", e
     salvar a área mantém o papel. `changeRole` e `createStaffUser` recusam
@@ -1397,8 +1401,11 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
   Inscrições quando a etapa atual é a de antecedentes.
 - **Lista padrão** (`seedDefaultBackgroundChecks`, criada no envio do
   formulário):
-  - brasileiro: PF, Polícia Civil (SSP), mandados de prisão no BNMP/CNJ,
-    autodeclaração (já entra aprovada) e referência de conduta com menores;
+  - brasileiro: PF, mandados de prisão no BNMP/CNJ, autodeclaração (já entra
+    aprovada) e referência de conduta com menores. A estadual (SSP/Polícia
+    Civil) saiu em 25/12/2026 (migration 197 tirou as que ninguém tinha
+    começado; as antigas com registro ficam como histórico, sem exigir
+    arquivo);
   - estrangeiro: uma Police Clearance por país onde morou nos últimos 5 anos;
     se morou no Brasil, PF e BNMP daqui.
 - **A própria pessoa pode adiantar (formulário de entrada, seção 10):** no fim
@@ -1418,7 +1425,7 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
     "enviada pela pessoa". Trocar o arquivo na verificação não apaga o
     original do formulário (só se apaga o que está em `antecedentes/`).
 - **Certidão anexada (196):** cada verificação aceita um arquivo; para as
-  certidões (PF, Polícia Civil, BNMP e Police Clearance, `requiresDocument` em
+  certidões (PF, BNMP e Police Clearance, `requiresDocument` em
   `src/lib/background-checks/documents.ts`) ele é **obrigatório para marcar
   "Aprovado"**.
   - A tela desabilita "Aprovado" sem o arquivo, e `updateBackgroundCheck`
@@ -1430,6 +1437,13 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
     miniatura ao lado. Trocar o arquivo apaga o anterior.
   - Actions: `enviarCertidaoAntecedentes` e `linkCertidaoAntecedentes` (link
     assinado na hora, para o cartão da lista).
+- **Por que PF + BNMP (e não só a PF):** a certidão da PF só mostra condenação
+  com trânsito em julgado registrada no SINIC (crimes federais sempre;
+  estaduais só se o estado enviou à PF). Pela Lei de Execução Penal (art.
+  202), pena cumprida ou extinta não aparece em certidão nenhuma. Mandado de
+  prisão em aberto (prisão preventiva, foragido) não é condenação e só aparece
+  no BNMP. A tela mostra PF e mandados logo abaixo de "Dados para a consulta"
+  (`sortChecks`), porque as duas usam esses dados.
 - **Arquivo no menor tamanho** (`src/lib/files/compressDocument.ts`, no
   aparelho, antes do envio):
   - foto: até 1800 px no lado maior, em WebP (JPEG onde o navegador não grava

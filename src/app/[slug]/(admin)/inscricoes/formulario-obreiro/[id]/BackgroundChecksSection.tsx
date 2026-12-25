@@ -7,7 +7,7 @@ import { Loader2, Copy, Check, ExternalLink, Paperclip } from 'lucide-react'
 import { usePendingAction } from '@/hooks/usePendingAction'
 import { updateBackgroundCheck, addBackgroundCheck, criarChecklistPadrao, enviarCertidaoAntecedentes, linkCertidaoAntecedentes } from './actions'
 import { defaultBackgroundCheckTypes } from '@/lib/background-checks/defaults'
-import { CHECK_TYPE_LABELS, checkTypeShortLabel, requiresDocument, formatFileSize } from '@/lib/background-checks/documents'
+import { CHECK_TYPE_LABELS, checkTypeShortLabel, requiresDocument, formatFileSize, sortChecks } from '@/lib/background-checks/documents'
 import { prepareDocumentForUpload } from '@/lib/files/compressDocument'
 import { DocumentPreview } from '@/components/ui/DocumentPreview'
 import { daysUntil, expiryUrgency, expiryLabel, EXPIRY_URGENCY_STYLE } from '@/lib/background-checks/expiry'
@@ -182,7 +182,7 @@ function CopyField({ label, display, copyValue }: { label: string; display: stri
   )
 }
 
-function CandidateDataBox({ candidate }: { candidate: BackgroundCheckCandidate }) {
+function CandidateDataBox({ candidate, showMandadosLink }: { candidate: BackgroundCheckCandidate; showMandadosLink: boolean }) {
   const cpfDigits = candidate.cpf?.replace(/\D/g, '') || null
   const nascimento = candidate.dataNascimento
     ? candidate.dataNascimento.slice(0, 10).split('-').reverse().join('/')
@@ -231,9 +231,12 @@ function CandidateDataBox({ candidate }: { candidate: BackgroundCheckCandidate }
         <CopyField label="Nacionalidade" display={candidate.nacionalidade} />
         <CopyField label="Mora em" display={moraEm} copyValue={candidate.estado} />
       </div>
-      <div className="mt-2.5 pt-2 border-t border-gray-200">
-        <ConsultaLinks links={[MANDADOS_LINK]} />
-      </div>
+      {/* Com a verificação de mandados na lista (logo abaixo), o link fica nela. */}
+      {showMandadosLink && (
+        <div className="mt-2.5 pt-2 border-t border-gray-200">
+          <ConsultaLinks links={[MANDADOS_LINK]} />
+        </div>
+      )}
     </div>
   )
 }
@@ -534,7 +537,7 @@ export default function BackgroundChecksSection({ checks, candidate, organizatio
 
   return (
     <div>
-      {!readOnly && candidate && <CandidateDataBox candidate={candidate} />}
+      {!readOnly && candidate && <CandidateDataBox candidate={candidate} showMandadosLink={!items.some(c => c.check_type === 'bnmp_mandados')} />}
       {!readOnly && items.length > 0 && (
         <p className="mb-1 text-[11px] text-gray-500">
           As certidões só ficam como Aprovado com o arquivo anexado. Não conseguiu tirar agora? Deixe como Pendente, com uma
@@ -563,7 +566,7 @@ export default function BackgroundChecksSection({ checks, candidate, organizatio
           {seedError && <p className="mt-1.5 text-xs text-red-600">{seedError}</p>}
         </div>
       ))}
-      {items.map(check => (
+      {sortChecks(items).map(check => (
         <CheckRow
           key={check.id}
           check={check}
