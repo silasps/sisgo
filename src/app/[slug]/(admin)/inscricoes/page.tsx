@@ -26,6 +26,7 @@ import { InscricoesList } from './InscricoesList'
 import { criarPreInscricaoManual, criarPreInscricaoObreiroManual } from './actions'
 import { getPeopleFinanceSummaries, type PersonFinanceSummary } from '@/lib/finance/personFinanceStatus'
 import { notifyFinancePendency } from '@/lib/finance/notifyFinancePendency'
+import { isCheckOpen } from '@/lib/background-checks/documents'
 
 type Props = {
   params: Promise<{ slug: string }>
@@ -95,7 +96,7 @@ type InscricaoItem = {
 
 type StudentRequestInfo = { opinion: string; opinionLabel: string; comment: string | null; leaderName: string | null; schoolName: string | null; className: string | null; leaderAt: string | null }
 
-type BackgroundCheckRow = { id: string; check_type: string; country: string | null; status: string; issued_at: string | null; expires_at: string | null; notes: string | null; flagged_concern: boolean }
+type BackgroundCheckRow = { id: string; check_type: string; country: string | null; status: string; issued_at: string | null; expires_at: string | null; notes: string | null; flagged_concern: boolean; document_path?: string | null; document_name?: string | null; document_mime?: string | null; document_size?: number | null }
 
 type BgCheckSummary = { total: number; pendentes: number; reprovados: number; flagged: number; expirados: number }
 type RefEntry = { status: string; data: Record<string, string> | null }
@@ -1649,7 +1650,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       // Antecedentes, avanços manuais e hospedagem: as três juntas.
       const [{ data: checks }, { data: advances }, { data: hospRequests }] = await Promise.all([
         sb.from('background_checks')
-          .select('id, staff_application_id, check_type, country, status, issued_at, expires_at, notes, flagged_concern')
+          .select('id, staff_application_id, check_type, country, status, issued_at, expires_at, notes, flagged_concern, document_path, document_name, document_mime, document_size')
           .in('staff_application_id', obreiroAppIds),
         sb.from('pipeline_stage_advances')
           .select('application_id, to_stage').eq('application_type', 'obreiro').in('application_id', obreiroAppIds),
@@ -1660,13 +1661,13 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
           .order('created_at', { ascending: false }),
       ])
 
-      type CheckRow = { id: string; staff_application_id: string; check_type: string; country: string | null; status: string; issued_at: string | null; expires_at: string | null; notes: string | null; flagged_concern: boolean }
+      type CheckRow = { id: string; staff_application_id: string; check_type: string; country: string | null; status: string; issued_at: string | null; expires_at: string | null; notes: string | null; flagged_concern: boolean; document_path: string | null; document_name: string | null; document_mime: string | null; document_size: number | null }
       const summaries = new Map<string, BgCheckSummary>()
       const rowsByApp = new Map<string, CheckRow[]>()
       for (const c of (checks ?? []) as CheckRow[]) {
         const s = summaries.get(c.staff_application_id) ?? { total: 0, pendentes: 0, reprovados: 0, flagged: 0, expirados: 0 }
         s.total += 1
-        if (['pendente', 'solicitado', 'em_analise'].includes(c.status)) s.pendentes += 1
+        if (isCheckOpen(c)) s.pendentes += 1
         if (c.status === 'reprovado') s.reprovados += 1
         if (c.flagged_concern) s.flagged += 1
         if (c.expires_at && new Date(c.expires_at) < new Date()) s.expirados += 1

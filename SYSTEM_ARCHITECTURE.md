@@ -1,6 +1,12 @@
 # SISGO — Arquitetura do Sistema
 
-**Atualizado:** 24 de dezembro de 2026 — **princípios de tela** aprovados e
+**Atualizado:** 25 de dezembro de 2026 — **certidão anexada na verificação de
+antecedentes** (obrigatória para aprovar, reduzida no aparelho antes do envio,
+miniatura que amplia ao clicar, pendência no cadastro da pessoa enquanto
+faltar) e consulta de mandados de prisão (BNMP) como verificação própria
+(seção 5-septies).
+
+**24 de dezembro de 2026:** **princípios de tela** aprovados e
 aplicados a todas as telas, com as peças prontas para segui-los (trilha "você
 está aqui", filtro de unidade na URL, tela vazia que explica, contraste
 acessível); turma e evento com abas próprias; evento como área própria
@@ -272,6 +278,8 @@ parte das abas da pessoa). Escondê-las é permitido; mudar a ordem, não.
 | Tela vazia | `EmptyState` (`src/components/ui/`) | `description` aceita JSX, botão de próximo passo com altura de 40 px, `compact` dentro de cartão. |
 | Botão de enviar | `SubmitButton` | Bloqueia os botões do form e troca o texto do que foi clicado. Precisa estar dentro do `<form>`. |
 | Ação destrutiva | `ConfirmSubmitButton` | Abre o modal e envia o form. Com `formAction` (e `formNoValidate`), exclui de dentro de um form de edição. **Nunca form dentro de form.** |
+| Documento que amplia ao clicar | `DocumentPreview` (`src/components/ui/`) | Miniatura que abre o arquivo inteiro numa janela grande; PDF desenhado como imagem. Aceita `loadUrls` para buscar o link só ao abrir. |
+| Reduzir arquivo antes de enviar | `prepareDocumentForUpload` (`src/lib/files/compressDocument.ts`) | Foto em WebP até 1800 px, PDF leve como está, miniatura junto; nunca maior que o original (seção 5-septies). |
 | Definir líder | Bloco "Liderança" do Quadro de Obreiros | Outras telas levam até lá com `/equipe?lider=<personId>`, que já abre "Definir líder" com a pessoa (seção 5-sexies). |
 | Cores com contraste | `tailwind.config.ts` | `text-gray-400` já passa 4,5:1 no branco; texto secundário sobre fundo escuro usa `text-dark-muted` (seção 10). |
 
@@ -1374,6 +1382,57 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
     `lider_eted`/`lider_ministerio` para quem ainda não é líder. Nos
     ministérios especiais (DH, Secretaria, Hospitalidade, Cozinha) o papel do
     obreiro e o do líder são o mesmo, então nada muda para eles.
+
+---
+
+## 5-septies. Verificação de antecedentes e certidões anexadas (migrations 087 e 196)
+
+- **Quem faz:** o DH tira as certidões nos sites oficiais com os dados da
+  pessoa (bloco "Dados para a consulta", com botões de copiar) e registra cada
+  verificação na seção "Verificação de Antecedentes" da inscrição do obreiro
+  (`BackgroundChecksSection`). O mesmo componente aparece no cartão da lista de
+  Inscrições quando a etapa atual é a de antecedentes.
+- **Lista padrão** (`seedDefaultBackgroundChecks`, criada no envio do
+  formulário):
+  - brasileiro: PF, Polícia Civil (SSP), mandados de prisão no BNMP/CNJ,
+    autodeclaração (já entra aprovada) e referência de conduta com menores;
+  - estrangeiro: uma Police Clearance por país onde morou nos últimos 5 anos;
+    se morou no Brasil, PF e BNMP daqui.
+- **Certidão anexada (196):** cada verificação aceita um arquivo; para as
+  certidões (PF, Polícia Civil, BNMP e Police Clearance, `requiresDocument` em
+  `src/lib/background-checks/documents.ts`) ele é **obrigatório para marcar
+  "Aprovado"**.
+  - A tela desabilita "Aprovado" sem o arquivo, e `updateBackgroundCheck`
+    recusa.
+  - Certidão aprovada antes do anexo existir conta como em aberto
+    (`isCheckOpen`).
+  - Colunas `document_*` em `background_checks`; arquivo no bucket privado
+    `staff-application-documents`, em `antecedentes/<org>/<check>/`, com a
+    miniatura ao lado. Trocar o arquivo apaga o anterior.
+  - Actions: `enviarCertidaoAntecedentes` e `linkCertidaoAntecedentes` (link
+    assinado na hora, para o cartão da lista).
+- **Arquivo no menor tamanho** (`src/lib/files/compressDocument.ts`, no
+  aparelho, antes do envio):
+  - foto: até 1800 px no lado maior, em WebP (JPEG onde o navegador não grava
+    WebP); uma foto de 3 a 5 MB vira 150 a 300 KB;
+  - PDF: a certidão digital já é leve e tem o código de validação em texto,
+    então fica como está; PDF pesado de uma página só vira imagem, se ficar
+    menor;
+  - sempre gera uma miniatura de cerca de 420 px;
+  - nunca envia um arquivo maior que o original.
+- **Ver rápido:** `DocumentPreview` (`src/components/ui/`) mostra a miniatura;
+  o clique abre o arquivo numa janela grande (`Modal size="xl"`). PDF é
+  desenhado como imagem no aparelho (unpdf), porque o Chrome do Android não
+  mostra PDF dentro da página. As URLs só são assinadas para quem gerencia
+  antecedentes (superadmin, admin_base, lider_base, dh); os outros veem só
+  "Certidão anexada".
+- **Não conseguiu tirar?** A verificação fica Pendente, com observação, e o
+  processo segue: a aprovação do obreiro pede justificativa para a pendência
+  (`computeObreiroPendencias`). Depois disso, a falta continua como
+  **pendência no cadastro da pessoa**: cartão "Antecedentes" no topo da aba
+  Geral (`pessoas/[personId]/dados/AntecedentesCard.tsx`), com o que falta, as
+  miniaturas das certidões anexadas e o link para a verificação. Anexar é só
+  na verificação da inscrição (um lugar só).
 
 ---
 

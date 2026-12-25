@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { isCheckOpen, type CheckLike } from '@/lib/background-checks/documents'
 
 // O que ainda está em aberto numa candidatura de obreiro na hora de aprovar.
 // Aprovar com pendência é permitido, mas exige justificativa por pendência —
@@ -21,8 +22,6 @@ export type ObreiroPendencia = {
   detail: string
 }
 
-const PENDING_CHECK = ['pendente', 'solicitado', 'em_analise']
-
 export function isMinorByBirthDate(dateStr: string | null | undefined) {
   if (!dateStr) return false
   const then = new Date(dateStr + 'T00:00:00')
@@ -38,7 +37,7 @@ export function computeObreiroPendencias(input: {
   pastorSkipped: boolean
   isMinor: boolean
   responsavelStatus: string | null | undefined
-  checks: { status: string; flagged_concern: boolean | null }[]
+  checks: CheckLike[]
   hospStatus: string | null | undefined
   hospSkipped: boolean
   /** Readmissão sem a validação do líder do ministério/escola de destino. */
@@ -65,7 +64,8 @@ export function computeObreiroPendencias(input: {
     })
   }
   const concern = input.checks.some(c => c.status === 'reprovado' || c.flagged_concern)
-  const pending = input.checks.filter(c => PENDING_CHECK.includes(c.status)).length
+  // Certidão "aprovada" sem o arquivo anexado também conta como pendente.
+  const pending = input.checks.filter(isCheckOpen).length
   if (concern || pending > 0 || input.checks.length === 0) {
     out.push({
       key: 'antecedentes', stage: 'Verificação de antecedentes', sectionId: 'antecedentes',
@@ -90,7 +90,7 @@ export async function loadObreiroPendencias(db: SupabaseClient, applicationId: s
   const [{ data: app }, { data: refs }, { data: checks }, { data: hosp }] = await Promise.all([
     db.from('staff_applications').select('pastor_reference_skip_reason, hospedagem_skip_reason, form_data, leader_accepted_at').eq('id', applicationId).maybeSingle(),
     db.from('reference_forms').select('type, status').eq('staff_application_id', applicationId).in('type', ['pastor', 'responsavel']),
-    db.from('background_checks').select('status, flagged_concern').eq('staff_application_id', applicationId),
+    db.from('background_checks').select('check_type, status, flagged_concern, document_path').eq('staff_application_id', applicationId),
     db.from('service_requests').select('status').eq('staff_application_id', applicationId).eq('request_type', 'hospedagem_obreiro')
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
   ])
@@ -101,7 +101,7 @@ export async function loadObreiroPendencias(db: SupabaseClient, applicationId: s
     pastorSkipped: !!app?.pastor_reference_skip_reason,
     isMinor: isMinorByBirthDate(s2?.data_nascimento),
     responsavelStatus: refRows.find(r => r.type === 'responsavel')?.status,
-    checks: (checks ?? []) as { status: string; flagged_concern: boolean | null }[],
+    checks: (checks ?? []) as CheckLike[],
     hospStatus: hosp?.status,
     hospSkipped: !!app?.hospedagem_skip_reason,
     leaderValidationMissing: isReadmission(app?.form_data) && !app?.leader_accepted_at,

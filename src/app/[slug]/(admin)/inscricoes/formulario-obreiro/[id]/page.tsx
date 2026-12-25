@@ -30,6 +30,7 @@ import { finalizarObreiroCore } from '@/lib/staff/finalizarObreiro'
 import { adicionarTelefonePessoa, marcarCredencialEnviada } from '../../../pessoas/[personId]/acesso/actions'
 import { AprovarObreiroButton } from './AprovarObreiroButton'
 import { computeObreiroPendencias, getReadmission } from '@/lib/staff/obreiroPendencias'
+import { isCheckOpen } from '@/lib/background-checks/documents'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import { CrossOrgHistoryCard } from '@/components/people/CrossOrgHistoryCard'
 import { getStaffRequestsByIds, destinationLabels, OPINION_LABELS, OPINION_COLORS } from '@/lib/students/staffRequest'
@@ -494,7 +495,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
       .limit(1)
       .maybeSingle(),
     sb.from('background_checks')
-      .select('id, check_type, country, status, issued_at, expires_at, notes, flagged_concern')
+      .select('id, check_type, country, status, issued_at, expires_at, notes, flagged_concern, document_path, document_thumb_path, document_name, document_mime, document_size')
       .eq('staff_application_id', id)
       .order('created_at', { ascending: true }),
     getStageAdvances(sb, 'obreiro', id),
@@ -587,14 +588,34 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const defaultArrivalDate = hospRequest?.requested_arrival_date ?? candidateArrivalDate
   const defaultDepartureDate = hospRequest?.requested_departure_date ?? null
 
-  const advancerNames = await resolveAdvancerNames(sb, stageAdvances)
+  // Certidões anexadas: miniatura e arquivo por URL assinada, só para quem
+  // gerencia os antecedentes (dado sensível; os outros veem só "anexada").
+  const [advancerNames, checkUrls] = await Promise.all([
+    resolveAdvancerNames(sb, stageAdvances),
+    (async () => {
+      const urls = new Map<string, string>()
+      const paths = canManageChecks
+        ? (backgroundChecks ?? []).flatMap(c => [c.document_path, c.document_thumb_path]).filter((p): p is string => !!p)
+        : []
+      if (paths.length) {
+        const { data } = await sb.storage.from('staff-application-documents').createSignedUrls(paths, 60 * 60)
+        for (const row of data ?? []) if (row.path && row.signedUrl) urls.set(row.path, row.signedUrl)
+      }
+      return urls
+    })(),
+  ])
+  const checksForUi = (backgroundChecks ?? []).map(({ document_thumb_path, ...c }) => ({
+    ...c,
+    document_url: c.document_path ? checkUrls.get(c.document_path) ?? null : null,
+    document_thumb_url: document_thumb_path ? checkUrls.get(document_thumb_path) ?? null : null,
+  }))
   const advancedLabels = new Set(stageAdvances.map(a => a.to_stage))
   const STAGE_LABELS = ['Pré-inscrição', 'Formulário enviado', 'Recomendação do pastor', 'Verificação de antecedentes', 'Hospedagem', 'Aprovado']
   const naturalFlags = [
     true,
     Object.keys(formData).length > 1,
     pastorRef?.status === 'enviado' || !!app.pastor_reference_skip_reason,
-    backgroundChecks !== null && backgroundChecks.length > 0 && !backgroundChecks.some(c => ['pendente', 'solicitado', 'em_analise'].includes(c.status)),
+    backgroundChecks !== null && backgroundChecks.length > 0 && !backgroundChecks.some(isCheckOpen),
     hospedagemResolved || !!app.hospedagem_skip_reason,
     app.status === 'aprovado',
   ]
@@ -978,7 +999,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
         {/* Verificação de antecedentes */}
         <SectionCard id="antecedentes" title="Verificação de Antecedentes">
           <BackgroundChecksSection
-            checks={backgroundChecks ?? []}
+            checks={checksForUi}
             candidate={{
               nome: nomeCandidato === '—' ? null : nomeCandidato,
               cpf: s2ForIdade.cpf || null,

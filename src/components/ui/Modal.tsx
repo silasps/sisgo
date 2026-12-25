@@ -15,10 +15,12 @@ type Props = {
    * já foi digitado — só fecha pelo X ou pelo botão de rodapé. Default true
    * (mantém o comportamento de sempre pros outros modais). */
   closeOnBackdropClick?: boolean
+  /** 'xl' para ver documento/imagem grande (ex.: certidão ampliada). */
+  size?: 'md' | 'xl'
   children: React.ReactNode
 }
 
-export function Modal({ open, onClose, title, subtitle, headerExtra, hideFooter, closeOnBackdropClick = true, children }: Props) {
+export function Modal({ open, onClose, title, subtitle, headerExtra, hideFooter, closeOnBackdropClick = true, size = 'md', children }: Props) {
   const sidebarLeftClass = useSidebarLeftClass()
 
   useEffect(() => {
@@ -50,7 +52,7 @@ export function Modal({ open, onClose, title, subtitle, headerExtra, hideFooter,
     <div className={`fixed inset-0 ${sidebarLeftClass} z-50 flex items-center justify-center p-4`} onClick={closeOnBackdropClick ? onClose : undefined}>
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
       <div
-        className="relative z-10 w-full max-w-lg max-h-[85vh] flex flex-col rounded-2xl bg-white shadow-2xl overflow-hidden overflow-clip animate-in slide-in-from-bottom-4 duration-200"
+        className={`relative z-10 w-full ${size === 'xl' ? 'max-w-4xl max-h-[92vh]' : 'max-w-lg max-h-[85vh]'} flex flex-col rounded-2xl bg-white shadow-2xl overflow-hidden overflow-clip animate-in slide-in-from-bottom-4 duration-200`}
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 flex-shrink-0">

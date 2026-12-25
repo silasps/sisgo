@@ -33,7 +33,7 @@ function isBrazil(country: string): boolean {
 /** Checklist padrão de verificação de antecedentes — varia por nacionalidade. */
 export function defaultBackgroundCheckTypes(isBrasileiro: boolean): string[] {
   return isBrasileiro
-    ? ['pf_federal', 'ssp_estadual', 'autodeclaracao_conduta', 'referencia_conduta_menores']
+    ? ['pf_federal', 'ssp_estadual', 'bnmp_mandados', 'autodeclaracao_conduta', 'referencia_conduta_menores']
     : ['police_clearance_estrangeiro', 'autodeclaracao_conduta', 'referencia_conduta_menores']
 }
 
@@ -79,7 +79,12 @@ export async function seedDefaultBackgroundChecks(
       continue
     }
     for (const country of countries) {
-      types.push(isBrazil(country) ? { check_type: 'pf_federal', country: null } : { check_type, country })
+      if (isBrazil(country)) {
+        // Morou no Brasil: certidão da PF e consulta de mandados (BNMP) daqui.
+        types.push({ check_type: 'pf_federal', country: null }, { check_type: 'bnmp_mandados', country: null })
+      } else {
+        types.push({ check_type, country })
+      }
     }
   }
 

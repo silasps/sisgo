@@ -9,6 +9,7 @@ import { EditNameCard } from './EditNameCard'
 import { EditContactCard } from './EditContactCard'
 import { DocumentField } from './DocumentField'
 import { EditableFormField } from './EditableFormField'
+import { AntecedentesCard, type AntecedenteCheck } from './AntecedentesCard'
 
 type Props = { params: Promise<{ slug: string; personId: string }> }
 
@@ -63,6 +64,28 @@ export default async function DadosPessoaPage({ params }: Props) {
   ])
   if (!person) notFound()
 
+  // Antecedentes da inscrição mais recente, com as certidões assinadas para a
+  // miniatura (esta aba já é só da gestão, que também gerencia antecedentes).
+  let antecedentes: AntecedenteCheck[] = []
+  if (application) {
+    const { data: checks } = await db.from('background_checks')
+      .select('id, check_type, country, status, flagged_concern, expires_at, document_path, document_thumb_path, document_name, document_mime, document_size')
+      .eq('staff_application_id', application.id)
+      .order('created_at', { ascending: true })
+    const rows = checks ?? []
+    const paths = rows.flatMap(c => [c.document_path, c.document_thumb_path]).filter((p): p is string => !!p)
+    const urls = new Map<string, string>()
+    if (paths.length) {
+      const { data: signed } = await db.storage.from('staff-application-documents').createSignedUrls(paths, 60 * 60)
+      for (const row of signed ?? []) if (row.path && row.signedUrl) urls.set(row.path, row.signedUrl)
+    }
+    antecedentes = rows.map(({ document_thumb_path, ...c }) => ({
+      ...c,
+      document_url: c.document_path ? urls.get(c.document_path) ?? null : null,
+      document_thumb_url: document_thumb_path ? urls.get(document_thumb_path) ?? null : null,
+    }))
+  }
+
   const currentEmail = (contacts ?? []).find(c => c.type === 'email')?.value ?? ''
   // Pode haver mais de um contato de telefone (ex.: "phone" de uma
   // pré-inscrição antiga + "whatsapp" mais recente) — prioriza o marcado
@@ -92,6 +115,13 @@ export default async function DadosPessoaPage({ params }: Props) {
 
   return (
     <main className="p-4 md:p-6 max-w-2xl mx-auto space-y-4">
+      {application && ['enviado', 'em_analise', 'aprovado'].includes(application.status) && (
+        <AntecedentesCard
+          checks={antecedentes}
+          verificacaoHref={`/${slug}/inscricoes/formulario-obreiro/${application.id}#antecedentes`}
+          approved={application.status === 'aprovado'}
+        />
+      )}
       <EditNameCard fullName={person.full_name} action={atualizarNomePessoa.bind(null, personId)} />
       <EditContactCard currentEmail={currentEmail} currentPhone={currentPhone} action={atualizarContatoPessoa.bind(null, personId)} />
 

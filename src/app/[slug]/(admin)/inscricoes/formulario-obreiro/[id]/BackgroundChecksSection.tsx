@@ -1,11 +1,15 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Loader2, Copy, Check, ExternalLink } from 'lucide-react'
+import { toast } from 'sonner'
+import { Loader2, Copy, Check, ExternalLink, Paperclip } from 'lucide-react'
 import { usePendingAction } from '@/hooks/usePendingAction'
-import { updateBackgroundCheck, addBackgroundCheck, criarChecklistPadrao } from './actions'
+import { updateBackgroundCheck, addBackgroundCheck, criarChecklistPadrao, enviarCertidaoAntecedentes, linkCertidaoAntecedentes } from './actions'
 import { defaultBackgroundCheckTypes } from '@/lib/background-checks/defaults'
+import { CHECK_TYPE_LABELS, checkTypeShortLabel, requiresDocument, formatFileSize } from '@/lib/background-checks/documents'
+import { prepareDocumentForUpload } from '@/lib/files/compressDocument'
+import { DocumentPreview } from '@/components/ui/DocumentPreview'
 import { daysUntil, expiryUrgency, expiryLabel, EXPIRY_URGENCY_STYLE } from '@/lib/background-checks/expiry'
 import { formatCpf } from '@/lib/school/eventForm'
 
@@ -18,15 +22,14 @@ export type BackgroundCheck = {
   expires_at: string | null
   notes: string | null
   flagged_concern: boolean
-}
-
-const CHECK_TYPE_LABELS: Record<string, string> = {
-  pf_federal: 'Certidão de Antecedentes Criminais — Polícia Federal (BR)',
-  ssp_estadual: 'Certidão Estadual — SSP/Polícia Civil (BR)',
-  police_clearance_estrangeiro: 'Police Clearance — certidão de antecedentes do país',
-  autodeclaracao_conduta: 'Autodeclaração de conduta',
-  referencia_conduta_menores: 'Checagem de referência — conduta com menores',
-  outro: 'Outro',
+  // Certidão anexada (migration 196). As URLs só vêm assinadas onde a tela
+  // já mostra a miniatura; sem elas, o clique busca o link na hora.
+  document_path?: string | null
+  document_name?: string | null
+  document_mime?: string | null
+  document_size?: number | null
+  document_url?: string | null
+  document_thumb_url?: string | null
 }
 
 const STATUS_OPTIONS = [
@@ -85,6 +88,13 @@ function consultaLinksFor(checkType: string, candidate: BackgroundCheckCandidate
       { label: 'Validar certidão', href: 'https://servicos.pf.gov.br/epol-sinic-publico/validar-cac/' },
     ]
   }
+  // BNMP: a busca pede nome, nome da mãe, estado e município (do "Dados para
+  // a consulta"). O resultado sai com "Imprimir" → salvar em PDF.
+  if (checkType === 'bnmp_mandados') {
+    return [
+      { label: 'Pesquisar no BNMP', href: 'https://portalbnmp.cnj.jus.br/' },
+    ]
+  }
   if (checkType === 'ssp_estadual' && candidate.isBrasileiro) {
     const uf = candidate.estado?.trim()
     const q = `atestado de antecedentes criminais Polícia Civil ${uf ?? ''} site:gov.br`.replace(/\s+/g, ' ')
@@ -98,6 +108,8 @@ function consultaLinksFor(checkType: string, candidate: BackgroundCheckCandidate
 // Mensagem da PF "Dados (nome, nome da mãe ou data de nascimento) não conferem
 // com o CPF informado": ela confere com o cadastro do CPF na Receita.
 const PF_DICA = 'Se a PF disser que os dados não conferem com o CPF: nome, nome da mãe e nascimento precisam estar iguais ao cadastro do CPF (como no RG). Se a página ficar parada, recarregue e tente de novo.'
+
+const BNMP_DICA = 'No resultado da pesquisa, use "Imprimir" e salve como PDF (ou tire uma foto da tela) e anexe aqui.'
 
 const MANDADOS_LINK: ConsultaLink = { label: 'Mandados de prisão (CNJ)', href: 'https://portalbnmp.cnj.jus.br/' }
 
@@ -249,8 +261,53 @@ function CheckRow({ check, candidate, organizationId, slug, staffApplicationId, 
   const [issuedAt, setIssuedAt] = useState(check.issued_at ?? '')
   const [expiresAt, setExpiresAt] = useState(check.expires_at ?? '')
   const [flagged, setFlagged] = useState(check.flagged_concern)
+  const [doc, setDoc] = useState({
+    has: !!check.document_path,
+    name: check.document_name ?? null,
+    mime: check.document_mime ?? null,
+    size: check.document_size ?? null,
+    url: check.document_url ?? null,
+    thumbUrl: check.document_thumb_url ?? null,
+  })
+  const [uploadStep, setUploadStep] = useState<null | 'reduzindo' | 'enviando'>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
   const { isPending, run } = usePendingAction()
   const router = useRouter()
+  const needsDoc = requiresDocument(check.check_type)
+  const approvedWithoutDoc = needsDoc && status === 'aprovado' && !doc.has
+
+  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const picked = e.target.files?.[0]
+    e.target.value = ''
+    if (!picked) return
+    try {
+      setUploadStep('reduzindo')
+      const prepared = await prepareDocumentForUpload(picked).catch(() => null)
+      if (!prepared) {
+        toast.error('Não deu para abrir esse arquivo. Envie a certidão em PDF ou foto (JPG ou PNG).')
+        return
+      }
+      setUploadStep('enviando')
+      const fd = new FormData()
+      fd.set('check_id', check.id)
+      fd.set('organization_id', organizationId)
+      fd.set('file', prepared.file)
+      if (prepared.thumb) fd.set('thumb', new File([prepared.thumb], 'miniatura', { type: prepared.thumb.type }))
+      fd.set('original_size', String(prepared.originalSize))
+      const res = await enviarCertidaoAntecedentes(fd)
+      if ('error' in res) { toast.error(res.error); return }
+      const d = res.document
+      setDoc({ has: true, name: d.document_name, mime: d.document_mime, size: d.document_size, url: d.document_url, thumbUrl: d.document_thumb_url })
+      const reduced = prepared.originalSize > d.document_size
+      toast.success(reduced
+        ? `Certidão anexada (${formatFileSize(prepared.originalSize)} → ${formatFileSize(d.document_size)}).`
+        : 'Certidão anexada.')
+    } catch {
+      toast.error('Não foi possível enviar a certidão. Tente de novo.')
+    } finally {
+      setUploadStep(null)
+    }
+  }
 
   const links = readOnly ? [] : consultaLinksFor(check.check_type, candidate)
   const daysLeft = expiresAt ? daysUntil(expiresAt) : null
@@ -274,7 +331,15 @@ function CheckRow({ check, candidate, organizationId, slug, staffApplicationId, 
     // inteira a cada data ou observação salva deixava tudo lento à toa.
     const affectsStage = overrides?.status !== undefined || overrides?.flagged !== undefined
     run(true, async () => {
-      await updateBackgroundCheck(payload)
+      try {
+        await updateBackgroundCheck(payload)
+      } catch {
+        toast.error(payload.status === 'aprovado' && needsDoc
+          ? 'Anexe a certidão antes de marcar como aprovado.'
+          : 'Não foi possível salvar. Tente de novo.')
+        setStatus(check.status)
+        return
+      }
       if (affectsStage) router.refresh()
     })
   }
@@ -302,6 +367,53 @@ function CheckRow({ check, candidate, organizationId, slug, staffApplicationId, 
         <div className="mb-2">
           <ConsultaLinks links={links} />
           {check.check_type === 'pf_federal' && <p className="mt-1 text-[11px] text-gray-400">{PF_DICA}</p>}
+          {check.check_type === 'bnmp_mandados' && <p className="mt-1 text-[11px] text-gray-400">{BNMP_DICA}</p>}
+        </div>
+      )}
+
+      {(doc.has || !readOnly) && (
+        <div className="mb-2 flex items-start gap-3">
+          {doc.has && (doc.url || doc.thumbUrl || !readOnly) ? (
+            <DocumentPreview
+              label={`${checkTypeShortLabel(check.check_type)}${check.country ? ` — ${check.country}` : ''}`}
+              mime={doc.mime}
+              url={doc.url}
+              thumbUrl={doc.thumbUrl}
+              loadUrls={() => linkCertidaoAntecedentes({ organizationId, checkId: check.id })}
+            />
+          ) : null}
+          <div className="min-w-0 flex-1 text-xs">
+            {doc.has ? (
+              <p className="text-gray-700">
+                <span className="font-medium">Certidão anexada</span>
+                {doc.name && <span className="block truncate text-gray-500">{doc.name}{doc.size ? ` · ${formatFileSize(doc.size)}` : ''}</span>}
+                {(doc.url || doc.thumbUrl || !readOnly) && <span className="block text-gray-500">Clique na miniatura para ampliar.</span>}
+              </p>
+            ) : needsDoc && !readOnly ? (
+              <p className={approvedWithoutDoc ? 'text-amber-800' : 'text-gray-600'}>
+                <span className="font-medium">{approvedWithoutDoc ? 'Aprovada sem a certidão anexada.' : 'Certidão obrigatória.'}</span>{' '}
+                Anexe o arquivo tirado no site do órgão (PDF ou foto) para marcar como aprovado.
+              </p>
+            ) : null}
+            {!readOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={uploadStep !== null}
+                  className={`mt-1.5 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium disabled:opacity-70 ${
+                    doc.has ? 'border border-gray-200 text-gray-700 hover:bg-gray-50' : needsDoc ? 'bg-gray-900 text-white hover:bg-gray-800' : 'border border-gray-200 text-gray-600 hover:bg-gray-50'
+                  }`}
+                >
+                  {uploadStep ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Paperclip className="size-3.5" aria-hidden />}
+                  {uploadStep === 'reduzindo' ? 'Reduzindo o arquivo…'
+                    : uploadStep === 'enviando' ? 'Enviando…'
+                    : doc.has ? 'Trocar arquivo' : needsDoc ? 'Anexar certidão' : 'Anexar arquivo (opcional)'}
+                </button>
+                <input ref={fileRef} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="hidden" onChange={handleFile} />
+              </>
+            )}
+          </div>
         </div>
       )}
 
@@ -324,7 +436,14 @@ function CheckRow({ check, candidate, organizationId, slug, staffApplicationId, 
               }}
               className="rounded-lg border border-gray-200 px-2 py-1.5 text-xs text-gray-700"
             >
-              {STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              {STATUS_OPTIONS.map(o => {
+                const blocked = o.value === 'aprovado' && needsDoc && !doc.has && status !== 'aprovado'
+                return (
+                  <option key={o.value} value={o.value} disabled={blocked}>
+                    {blocked ? 'Aprovado (anexe a certidão)' : o.label}
+                  </option>
+                )
+              })}
             </select>
           </div>
           <div className="flex flex-col gap-0.5">
@@ -415,13 +534,20 @@ export default function BackgroundChecksSection({ checks, candidate, organizatio
   return (
     <div>
       {!readOnly && candidate && <CandidateDataBox candidate={candidate} />}
+      {!readOnly && items.length > 0 && (
+        <p className="mb-1 text-[11px] text-gray-500">
+          As certidões só ficam como Aprovado com o arquivo anexado. Não conseguiu tirar agora? Deixe como Pendente, com uma
+          observação, e siga o processo: a aprovação do obreiro pede uma justificativa, e a falta fica como pendência no
+          cadastro da pessoa até a certidão ser anexada.
+        </p>
+      )}
       {items.length === 0 && (readOnly ? (
         <p className="text-xs text-gray-400 py-2">Nenhuma verificação registrada ainda.</p>
       ) : (
         <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-3">
           <p className="text-xs text-gray-600">
             Nenhuma verificação criada ainda. A lista padrão tem:{' '}
-            {defaultBackgroundCheckTypes(true).map(t => CHECK_TYPE_LABELS[t]?.split(' — ')[0] ?? t).join(', ')}
+            {defaultBackgroundCheckTypes(true).map(checkTypeShortLabel).join(', ')}
             {' '}(estrangeiro: uma Police Clearance de cada país onde morou nos últimos 5 anos, no lugar das certidões brasileiras).
           </p>
           <button

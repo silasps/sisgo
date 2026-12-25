@@ -7,6 +7,7 @@ import { insertStageAdvance } from '@/lib/pipelineStageAdvance'
 import { getOrRegenerateToken } from '@/lib/inscricoes/resendLink'
 import { getOrCreateReferenceForm } from '@/lib/staff/referenceForms'
 import { seedDefaultBackgroundChecks, type SeededBackgroundCheck } from '@/lib/background-checks/defaults'
+import { requiresDocument } from '@/lib/background-checks/documents'
 import { assertCanEditStaffApplicationData, saveStaffApplicationFields } from '@/lib/staff/staffApplicationEdit'
 import { SECTIONS } from './formSections'
 
@@ -357,6 +358,15 @@ export async function updateBackgroundCheck(params: {
 }) {
   const userId = await assertCanManage(params.organizationId)
   const sb = createAdminClient()
+  // Certidão só fica "Aprovado" com o arquivo anexado (migration 196). A tela
+  // já não deixa escolher; aqui é a garantia.
+  if (params.status === 'aprovado') {
+    const { data: current } = await sb.from('background_checks')
+      .select('check_type, document_path').eq('id', params.id).eq('organization_id', params.organizationId).maybeSingle()
+    if (current && requiresDocument(current.check_type) && !current.document_path) {
+      throw new Error('Anexe a certidão antes de marcar como aprovado.')
+    }
+  }
   await sb.from('background_checks').update({
     status: params.status,
     notes: params.notes || null,
@@ -395,6 +405,114 @@ export async function addBackgroundCheck(params: {
   if (error) throw new Error('Não foi possível adicionar a verificação.')
   revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${params.staffApplicationId}`)
   return data as SeededBackgroundCheck
+}
+
+const CERTIDAO_BUCKET = 'staff-application-documents'
+const CERTIDAO_MIMES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+const THUMB_MIMES = ['image/webp', 'image/jpeg', 'image/png']
+const CERTIDAO_MAX = 10 * 1024 * 1024
+const THUMB_MAX = 400 * 1024
+
+export type CertidaoAnexada = {
+  document_name: string
+  document_mime: string
+  document_size: number
+  document_original_size: number | null
+  document_uploaded_at: string
+  document_url: string | null
+  document_thumb_url: string | null
+}
+
+function extForMime(mime: string) {
+  return mime === 'application/pdf' ? 'pdf' : mime === 'image/webp' ? 'webp' : mime === 'image/png' ? 'png' : 'jpg'
+}
+
+// Anexa (ou troca) a certidão de uma verificação. O arquivo chega já
+// reduzido pelo aparelho (lib/files/compressDocument), com a miniatura à
+// parte. O arquivo antigo é apagado depois que o novo está salvo.
+export async function enviarCertidaoAntecedentes(formData: FormData): Promise<{ error: string } | { ok: true; document: CertidaoAnexada }> {
+  const checkId = String(formData.get('check_id') ?? '')
+  const organizationId = String(formData.get('organization_id') ?? '')
+  const file = formData.get('file')
+  const thumb = formData.get('thumb')
+  const originalSize = Number(formData.get('original_size') ?? 0) || null
+  if (!checkId || !organizationId || !(file instanceof File) || file.size === 0) return { error: 'Escolha o arquivo da certidão.' }
+  if (!CERTIDAO_MIMES.includes(file.type)) return { error: 'Envie a certidão em PDF ou foto (JPG, PNG ou WebP).' }
+  if (file.size > CERTIDAO_MAX) return { error: 'O arquivo passou de 10 MB, mesmo depois de reduzido.' }
+
+  let userId: string
+  try { userId = await assertCanManage(organizationId) } catch { return { error: 'Você não tem permissão para anexar certidões.' } }
+
+  const sb = createAdminClient()
+  const { data: check } = await sb.from('background_checks')
+    .select('id, document_path, document_thumb_path')
+    .eq('id', checkId).eq('organization_id', organizationId).maybeSingle()
+  if (!check) return { error: 'Verificação não encontrada.' }
+
+  const stamp = Date.now()
+  const base = `antecedentes/${organizationId}/${checkId}/${stamp}`
+  const path = `${base}.${extForMime(file.type)}`
+  const { error: upErr } = await sb.storage.from(CERTIDAO_BUCKET).upload(path, file, { contentType: file.type, upsert: false })
+  if (upErr) return { error: 'Não foi possível salvar o arquivo. Tente de novo.' }
+
+  let thumbPath: string | null = null
+  if (thumb instanceof File && thumb.size > 0 && thumb.size <= THUMB_MAX && THUMB_MIMES.includes(thumb.type)) {
+    const tp = `${base}_miniatura.${extForMime(thumb.type)}`
+    const { error: thumbErr } = await sb.storage.from(CERTIDAO_BUCKET).upload(tp, thumb, { contentType: thumb.type, upsert: false })
+    if (!thumbErr) thumbPath = tp
+  }
+
+  const uploadedAt = new Date().toISOString()
+  const name = file.name.slice(0, 200) || `certidao.${extForMime(file.type)}`
+  const { error: updErr } = await sb.from('background_checks').update({
+    document_path: path,
+    document_thumb_path: thumbPath,
+    document_name: name,
+    document_mime: file.type,
+    document_size: file.size,
+    document_original_size: originalSize,
+    document_uploaded_at: uploadedAt,
+    document_uploaded_by: userId,
+  }).eq('id', checkId).eq('organization_id', organizationId)
+  if (updErr) {
+    await sb.storage.from(CERTIDAO_BUCKET).remove([path, ...(thumbPath ? [thumbPath] : [])])
+    return { error: 'Não foi possível registrar a certidão. Tente de novo.' }
+  }
+
+  const old = [check.document_path, check.document_thumb_path].filter((p): p is string => !!p)
+  if (old.length) await sb.storage.from(CERTIDAO_BUCKET).remove(old)
+
+  const toSign = [path, ...(thumbPath ? [thumbPath] : [])]
+  const { data: signed } = await sb.storage.from(CERTIDAO_BUCKET).createSignedUrls(toSign, 60 * 60)
+  const urlOf = (p: string | null) => (p ? signed?.find(s => s.path === p)?.signedUrl ?? null : null)
+
+  return {
+    ok: true,
+    document: {
+      document_name: name,
+      document_mime: file.type,
+      document_size: file.size,
+      document_original_size: originalSize,
+      document_uploaded_at: uploadedAt,
+      document_url: urlOf(path),
+      document_thumb_url: urlOf(thumbPath),
+    },
+  }
+}
+
+// Link temporário da certidão (e da miniatura) para abrir na hora — usado
+// onde a tela não assina as URLs de antemão (cartão da lista de inscrições).
+export async function linkCertidaoAntecedentes(params: { organizationId: string; checkId: string }): Promise<{ url: string | null; thumbUrl: string | null }> {
+  await assertCanManage(params.organizationId)
+  const sb = createAdminClient()
+  const { data: check } = await sb.from('background_checks')
+    .select('document_path, document_thumb_path')
+    .eq('id', params.checkId).eq('organization_id', params.organizationId).maybeSingle()
+  const paths = [check?.document_path, check?.document_thumb_path].filter((p): p is string => !!p)
+  if (!paths.length) return { url: null, thumbUrl: null }
+  const { data: signed } = await sb.storage.from(CERTIDAO_BUCKET).createSignedUrls(paths, 60 * 60)
+  const urlOf = (p: string | null | undefined) => (p ? signed?.find(s => s.path === p)?.signedUrl ?? null : null)
+  return { url: urlOf(check?.document_path), thumbUrl: urlOf(check?.document_thumb_path) }
 }
 
 // Candidatura sem nenhuma verificação (envio antigo que caiu no bug do
