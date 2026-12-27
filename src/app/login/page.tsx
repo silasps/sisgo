@@ -5,9 +5,11 @@ import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { SisgoLogo } from '@/components/layout/Logo'
 import { createClient } from '@/lib/supabase/client'
-import { getLoginRedirect, register, loginWithGoogle, solicitarRedefinicaoSenha } from './actions'
+import { getLoginRedirect, loginWithGoogle, solicitarRedefinicaoSenha } from './actions'
 
 const SERVER_ACTION_ERROR = 'A resposta do servidor foi interrompida. Atualize a página e tente novamente.'
+
+const SEM_CONTA = 'Esse e-mail ainda não tem acesso. Use "Inscrever-se" para escolher uma base e fazer sua inscrição.'
 
 function isNativePlatform() {
   try {
@@ -24,14 +26,13 @@ function LoginPageInner() {
   )
   // Link do e-mail de redefinição vencido/usado volta pra cá com ?reset=invalid.
   const [error, setError] = useState<string | null>(
-    params.get('reset') === 'invalid' ? 'Esse link de redefinição venceu ou já foi usado. Peça um novo em "Esqueci minha senha".' : null,
+    params.get('reset') === 'invalid' ? 'Esse link de redefinição venceu ou já foi usado. Peça um novo em "Esqueci minha senha".'
+      : params.get('error') === 'sem-conta' ? SEM_CONTA
+      : params.get('error') === 'auth' ? 'Não foi possível concluir o login com Google. Tente de novo.' : null,
   )
   const [forgot, setForgot] = useState(false)
   const [forgotSent, setForgotSent] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [success, setSuccess] = useState<string | null>(null)
-  const [showPassword, setShowPassword] = useState(false)
-  const [showConfirm, setShowConfirm] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
   const [checkingAuth, setCheckingAuth] = useState(false)
 
@@ -41,8 +42,13 @@ function LoginPageInner() {
 
     import('@capacitor/app').then(({ App }) => {
       const listener = App.addListener('appUrlOpen', async ({ url }) => {
-        const code = new URL(url).searchParams.get('code')
-        if (!code) return setGoogleLoading(false)
+        const callback = new URL(url).searchParams
+        const code = callback.get('code')
+        if (!code) {
+          try { const { Browser } = await import('@capacitor/browser'); await Browser.close() } catch {}
+          if (callback.get('error') === 'sem-conta') setError(SEM_CONTA)
+          return setGoogleLoading(false)
+        }
         const supabase = createClient()
         const { error } = await supabase.auth.exchangeCodeForSession(code)
         if (error) { setError('Falha ao completar login.'); setGoogleLoading(false); return }
@@ -169,24 +175,6 @@ function LoginPageInner() {
     }
   }
 
-  async function handleRegister(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    setLoading(true); setError(null); setSuccess(null)
-    const fd = new FormData(e.currentTarget)
-    if (fd.get('password') !== fd.get('confirmPassword')) {
-      setError('As senhas não coincidem.')
-      setLoading(false)
-      return
-    }
-    const result = await register(fd).catch(() => ({ error: SERVER_ACTION_ERROR }))
-    if ('error' in result && result.error) { setError(result.error); setLoading(false); return }
-    const msg = 'needsEmailConfirm' in result && result.needsEmailConfirm
-      ? 'Conta criada! Verifique seu e-mail para confirmar o acesso.'
-      : 'Conta criada! Aguarde um administrador vincular sua conta a uma base.'
-    setSuccess(msg)
-    setLoading(false)
-  }
-
   if (checkingAuth) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-dark-950 gap-4">
@@ -219,17 +207,18 @@ function LoginPageInner() {
           {(['login', 'cadastro'] as const).map(t => (
             <button
               key={t}
-              onClick={() => { setTab(t); setError(null); setSuccess(null) }}
+              onClick={() => { setTab(t); setError(null) }}
               className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors ${
                 tab === t ? 'bg-white text-gray-900' : 'text-dark-muted hover:text-white'
               }`}
             >
-              {t === 'login' ? 'Entrar' : 'Criar conta'}
+              {t === 'login' ? 'Entrar' : 'Inscrever-se'}
             </button>
           ))}
         </div>
 
-        {/* Google OAuth */}
+        {/* Google OAuth: só para entrar; conta nova nasce da inscrição numa base */}
+        {tab === 'login' && (<>
         <button
           type="button"
           onClick={handleGoogle}
@@ -257,6 +246,7 @@ function LoginPageInner() {
           <span className="text-xs text-dark-muted">ou</span>
           <div className="flex-1 h-px bg-white/10" />
         </div>
+        </>)}
 
         {/* Login */}
         {tab === 'login' && !forgot && (
@@ -302,36 +292,19 @@ function LoginPageInner() {
           )
         )}
 
-        {/* Cadastro */}
+        {/* Inscrição: sempre numa base, pelo formulário dela. O acesso é criado
+            pela base quando a inscrição é aceita, nunca solto por aqui. */}
         {tab === 'cadastro' && (
-          <form onSubmit={handleRegister} className="space-y-4">
-            <Field label="Nome completo" name="name" placeholder="Seu nome" />
-            <Field label="E-mail" name="email" type="email" placeholder="seu@email.com" />
-            <PasswordField
-              label="Senha"
-              name="password"
-              placeholder="Mínimo 6 caracteres"
-              show={showPassword}
-              onToggle={() => setShowPassword(v => !v)}
-            />
-            <PasswordField
-              label="Confirmar senha"
-              name="confirmPassword"
-              placeholder="Repita a senha"
-              show={showConfirm}
-              onToggle={() => setShowConfirm(v => !v)}
-            />
-            {error && <Err msg={error} />}
-            {success && (
-              <p className="text-sm text-green-400 bg-green-500/10 border border-green-500/20 rounded-lg px-3 py-2">
-                {success}
-              </p>
-            )}
-            <SubmitBtn loading={loading} label="Criar conta" loadingLabel="Criando..." />
-            <p className="text-xs text-dark-muted text-center">
-              Após criar sua conta, um administrador irá vinculá-la à sua base.
+          <div className="space-y-4">
+            <p className="text-sm text-gray-300">
+              A inscrição é feita direto na base onde você quer estudar ou servir. Escolha a base e preencha a
+              pré-inscrição; o acesso ao sistema é liberado pela própria base.
             </p>
-          </form>
+            <Link href="/bases"
+              className="block w-full py-3 bg-brand-500 hover:bg-brand-600 text-white text-center rounded-lg text-sm font-semibold transition-colors">
+              Escolher a base
+            </Link>
+          </div>
         )}
 
         <p className="text-center mt-6">
@@ -362,45 +335,6 @@ function Field({ label, name, type = 'text', placeholder }: {
         type={type} name={name} required placeholder={placeholder}
         className="w-full px-3 py-2.5 bg-white/10 border border-white/20 rounded-lg text-sm text-white placeholder-dark-muted focus:outline-none focus:ring-2 focus:ring-brand-500"
       />
-    </div>
-  )
-}
-
-function PasswordField({ label, name, placeholder, show, onToggle }: {
-  label: string; name: string; placeholder?: string; show: boolean; onToggle: () => void
-}) {
-  return (
-    <div>
-      <label className="block text-sm font-medium text-gray-300 mb-1.5">{label}</label>
-      <div className="relative">
-        <input
-          type={show ? 'text' : 'password'}
-          name={name}
-          required
-          placeholder={placeholder}
-          className="w-full px-3 py-2.5 pr-10 bg-white/10 border border-white/20 rounded-lg text-sm text-white placeholder-dark-muted focus:outline-none focus:ring-2 focus:ring-brand-500"
-        />
-        <button
-          type="button"
-          onClick={onToggle}
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-dark-muted hover:text-gray-200 transition-colors"
-          tabIndex={-1}
-          aria-label={show ? 'Ocultar senha' : 'Mostrar senha'}
-        >
-          {show ? (
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-              <line x1="1" y1="1" x2="23" y2="23" />
-            </svg>
-          ) : (
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
-          )}
-        </button>
-      </div>
     </div>
   )
 }

@@ -191,43 +191,6 @@ export async function loginWithGoogle() {
   return { redirectTo: data.url }
 }
 
-export async function register(formData: FormData) {
-  const supabase = await createClient()
-
-  const email = String(formData.get('email') ?? '').trim()
-  const password = formData.get('password') as string
-  const name = formData.get('name') as string
-
-  if (password.length < 6) return { error: 'A senha precisa ter pelo menos 6 caracteres.' }
-
-  let signUpResult
-  try {
-    signUpResult = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: { full_name: name } },
-    })
-  } catch (error) {
-    return {
-      error: authErrorMessage(
-        toAuthLikeError(error),
-        'Não foi possível criar a conta agora. Tente novamente em instantes.'
-      ),
-    }
-  }
-
-  const { data: signUpData, error } = signUpResult
-
-  if (error) {
-    if (isConnectionError(error)) return { error: authErrorMessage(error, error.message) }
-    if (error.message.includes('already registered')) return { error: 'Este e-mail já está cadastrado.' }
-    return { error: error.message }
-  }
-
-  const needsEmailConfirm = !signUpData?.session
-  return { success: true, needsEmailConfirm }
-}
-
 // "Esqueci minha senha": gera o link de recuperação no Supabase (admin) e
 // manda pelo nosso e-mail (Brevo). O link aponta pra /auth/redefinir-senha,
 // que valida o token e cai na tela de definir senha nova (primeiro-acesso).

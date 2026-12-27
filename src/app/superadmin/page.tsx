@@ -26,7 +26,8 @@ export default async function SuperAdminDashboard() {
     supabase.from('organization_users').select('*', { count: 'exact', head: true }),
     supabase.from('organizations').select('id, name, slug, city, state, active, created_at').order('name'),
     getEmailQuota(),
-    sb.from('organization_users').select('user_id').eq('active', true),
+    // Vínculo inativo também conta: quem foi desligado já tem base.
+    sb.from('organization_users').select('user_id'),
     sb.auth.admin.listUsers({ perPage: 1000 }),
   ])
 
