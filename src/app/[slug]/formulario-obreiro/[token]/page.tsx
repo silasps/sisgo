@@ -61,7 +61,7 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
 
   const { data: org } = await sb
     .from('organizations')
-    .select('slug, active, name, org_type, staff_communication_languages, institution_rules_text')
+    .select('slug, active, name, org_type, staff_communication_languages, institution_rules_text, staff_friend_reference_required')
     .eq('id', app.organization_id)
     .single()
 
@@ -141,6 +141,12 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
 
   const ministry = app.ministries as unknown as { name: string } | null
 
+  // Obreiro que já serve só atualiza o cadastro: não pede amigo. Rascunho que
+  // passou da seção 4 sem informar o amigo volta para ela.
+  const friendRequired = !isUpdatingExisting && (org as { staff_friend_reference_required?: boolean }).staff_friend_reference_required !== false
+  const friendMissing = friendRequired && (app.current_section ?? 1) > 4
+    && !(formData.s4 as Record<string, string> | undefined)?.amigo_email?.trim()
+
   const { data: ministriesRaw } = await sb
     .from('ministries')
     .select('id, name')
@@ -187,7 +193,9 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
             ministryId={app.ministry_id}
             ministries={ministries}
             prefill={prefill}
-            initialSection={app.current_section ?? 1}
+            initialSection={friendMissing ? 4 : app.current_section ?? 1}
+            friendRequired={friendRequired}
+            friendMissing={friendMissing}
             initialData={formData}
             initialLang={pageLang}
             printMode={printMode}

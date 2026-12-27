@@ -1,7 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getEmailQuota } from './getEmailQuota'
 
-type RecommenderRole = 'pastor' | 'lideranca_experiencia' | 'responsavel'
+type RecommenderRole = 'pastor' | 'amigo' | 'lideranca_experiencia' | 'responsavel'
 
 type Params = {
   to: string
@@ -17,8 +17,11 @@ type Params = {
 function buildHtml(p: Params): string {
   const isPastor = p.recommenderRole === 'pastor'
   const isResponsavel = p.recommenderRole === 'responsavel'
-  const title = isPastor ? 'Pedido de recomendação pastoral' : isResponsavel ? 'Autorização de responsável' : 'Pedido de avaliação'
-  const intro = isPastor
+  const isAmigo = p.recommenderRole === 'amigo'
+  const title = isAmigo ? 'Pedido de recomendação de um amigo' : isPastor ? 'Pedido de recomendação pastoral' : isResponsavel ? 'Autorização de responsável' : 'Pedido de avaliação'
+  const intro = isAmigo
+    ? `<strong style="color:#111827;">${p.candidateName}</strong> indicou você como amigo(a) de referência ao se candidatar para servir como obreiro(a) em <strong style="color:#111827;">${p.contextLabel}</strong>. Suas respostas são confidenciais e fazem parte da análise.`
+    : isPastor
     ? `<strong style="color:#111827;">${p.candidateName}</strong> informou você como pastor(a) ao se candidatar para servir como obreiro(a) em <strong style="color:#111827;">${p.contextLabel}</strong>. Precisamos da sua recomendação para dar continuidade ao processo.`
     : isResponsavel
     ? `<strong style="color:#111827;">${p.candidateName}</strong> é menor de idade e se candidatou para servir como voluntário(a) em <strong style="color:#111827;">${p.contextLabel}</strong>. Como responsável legal, pedimos sua autorização para que o processo possa continuar.`
@@ -83,7 +86,7 @@ export async function sendReferenceRequestEmail(params: Params): Promise<{ succe
 
   const apiKey = process.env.BREVO_API_KEY
   const fromEmail = process.env.BREVO_FROM_EMAIL ?? 'noreply@sisgomission.com'
-  const subject = params.recommenderRole === 'pastor'
+  const subject = params.recommenderRole === 'pastor' || params.recommenderRole === 'amigo'
     ? `Recomendação de ${params.candidateName} — ${params.contextLabel}`
     : params.recommenderRole === 'responsavel'
     ? `Autorização de responsável — ${params.candidateName} — ${params.contextLabel}`

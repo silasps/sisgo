@@ -62,7 +62,8 @@ export const ptDict: StaffFormDict = {
     body_update: 'Suas informações foram salvas com sucesso. Obrigado por manter seu cadastro em dia.',
     back_to_home: 'Voltar para o Início',
     next_title: 'Próximos passos: Referências',
-    next_body: 'Já enviamos por e-mail o pedido de recomendação ao seu pastor (e à liderança da sua experiência recente, se informada). Se preferir agilizar por WhatsApp ou outro meio, gere o link abaixo e envie você mesmo. A referência do amigo também é necessária para a análise: gere o link e envie a ele.',
+    next_body: 'Já enviamos por e-mail o pedido de recomendação ao seu pastor (e à liderança da sua experiência recente, se informada). Se preferir agilizar por WhatsApp ou outro meio, gere o link abaixo e envie você mesmo.',
+    next_body_friend: 'Já enviamos por e-mail o pedido de recomendação ao seu pastor e ao amigo que você indicou (e à liderança da sua experiência recente, se informada). Se preferir agilizar por WhatsApp ou outro meio, gere o link abaixo e envie você mesmo.',
     gen_pastor: 'Copiar link — Referência do Pastor',
     new_pastor: 'Gerar novo link (Pastor)',
     gen_friend: 'Gerar link — Referência do Amigo',
@@ -224,6 +225,12 @@ export const ptDict: StaffFormDict = {
     pastor_concorda: 'O pastor concorda?',
     igreja_ciente: 'A igreja está ciente da sua decisão?',
     pastor_hint: 'Precisaremos de uma referência do seu pastor/líder. O formulário de referência será enviado separadamente.',
+    amigo_section: 'Um amigo que possa falar sobre você',
+    amigo_nome: 'Nome do amigo',
+    amigo_email: 'E-mail do amigo',
+    amigo_telefone: 'Telefone do amigo',
+    amigo_hint: 'Indique alguém de confiança que conheça bem você e não seja da sua família. Ele receberá por e-mail um formulário curto, e a análise só avança depois da resposta.',
+    amigo_missing_error: 'Falta informar o amigo de referência: preencha o nome e o e-mail dele no fim desta seção.',
   },
 
   // ── S5: Experiência Recente ────────────────────────────────────────────

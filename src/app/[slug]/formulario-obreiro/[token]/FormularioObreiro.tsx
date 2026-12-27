@@ -55,6 +55,10 @@ type MinistryOption = { id: string; name: string }
 type DocumentUrls = Record<string, { url: string; name: string; type: string; size?: number }>
 
 type Props = {
+  /** A instituição exige recomendação de um amigo (Configurações). */
+  friendRequired?: boolean
+  /** Rascunho reaberto na seção 4 porque falta informar o amigo. */
+  friendMissing?: boolean
   slug: string
   token: string
   applicationId: string
@@ -802,7 +806,7 @@ function S3Familia({ data, estadoCivilS2, isUpdatingExisting }: { data?: Record<
   )
 }
 
-function S4Igreja({ data, isUpdatingExisting }: { data?: Record<string, string>; isUpdatingExisting?: boolean }) {
+function S4Igreja({ data, isUpdatingExisting, friendRequired }: { data?: Record<string, string>; isUpdatingExisting?: boolean; friendRequired?: boolean }) {
   const d = useContext(DictCtx)
   const [conversou, setConversou] = useState(data?.conversou_pastor === 'sim')
   const [participa, setParticipa] = useState(data?.tem_ministerio === 'sim')
@@ -870,6 +874,18 @@ function S4Igreja({ data, isUpdatingExisting }: { data?: Record<string, string>;
             </p>
           </div>
         )}
+
+        {friendRequired && <>
+          <SubSection title={d.s4.amigo_section} />
+          <div className="sm:col-span-2">
+            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">{d.s4.amigo_hint}</p>
+          </div>
+          <Field label={d.s4.amigo_nome} name="amigo_nome" defaultValue={data?.amigo_nome} required />
+          <Field label={d.s4.amigo_email} name="amigo_email" type="email" defaultValue={data?.amigo_email} required />
+          <InternationalPhoneField phoneName="amigo_telefone" countryName="amigo_telefone_country"
+            label={d.s4.amigo_telefone} defaultCountryIso="BR"
+            defaultPhone={data?.amigo_telefone} />
+        </>}
       </div>
     </div>
   )
@@ -1581,8 +1597,8 @@ function CredentialsScreen({ orgName, credentials, d }: {
   )
 }
 
-function SubmittedScreen({ slug, applicationId, orgName, d, isUpdatingExisting }: {
-  slug: string; applicationId: string; orgName: string; d: StaffFormDict; isUpdatingExisting?: boolean
+function SubmittedScreen({ slug, applicationId, orgName, d, isUpdatingExisting, friendRequired }: {
+  slug: string; applicationId: string; orgName: string; d: StaffFormDict; isUpdatingExisting?: boolean; friendRequired?: boolean
 }) {
   const [pastorLink, setPastorLink] = useState<string | null>(null)
   const [amigoLink, setAmigoLink] = useState<string | null>(null)
@@ -1636,7 +1652,7 @@ function SubmittedScreen({ slug, applicationId, orgName, d, isUpdatingExisting }
       <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-left max-w-md mx-auto space-y-4">
         <h3 className="font-bold text-gray-900 text-center">{d.submitted.next_title}</h3>
         <p className="text-sm text-gray-600 text-center">
-          {d.submitted.next_body}
+          {friendRequired ? d.submitted.next_body_friend : d.submitted.next_body}
         </p>
 
         <div className="space-y-2">
@@ -1656,7 +1672,7 @@ function SubmittedScreen({ slug, applicationId, orgName, d, isUpdatingExisting }
           )}
         </div>
 
-        <div className="space-y-2">
+        {friendRequired && <div className="space-y-2">
           <button onClick={() => gerarLink('amigo')} disabled={loadingAmigo}
             className="w-full py-3 px-4 bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white font-semibold rounded-xl transition-colors text-sm">
             {loadingAmigo ? d.submitted.generating : amigoLink ? d.submitted.new_friend : d.submitted.gen_friend}
@@ -1671,7 +1687,7 @@ function SubmittedScreen({ slug, applicationId, orgName, d, isUpdatingExisting }
               </button>
             </div>
           )}
-        </div>
+        </div>}
 
         <p className="text-xs text-gray-400 text-center">{d.submitted.link_hint}</p>
       </div>
@@ -1688,6 +1704,7 @@ export function FormularioObreiro({
   slug, token, applicationId, orgName, ministryId, ministries,
   prefill, initialSection = 1, initialData, initialLang, printMode, institutionRulesText, documentUrls,
   canExit = true, isUpdatingExisting = false, readmission = null,
+  friendRequired = false, friendMissing = false,
 }: Props) {
   const router = useRouter()
   const pathname = usePathname()
@@ -1706,7 +1723,7 @@ export function FormularioObreiro({
   const [saving, setSaving] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(friendMissing ? d.s4.amigo_missing_error : '')
   const [validationAttempted, setValidationAttempted] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
 
@@ -1744,7 +1761,7 @@ export function FormularioObreiro({
     { id: 1, component: <S1Email prefill={prefill} data={localData.s1} /> },
     { id: 2, component: <S2Dados prefill={prefill} data={localData.s2} onNationalityChange={setIsBrazilian} orgName={orgName} /> },
     { id: 3, component: <S3Familia data={localData.s3} estadoCivilS2={localData.s2?.estado_civil} isUpdatingExisting={isUpdatingExisting} /> },
-    { id: 4, component: <S4Igreja data={localData.s4} isUpdatingExisting={isUpdatingExisting} /> },
+    { id: 4, component: <S4Igreja data={localData.s4} isUpdatingExisting={isUpdatingExisting} friendRequired={friendRequired} /> },
     { id: 5, component: <S5Experiencia data={localData.s5} isUpdatingExisting={isUpdatingExisting} /> },
     { id: 6, component: <S6ServirBase data={localData.s6} ministries={ministries} ministryId={ministryId} isUpdatingExisting={isUpdatingExisting} /> },
     { id: 7, component: <S7Saude data={localData.s7} documentUrls={documentUrls} /> },
@@ -1887,7 +1904,10 @@ export function FormularioObreiro({
 
       if (isLast) {
         const submitResult = await enviarFormularioObreiro(slug, token)
-        if ('error' in submitResult) throw new Error(submitResult.error)
+        if ('error' in submitResult) {
+          if (submitResult.section) setCurrent(submitResult.section)
+          throw new Error(submitResult.error)
+        }
         if (submitResult.credentials) setCredentials(submitResult.credentials)
         setSubmitted(true)
       } else {
@@ -1903,7 +1923,7 @@ export function FormularioObreiro({
 
   if (submitted) {
     if (credentials) return <CredentialsScreen orgName={orgName} credentials={credentials} d={d} />
-    return <SubmittedScreen slug={slug} applicationId={applicationId} orgName={orgName} d={d} isUpdatingExisting={isUpdatingExisting} />
+    return <SubmittedScreen slug={slug} applicationId={applicationId} orgName={orgName} d={d} isUpdatingExisting={isUpdatingExisting} friendRequired={friendRequired} />
   }
 
   return (

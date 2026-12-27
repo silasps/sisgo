@@ -3,6 +3,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { seedDefaultBackgroundChecks } from '@/lib/background-checks/defaults'
 import { getOrCreateReferenceForm, buildReferenceUrl } from '@/lib/staff/referenceForms'
+import { isFriendReferenceRequired } from '@/lib/staff/friendReference'
 import { basicImageSanity } from '@/lib/documents/basicImageSanity'
 import { classifyDocument, type DocumentKind } from '@/lib/documents/classifyDocument'
 import { sendInstitutionRulesEmail } from '@/lib/email/sendInstitutionRulesEmail'
@@ -198,7 +199,7 @@ export async function salvarSecaoObreiroComArquivos(slug: string, token: string,
 }
 
 export async function enviarFormularioObreiro(slug: string, token: string): Promise<
-  { error: string } | { success: true; credentials?: { email: string; password: string } }
+  { error: string; section?: number } | { success: true; credentials?: { email: string; password: string } }
 > {
   const result = await getEditableApplication(token, slug)
   if ('error' in result) return { error: result.error ?? 'Erro desconhecido.' }
@@ -249,6 +250,15 @@ export async function enviarFormularioObreiro(slug: string, token: string): Prom
     return { error: getStaffFormDict(lang).readmission.review_required_error }
   }
 
+  // Amigo obrigatório (se a instituição pede): cobre rascunho que passou da
+  // seção 4 antes de o campo existir.
+  const friendRequired = await isFriendReferenceRequired(sb, app.organization_id)
+  if (friendRequired && !(String(submitted.s4?.amigo_nome ?? '').trim() && EMAIL_RE.test(String(submitted.s4?.amigo_email ?? '').trim()))) {
+    const { getStaffFormDict, normalizeStaffLang } = await import('@/lib/i18n/staff-forms')
+    const lang = normalizeStaffLang((submitted.prefill?.idioma as string | undefined) ?? 'pt')
+    return { error: getStaffFormDict(lang).s4.amigo_missing_error, section: 4 }
+  }
+
   // Vai direto para 'em_analise' — a partir do envio do formulário definitivo,
   // o acompanhamento é do DH (o líder passa a só visualizar), conforme
   // FLUXO_INSCRICAO_OBREIROS.md fase 3. Não precisa de um "enviar ao DH" manual.
@@ -272,7 +282,7 @@ export async function enviarFormularioObreiro(slug: string, token: string): Prom
     } catch { /* já registrado no log pelo helper */ }
   }
 
-  await enviarPedidosDeReferencia(sb, slug, app.id, app.organization_id, appFull ?? null, formSections)
+  await enviarPedidosDeReferencia(sb, slug, app.id, app.organization_id, appFull ?? null, formSections, friendRequired)
 
   // Passagens por outras instituições do SISGO pelo CPF (com o consentimento
   // da seção 10) + duplicado na própria instituição — ver crossOrgHistory.ts.
@@ -368,7 +378,8 @@ async function enviarPedidosDeReferencia(
   staffApplicationId: string,
   organizationId: string,
   appFull: { ministry_id: string | null; school_id: string | null } | null,
-  formData: Record<string, Record<string, string>>
+  formData: Record<string, Record<string, string>>,
+  friendRequired: boolean,
 ) {
   const { data: org } = await sb.from('organizations').select('name, email').eq('id', organizationId).maybeSingle()
   let contextLabel = org?.name ?? 'Organização'
@@ -394,6 +405,22 @@ async function enviarPedidosDeReferencia(
         candidateName,
         contextLabel,
         formUrl: url,
+        expiresAt: ref.expiresAt,
+        replyTo,
+        organizationId,
+      }).catch(() => {})
+    }
+  }
+
+  if (friendRequired && s4?.amigo_email) {
+    const ref = await getOrCreateReferenceForm(sb, staffApplicationId, 'amigo')
+    if (ref.token) {
+      await sendReferenceRequestEmail({
+        to: s4.amigo_email.trim(),
+        recommenderRole: 'amigo',
+        candidateName,
+        contextLabel,
+        formUrl: await buildReferenceUrl(slug, ref.token),
         expiresAt: ref.expiresAt,
         replyTo,
         organizationId,

@@ -62,7 +62,8 @@ export const esDict: StaffFormDict = {
     body_update: 'Tu información se guardó correctamente. Gracias por mantener tu registro al día.',
     back_to_home: 'Volver al Inicio',
     next_title: 'Próximos pasos: Referencias',
-    next_body: 'Ya enviamos por correo la solicitud de recomendación a su pastor (y al liderazgo de su experiencia reciente, si la indicó). Si prefiere agilizar por WhatsApp u otro medio, genere el enlace a continuación y envíelo usted mismo. La referencia del amigo también es necesaria para la evaluación: genere el enlace y envíeselo.',
+    next_body: 'Ya enviamos por correo la solicitud de recomendación a su pastor (y al liderazgo de su experiencia reciente, si la indicó). Si prefiere agilizar por WhatsApp u otro medio, genere el enlace a continuación y envíelo usted mismo.',
+    next_body_friend: 'Ya enviamos por correo la solicitud de recomendación a su pastor y al amigo que indicó (y al liderazgo de su experiencia reciente, si la indicó). Si prefiere agilizar por WhatsApp u otro medio, genere el enlace a continuación y envíelo usted mismo.',
     gen_pastor: 'Copiar enlace — Referencia del Pastor',
     new_pastor: 'Generar nuevo enlace (Pastor)',
     gen_friend: 'Generar enlace — Referencia del Amigo',
@@ -224,6 +225,12 @@ export const esDict: StaffFormDict = {
     pastor_concorda: '¿El pastor está de acuerdo?',
     igreja_ciente: '¿La iglesia está al tanto de su decisión?',
     pastor_hint: 'Necesitaremos una referencia de su pastor/líder. El formulario de referencia se enviará por separado.',
+    amigo_section: 'Un amigo que pueda hablar sobre usted',
+    amigo_nome: 'Nombre del amigo',
+    amigo_email: 'Correo del amigo',
+    amigo_telefone: 'Teléfono del amigo',
+    amigo_hint: 'Indique a alguien de confianza que le conozca bien y que no sea de su familia. Recibirá por correo un formulario breve, y la evaluación solo avanza después de su respuesta.',
+    amigo_missing_error: 'Falta indicar el amigo de referencia: complete su nombre y correo al final de esta sección.',
   },
 
   // ── S5: Experiencia reciente ─────────────────────────────────────────────

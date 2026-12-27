@@ -122,6 +122,8 @@ type Props = {
   initialTab: string
   initialEtapa: string
   hideAlunoTipo: boolean
+  /** A instituição pede recomendação de amigo na inscrição de obreiro. */
+  amigoRequired: boolean
   linksAluno: ReactNode
   linksObreiro: ReactNode
   /** Card "Convidar obreiro" (o mesmo do Quadro de Obreiros), no topo da aba Obreiros. */
@@ -224,10 +226,11 @@ const ALUNO_STAGE_LABELS = ['Pré-inscrição', 'Formulário enviado', 'Em anál
 
 // Mesma regra de lib/staff/unitCandidates (Quadro de Obreiros) — mexeu aqui,
 // confira lá também.
-function obreiroStages(item: InscricaoItem) {
+function obreiroStages(item: InscricaoItem, amigoRequired: boolean) {
   const bg = item.bgCheckSummary
   const adv = new Set(item.advancedStages ?? [])
   return obreiroStagesFrom({
+    amigoRequired,
     formSubmitted: item.tipo === 'obreiro' || !!item.hasFormData,
     // Recomendação só conclui depois da conferência do DH.
     pastorDone: (item.refSummary?.pastor?.status === 'enviado' && !!item.refSummary.pastor.reviewed) || !!item.pastorSkipped || adv.has('Recomendação do pastor'),
@@ -238,7 +241,8 @@ function obreiroStages(item: InscricaoItem) {
   })
 }
 
-function refFaltaConferir(item: InscricaoItem, tipo: 'pastor' | 'amigo') {
+function refFaltaConferir(item: InscricaoItem, tipo: 'pastor' | 'amigo', amigoRequired: boolean) {
+  if (tipo === 'amigo' && !amigoRequired) return false
   const ref = item.refSummary?.[tipo]
   if (tipo === 'pastor' && item.pastorSkipped) return false
   return ref?.status === 'enviado' && !ref.reviewed && !item.advancedStages?.includes(`Recomendação do ${tipo}`)
@@ -553,6 +557,7 @@ export function InscricoesList({
   initialTab,
   initialEtapa,
   hideAlunoTipo,
+  amigoRequired,
   linksAluno,
   linksObreiro,
   inviteObreiro,
@@ -866,7 +871,7 @@ export function InscricoesList({
 
             const isObreiroTrack = item.tipo === 'obreiro' || item.tipo === 'pre_inscricao_obreiro'
             const isAlunoTrack = item.tipo === 'pre_inscricao'
-            const stepperStages = isObreiroTrack ? obreiroStages(item) : isAlunoTrack ? alunoStages(item) : null
+            const stepperStages = isObreiroTrack ? obreiroStages(item, amigoRequired) : isAlunoTrack ? alunoStages(item) : null
             const stepperCurrent = stepperStages?.find(s => s.status === 'current')?.label
             // "Detalhes →" já cai na seção da etapa atual (ex. antecedentes), não no topo.
             const stageAnchor = isObreiroTrack && stepperCurrent ? OBREIRO_STAGE_ANCHOR[stepperCurrent] ?? '' : ''
@@ -950,9 +955,9 @@ export function InscricoesList({
                         )}
                       </div>
                     )}
-                    {isObreiroTrack && !finalizado && (['pastor', 'amigo'] as const).some(t => refFaltaConferir(item, t)) && (
+                    {isObreiroTrack && !finalizado && (['pastor', 'amigo'] as const).some(t => refFaltaConferir(item, t, amigoRequired)) && (
                       <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                        {(['pastor', 'amigo'] as const).filter(t => refFaltaConferir(item, t)).map(t => (
+                        {(['pastor', 'amigo'] as const).filter(t => refFaltaConferir(item, t, amigoRequired)).map(t => (
                           <span key={t} className="text-[11px] font-medium px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
                             {t === 'pastor' ? 'Pastor' : 'Amigo'} respondeu: falta o OK do DH
                           </span>

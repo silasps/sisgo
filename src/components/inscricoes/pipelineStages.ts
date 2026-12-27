@@ -16,7 +16,11 @@ export function stagesFromFlags(labels: string[], flags: boolean[]): Stage[] {
 // pra as duas telas contarem a mesma história.
 export const OBREIRO_STAGE_LABELS = ['Pré-inscrição', 'Formulário enviado', 'Recomendação do pastor', 'Recomendação do amigo', 'Verificação de antecedentes', 'Hospedagem', 'Aprovado']
 
+export const AMIGO_STAGE = 'Recomendação do amigo'
+
 export function obreiroStagesFrom(f: {
+  /** A instituição pede recomendação de amigo? Se não, a etapa nem aparece. */
+  amigoRequired: boolean
   formSubmitted: boolean
   pastorDone: boolean
   amigoDone: boolean
@@ -26,7 +30,15 @@ export function obreiroStagesFrom(f: {
 }): Stage[] {
   // Recomendação = respondida E conferida pelo DH. Quem foi aprovado antes
   // dessa regra não pode aparecer parado nessas etapas.
-  return stagesFromFlags(OBREIRO_STAGE_LABELS, [true, f.formSubmitted, f.pastorDone || f.approved, f.amigoDone || f.approved, f.bgDone, f.hospedagemDone, f.approved])
+  const flags = [true, f.formSubmitted, f.pastorDone || f.approved, f.amigoDone || f.approved, f.bgDone, f.hospedagemDone, f.approved]
+  return obreiroStagesFromFlags(flags, f.amigoRequired)
+}
+
+/** flags na ordem de OBREIRO_STAGE_LABELS. */
+export function obreiroStagesFromFlags(flags: boolean[], amigoRequired: boolean): Stage[] {
+  const steps = OBREIRO_STAGE_LABELS.map((label, i) => ({ label, done: flags[i] }))
+    .filter(s => amigoRequired || s.label !== AMIGO_STAGE)
+  return stagesFromFlags(steps.map(s => s.label), steps.map(s => s.done))
 }
 
 // Seção da tela da candidatura (formulario-obreiro/[id]) onde se resolve cada

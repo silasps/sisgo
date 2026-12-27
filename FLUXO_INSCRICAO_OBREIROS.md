@@ -143,7 +143,12 @@ públicos de pré-inscrição ("Links para servir / ministérios") são só da g
 - **Recomendação do amigo (2026-12-26):** é etapa própria, logo depois da do
   pastor. Sem resposta, o processo fica parado nela e a aprovação mostra a
   pendência; a exceção é o "Avançar etapa manualmente" do DH, com
-  justificativa. O link sai do fim do formulário do candidato ou do botão
+  justificativa. O formulário exige nome e e-mail do amigo na seção 4, ao lado
+  do pastor, e o pedido sai por e-mail no envio. A instituição liga ou desliga
+  a exigência em Configurações → "Recomendações na inscrição de obreiro"
+  (`organizations.staff_friend_reference_required`, migration 202, padrão
+  ligado); desligada, não há campo, etapa nem pendência. O link também sai do
+  fim do formulário do candidato ou do botão
   "Copiar link do amigo" na seção Referências. Quem já estava aprovado não muda.
 - **Conferência do DH (2026-12-26, migration 200):** a resposta do pastor e a
   do amigo só concluem a etapa depois do "OK, conferi a resposta" do DH, com

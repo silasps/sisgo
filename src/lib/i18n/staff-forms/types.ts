@@ -67,6 +67,7 @@ export interface StaffFormDict {
     back_to_home: string
     next_title: string
     next_body: string
+    next_body_friend: string
     gen_pastor: string
     new_pastor: string
     gen_friend: string
@@ -237,6 +238,12 @@ export interface StaffFormDict {
     pastor_concorda: string
     igreja_ciente: string
     pastor_hint: string
+    amigo_section: string
+    amigo_nome: string
+    amigo_email: string
+    amigo_telefone: string
+    amigo_hint: string
+    amigo_missing_error: string
   }
 
   // ── S5: Experiência Recente ────────────────────────────────────────────

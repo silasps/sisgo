@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { isFriendReferenceRequired } from '@/lib/staff/friendReference'
 import { isCheckOpen, type CheckLike } from '@/lib/background-checks/documents'
 
 // O que ainda está em aberto numa candidatura de obreiro na hora de aprovar.
@@ -36,6 +37,8 @@ export function computeObreiroPendencias(input: {
   pastorStatus: string | null | undefined
   pastorReviewed: boolean
   pastorSkipped: boolean
+  /** A instituição pede recomendação de amigo (Configurações)? */
+  amigoRequired: boolean
   amigoStatus: string | null | undefined
   amigoReviewed: boolean
   isMinor: boolean
@@ -61,7 +64,7 @@ export function computeObreiroPendencias(input: {
       detail: input.pastorStatus === 'enviado' ? 'respondida, falta a conferência do DH' : input.pastorStatus ? 'o pastor ainda não respondeu' : 'não foi solicitada',
     })
   }
-  if (!(input.amigoStatus === 'enviado' && input.amigoReviewed)) {
+  if (input.amigoRequired && !(input.amigoStatus === 'enviado' && input.amigoReviewed)) {
     out.push({
       key: 'amigo', stage: 'Recomendação do amigo', sectionId: 'referencias',
       title: 'Recomendação do amigo',
@@ -99,18 +102,20 @@ export function computeObreiroPendencias(input: {
 /** Versão que busca tudo no banco — usada pelo servidor na aprovação. */
 export async function loadObreiroPendencias(db: SupabaseClient, applicationId: string): Promise<ObreiroPendencia[]> {
   const [{ data: app }, { data: refs }, { data: checks }, { data: hosp }] = await Promise.all([
-    db.from('staff_applications').select('pastor_reference_skip_reason, hospedagem_skip_reason, form_data, leader_accepted_at').eq('id', applicationId).maybeSingle(),
+    db.from('staff_applications').select('organization_id, pastor_reference_skip_reason, hospedagem_skip_reason, form_data, leader_accepted_at').eq('id', applicationId).maybeSingle(),
     db.from('reference_forms').select('type, status, reviewed_at').eq('staff_application_id', applicationId).in('type', ['pastor', 'amigo', 'responsavel']),
     db.from('background_checks').select('check_type, status, flagged_concern, document_path').eq('staff_application_id', applicationId),
     db.from('service_requests').select('status').eq('staff_application_id', applicationId).eq('request_type', 'hospedagem_obreiro')
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
   ])
+  const amigoRequired = app ? await isFriendReferenceRequired(db, app.organization_id) : true
   const refRows = (refs ?? []) as { type: string; status: string; reviewed_at: string | null }[]
   const s2 = (app?.form_data as Record<string, Record<string, string>> | null)?.s2
   return computeObreiroPendencias({
     pastorStatus: refRows.find(r => r.type === 'pastor')?.status,
     pastorReviewed: !!refRows.find(r => r.type === 'pastor')?.reviewed_at,
     pastorSkipped: !!app?.pastor_reference_skip_reason,
+    amigoRequired,
     amigoStatus: refRows.find(r => r.type === 'amigo')?.status,
     amigoReviewed: !!refRows.find(r => r.type === 'amigo')?.reviewed_at,
     isMinor: isMinorByBirthDate(s2?.data_nascimento),

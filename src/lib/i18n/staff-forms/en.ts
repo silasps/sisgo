@@ -62,7 +62,8 @@ export const enDict: StaffFormDict = {
     body_update: 'Your information was saved successfully. Thanks for keeping your registration up to date.',
     back_to_home: 'Back to Home',
     next_title: 'Next steps: References',
-    next_body: "We've already emailed the reference request to your pastor (and to the leadership of your recent experience, if provided). If you'd rather speed things up via WhatsApp or another channel, generate the link below and send it yourself. The friend reference is also needed for the review: generate the link and send it to them.",
+    next_body: "We've already emailed the reference request to your pastor (and to the leadership of your recent experience, if provided). If you'd rather speed things up via WhatsApp or another channel, generate the link below and send it yourself.",
+    next_body_friend: "We've already emailed the reference request to your pastor and to the friend you named (and to the leadership of your recent experience, if provided). If you'd rather speed things up via WhatsApp or another channel, generate the link below and send it yourself.",
     gen_pastor: 'Copy link — Pastor reference',
     new_pastor: 'Generate new link (Pastor)',
     gen_friend: 'Generate link — Friend reference',
@@ -224,6 +225,12 @@ export const enDict: StaffFormDict = {
     pastor_concorda: 'Does the pastor agree?',
     igreja_ciente: 'Is your church aware of your decision?',
     pastor_hint: "We will need a reference from your pastor/leader. The reference form will be sent separately.",
+    amigo_section: 'A friend who can speak about you',
+    amigo_nome: "Friend's name",
+    amigo_email: "Friend's email",
+    amigo_telefone: "Friend's phone",
+    amigo_hint: 'Name someone you trust who knows you well and is not a family member. They will receive a short form by email, and the review only moves forward after they reply.',
+    amigo_missing_error: 'Your friend reference is missing: fill in their name and email at the end of this section.',
   },
 
   // ── S5: Recent Experience ────────────────────────────────────────────────

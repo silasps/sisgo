@@ -198,7 +198,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
   const { tab = 'todas', etapa = 'todas', q, unidade, turma: turmaFilter } = await searchParams
 
   const supabase = await createClient()
-  const { data: org } = await supabase.from('organizations').select('id').eq('slug', slug).single()
+  const { data: org } = await supabase.from('organizations').select('id, staff_friend_reference_required').eq('slug', slug).single()
   if (!org) notFound()
 
   const sb = createAdminClient()
@@ -1878,6 +1878,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
           initialTab={tab}
           initialEtapa={etapa}
           hideAlunoTipo={onlyMinistryScope}
+          amigoRequired={(org as { staff_friend_reference_required?: boolean }).staff_friend_reference_required !== false}
           linksAluno={visiblePublicSchools.length > 0 ? (
             <InscricaoLinkCard
               orgSlug={slug}

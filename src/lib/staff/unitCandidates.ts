@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { isFriendReferenceRequired } from '@/lib/staff/friendReference'
 import type { UnitRef } from '@/lib/staff-loans'
 import { obreiroStagesFrom, type Stage } from '@/components/inscricoes/pipelineStages'
 
@@ -66,7 +67,8 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
     people: { full_name: string } | null
   }
 
-  const [{ data: interestRaw }, { data: appRaw }] = await Promise.all([
+  const [amigoRequired, { data: interestRaw }, { data: appRaw }] = await Promise.all([
+    isFriendReferenceRequired(db, orgId),
     db.from('staff_interest_forms')
       .select('id, full_name, status, created_at, created_by, staff_applications(id, status, form_data)')
       .eq('organization_id', orgId)
@@ -145,6 +147,7 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
       kind: 'pre_inscricao',
       statusLabel: r.status === 'pendente' ? 'Aguardando contato' : r.status === 'em_contato' ? 'Em contato' : null,
       stages: obreiroStagesFrom({
+        amigoRequired,
         formSubmitted: appRow ? hasFormData(appRow.form_data) : false,
         pastorDone: !!appRow && pastorDoneIds.has(appRow.id),
         amigoDone: !!appRow && amigoDoneIds.has(appRow.id),
@@ -167,6 +170,7 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
       kind: 'candidatura',
       statusLabel: null,
       stages: obreiroStagesFrom({
+        amigoRequired,
         formSubmitted: true,
         pastorDone: pastorDoneIds.has(a.id) || !!a.pastor_reference_skip_reason || adv(a.id, 'Recomendação do pastor'),
         amigoDone: amigoDoneIds.has(a.id) || adv(a.id, 'Recomendação do amigo'),

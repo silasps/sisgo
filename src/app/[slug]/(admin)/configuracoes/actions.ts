@@ -65,20 +65,33 @@ export async function updateOrgEmail(orgId: string, slug: string, formData: Form
   revalidatePath(`/${slug}/configuracoes`)
 }
 
-// Contato que aparece para outras instituições do SISGO quando alguém que
-// passou por aqui se inscreve lá (lib/people/crossOrgHistory.ts). DH também
-// edita: é ele quem atende os pedidos de referência sobre pessoas.
-export async function updateReferenceContact(orgId: string, slug: string, formData: FormData) {
+// Configurações de referências: DH também edita, é ele quem cuida delas.
+async function canEditReferenceSettings(orgId: string): Promise<boolean> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return
+  if (!user) return false
   const { data: memberships } = await supabase.from('organization_users')
     .select('organization_id, roles(name)').eq('user_id', user.id).eq('active', true)
   const list = (memberships ?? []) as Array<{ organization_id: string | null; roles: unknown }>
   const roleOf = (m: { roles: unknown }) => (m.roles as { name: string } | null)?.name
-  const allowed = list.some(m => roleOf(m) === 'superadmin')
+  return list.some(m => roleOf(m) === 'superadmin')
     || list.some(m => m.organization_id === orgId && ['lider_base', 'admin_base', 'dh'].includes(roleOf(m) ?? ''))
-  if (!allowed) return
+}
+
+// Exigir (ou não) recomendação de amigo na inscrição de obreiro.
+export async function updateFriendReferenceRequired(orgId: string, slug: string, formData: FormData) {
+  if (!(await canEditReferenceSettings(orgId))) return
+  await createAdminClient().from('organizations')
+    .update({ staff_friend_reference_required: formData.get('staff_friend_reference_required') === 'on' }).eq('id', orgId)
+  revalidatePath(`/${slug}/configuracoes`)
+  revalidatePath(`/${slug}/inscricoes`)
+}
+
+// Contato que aparece para outras instituições do SISGO quando alguém que
+// passou por aqui se inscreve lá (lib/people/crossOrgHistory.ts). DH também
+// edita: é ele quem atende os pedidos de referência sobre pessoas.
+export async function updateReferenceContact(orgId: string, slug: string, formData: FormData) {
+  if (!(await canEditReferenceSettings(orgId))) return
   const val = (k: string) => ((formData.get(k) as string | null) ?? '').trim() || null
   await createAdminClient().from('organizations').update({
     reference_contact_name: val('reference_contact_name'),

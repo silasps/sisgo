@@ -6,7 +6,7 @@ import { Header } from '@/components/layout/Header'
 import { notFound, redirect } from 'next/navigation'
 import { BrandingForm } from './BrandingForm'
 import { ConfigForm } from './ConfigForm'
-import { updateAreaCashScopes, updateRoleAccumulations, updateIdCardEnabled, updateStaffCommunicationLanguages, updateStudentCommunicationLanguages, updateInstitutionRulesText, addSchoolCreationDelegate, removeSchoolCreationDelegate, updateChatPolicy, blockChatUser, unblockChatUser, updateOrgEmail, updateReferenceContact } from './actions'
+import { updateAreaCashScopes, updateRoleAccumulations, updateIdCardEnabled, updateStaffCommunicationLanguages, updateStudentCommunicationLanguages, updateInstitutionRulesText, addSchoolCreationDelegate, removeSchoolCreationDelegate, updateChatPolicy, blockChatUser, unblockChatUser, updateOrgEmail, updateReferenceContact, updateFriendReferenceRequired } from './actions'
 import { asLooseClient } from '@/lib/supabase/loose-client'
 import { schoolDisplayType } from '@/lib/schools'
 import { LANGUAGES } from '@/lib/i18n/phoneCountries'
@@ -47,7 +47,7 @@ export default async function ConfiguracoesPage({ params }: Props) {
 
   const { data: org } = await supabase
     .from('organizations')
-    .select('id, name, slug, email, phone, reference_contact_name, reference_contact_role, reference_contact_phone, reference_contact_email, city, state, logo_url, accent_color, role_accumulations, id_card_enabled, staff_communication_languages, student_communication_languages, institution_rules_text')
+    .select('id, name, slug, email, phone, reference_contact_name, reference_contact_role, reference_contact_phone, reference_contact_email, city, state, logo_url, accent_color, role_accumulations, id_card_enabled, staff_friend_reference_required, staff_communication_languages, student_communication_languages, institution_rules_text')
     .eq('slug', slug)
     .single()
 
@@ -224,6 +224,30 @@ export default async function ConfiguracoesPage({ params }: Props) {
                     className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900" />
                 </label>
               </div>
+            </ConfigForm>
+          </div>
+        )}
+
+        {canEditReferenceContact && (
+          <div className="bg-white rounded-xl border border-gray-200 p-5">
+            <h2 className="font-semibold text-gray-900 mb-1">Recomendações na inscrição de obreiro</h2>
+            <p className="text-sm text-gray-500 mb-4">A recomendação do pastor é sempre pedida. Aqui você define se a de um amigo também é.</p>
+            <ConfigForm action={updateFriendReferenceRequired.bind(null, org.id, slug)} buttonLabel="Salvar" className="space-y-4">
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="staff_friend_reference_required"
+                  defaultChecked={(org as { staff_friend_reference_required?: boolean }).staff_friend_reference_required !== false}
+                  className="mt-1 h-4 w-4 rounded border-gray-300 text-brand-500 focus:ring-brand-400"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-gray-900">Exigir recomendação de um amigo</span>
+                  <span className="block text-xs text-gray-500 mt-0.5">
+                    O candidato informa nome e e-mail do amigo, que recebe o pedido por e-mail. A resposta vira uma etapa da análise.
+                    Desligado, o amigo não é pedido e a etapa some, inclusive de quem já está em andamento.
+                  </span>
+                </span>
+              </label>
             </ConfigForm>
           </div>
         )}

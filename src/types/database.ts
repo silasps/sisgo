@@ -19,8 +19,9 @@ export type Database = {
           accent_color: string | null
           department_assignments: Record<string, string> | null
           id_card_enabled: boolean
+          staff_friend_reference_required: boolean
         }
-        Insert: { name: string; slug: string; country?: string; city?: string | null; state?: string | null; phone?: string | null; email?: string | null; website?: string | null; logo_url?: string | null; active?: boolean; accent_color?: string | null; department_assignments?: Record<string, string> | null; id_card_enabled?: boolean }
+        Insert: { name: string; slug: string; country?: string; city?: string | null; state?: string | null; phone?: string | null; email?: string | null; website?: string | null; logo_url?: string | null; active?: boolean; accent_color?: string | null; department_assignments?: Record<string, string> | null; id_card_enabled?: boolean; staff_friend_reference_required?: boolean }
         Update: Partial<Database['public']['Tables']['organizations']['Insert']>
         Relationships: []
       }
