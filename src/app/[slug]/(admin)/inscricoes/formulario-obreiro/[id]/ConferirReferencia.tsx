@@ -5,7 +5,7 @@ import { Check, CheckCircle2 } from 'lucide-react'
 import { conferirReferencia } from './actions'
 
 // OK do DH na resposta do pastor/amigo — sem ele a etapa não conclui.
-export function ConferirReferencia({ staffApplicationId, organizationId, slug, tipo, reviewedAt, reviewedByName, notes, canReview }: {
+export function ConferirReferencia({ staffApplicationId, organizationId, slug, tipo, reviewedAt, reviewedByName, notes, hasAlert, canReview }: {
   staffApplicationId: string
   organizationId: string
   slug: string
@@ -13,6 +13,8 @@ export function ConferirReferencia({ staffApplicationId, organizationId, slug, t
   reviewedAt: string | null
   reviewedByName: string | null
   notes: string | null
+  /** Alerta de conduta com menores: a consideração vira obrigatória. */
+  hasAlert: boolean
   canReview: boolean
 }) {
   const [text, setText] = useState(notes ?? '')
@@ -69,13 +71,16 @@ export function ConferirReferencia({ staffApplicationId, organizationId, slug, t
       {!reviewedAt && (
         <p className="text-xs font-semibold text-amber-900">Leia a resposta do {tipo} e dê o OK para concluir esta etapa.</p>
       )}
-      <label htmlFor={fieldId} className="block text-xs font-medium text-gray-700">Consideração do DH (opcional)</label>
-      <textarea id={fieldId} rows={3} value={text} onChange={e => setText(e.target.value)}
-        placeholder="Algo a observar ou conversar com o candidato?"
+      <label htmlFor={fieldId} className="block text-xs font-medium text-gray-700">Consideração do DH {hasAlert ? '(obrigatória)' : '(opcional)'}</label>
+      {hasAlert && (
+        <p className="text-xs text-red-700">Há um alerta de conduta com menores nesta resposta. Escreva o que foi apurado e o que o DH decidiu.</p>
+      )}
+      <textarea id={fieldId} rows={3} required={hasAlert} value={text} onChange={e => setText(e.target.value)}
+        placeholder={hasAlert ? 'Com quem conversou, o que apurou e o que decidiu' : 'Algo a observar ou conversar com o candidato?'}
         className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-amber-300" />
       <p className="text-xs text-gray-600">Quem analisa esta inscrição vê a consideração. O candidato não vê.</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => salvar(true)} disabled={isPending}
+        <button type="button" onClick={() => salvar(true)} disabled={isPending || (hasAlert && !text.trim())}
           className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 sm:min-h-0">
           <Check className="size-4" />
           {isPending && pendingAction === 'ok' ? 'Salvando…' : reviewedAt ? 'Salvar consideração' : 'OK, conferi a resposta'}

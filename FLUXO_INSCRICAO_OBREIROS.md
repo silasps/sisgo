@@ -148,6 +148,7 @@ públicos de pré-inscrição ("Links para servir / ministérios") são só da g
 - **Conferência do DH (2026-12-26, migration 200):** a resposta do pastor e a
   do amigo só concluem a etapa depois do "OK, conferi a resposta" do DH, com
   consideração opcional (`reference_forms.reviewed_at/reviewed_by/review_notes`).
+  Com alerta de conduta com menores na resposta, a consideração é obrigatória.
   O DH pode editar a consideração ou desfazer o OK; gerar link novo limpa a
   conferência. A consideração aparece na inscrição e no Resumo da pessoa.
 

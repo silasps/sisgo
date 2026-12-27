@@ -9,6 +9,7 @@ import { getOrCreateReferenceForm } from '@/lib/staff/referenceForms'
 import { seedDefaultBackgroundChecks, type SeededBackgroundCheck } from '@/lib/background-checks/defaults'
 import { requiresDocument } from '@/lib/background-checks/documents'
 import { assertCanEditStaffApplicationData, saveStaffApplicationFields } from '@/lib/staff/staffApplicationEdit'
+import { hasMinorsConductAlert } from '@/lib/staff/referenceDisplay'
 import { SECTIONS } from './formSections'
 
 async function assertCanManage(organizationId: string) {
@@ -142,6 +143,15 @@ export async function conferirReferencia(params: {
   const { data: app } = await sb.from('staff_applications').select('id')
     .eq('id', params.staffApplicationId).eq('organization_id', params.organizationId).maybeSingle()
   if (!app) return { error: 'Inscrição não encontrada.' }
+
+  if (params.reviewed && !params.notes.trim()) {
+    const { data: ref, error: refError } = await sb.from('reference_forms').select('form_data')
+      .eq('staff_application_id', params.staffApplicationId).eq('type', params.tipo).maybeSingle()
+    if (refError) return { error: 'Não foi possível salvar. Tente de novo.' }
+    if (hasMinorsConductAlert(ref?.form_data)) {
+      return { error: 'Esta resposta tem alerta de conduta com menores: escreva a consideração antes de dar o OK.' }
+    }
+  }
 
   const { data: updated, error } = await sb.from('reference_forms')
     .update(params.reviewed

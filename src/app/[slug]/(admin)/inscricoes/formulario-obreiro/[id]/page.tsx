@@ -14,6 +14,7 @@ import { IncompleteFormLinkCard } from '@/components/inscricoes/IncompleteFormLi
 import { getStageAdvances, resolveAdvancerNames } from '@/lib/pipelineStageAdvance'
 import BackgroundChecksSection from './BackgroundChecksSection'
 import { PastorReferenceGate } from './PastorReferenceGate'
+import { answerLabel } from '@/lib/inscricoes/answerLabel'
 import { ConferirReferencia } from './ConferirReferencia'
 import { CopiarLinkAmigoButton } from './CopiarLinkAmigoButton'
 import { ResponsavelReferenceGate } from './ResponsavelReferenceGate'
@@ -40,7 +41,7 @@ import { loadCrossOrgForApplication } from '@/lib/people/crossOrgHistory'
 import { SECTIONS, type FormField } from './formSections'
 import { EditableFormSection } from '@/components/inscricoes/EditableFormSection'
 import { canEditStaffApplicationData } from '@/lib/auth/permissions'
-import { REF_FIELD_ORDER, orderedRefEntries, formatRefFieldLabel, formatRefFieldValue } from '@/lib/staff/referenceDisplay'
+import { REF_FIELD_ORDER, orderedRefEntries, formatRefFieldLabel, hasMinorsConductAlert, formatRefFieldValue } from '@/lib/staff/referenceDisplay'
 
 type Props = { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ aprovar?: string }> }
 
@@ -808,7 +809,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
               {sectionHasData(section, sKey) || section.fields.some(f => f.key === 'ministerio_escolhido' && ministry?.name)
                 ? section.fields.map(f => (
                   <FieldRow key={f.key} label={f.label}
-                    value={f.key === 'ministerio_escolhido' ? (ministry?.name ?? sData[f.key]) : (sData[f.key] ?? allFields[f.key])}
+                    value={f.key === 'ministerio_escolhido' ? (ministry?.name ?? sData[f.key]) : answerLabel(sData[f.key] ?? allFields[f.key], f.options)}
                     type={f.type} />
                 ))
                 : <p className="pt-3 text-sm text-gray-400">Nada preenchido nesta seção.</p>}
@@ -859,6 +860,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                   key={pastorRef.reviewed_at ?? 'pendente'}
                   staffApplicationId={id} organizationId={app.organization_id} slug={slug} tipo="pastor"
                   reviewedAt={pastorRef.reviewed_at} reviewedByName={pastorReviewerName} notes={pastorRef.review_notes}
+                  hasAlert={hasMinorsConductAlert(pastorRef.form_data)}
                   canReview={canManagePastorSkip}
                 />
               )}
@@ -917,6 +919,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                     key={amigoRef.reviewed_at ?? 'pendente'}
                     staffApplicationId={id} organizationId={app.organization_id} slug={slug} tipo="amigo"
                     reviewedAt={amigoRef.reviewed_at} reviewedByName={amigoReviewerName} notes={amigoRef.review_notes}
+                    hasAlert={hasMinorsConductAlert(amigoRef.form_data)}
                     canReview={canManagePastorSkip}
                   />
                 )}

@@ -11,7 +11,7 @@ import { getCrossOrgPlacesForPerson } from '@/lib/people/crossOrgHistory'
 import { getStageAdvances } from '@/lib/pipelineStageAdvance'
 import { loadChecksWithUrls } from '@/lib/background-checks/loadWithUrls'
 import { missingCertidoes } from '@/lib/background-checks/documents'
-import { REF_FIELD_ORDER, orderedRefEntries, formatRefFieldLabel, formatRefFieldValue } from '@/lib/staff/referenceDisplay'
+import { REF_FIELD_ORDER, orderedRefEntries, formatRefFieldLabel, hasMinorsConductAlert, formatRefFieldValue } from '@/lib/staff/referenceDisplay'
 import { SECTIONS, type FormField } from '../../../inscricoes/formulario-obreiro/[id]/formSections'
 import { AntecedentesCard } from '@/components/people/AntecedentesCard'
 import { CrossOrgHistoryCard } from '@/components/people/CrossOrgHistoryCard'
@@ -376,7 +376,7 @@ export default async function PessoaResumoPage({ params }: Props) {
               const highlights = [
                 ['Recomenda?', get('recomenda')],
                 ['Dificuldades', get('dificuldades_detalhe') ?? get('areas_atencao')],
-                ['Conduta com menores', get('conduta_menores_detalhe') ?? (get('conduta_menores') === 'Sim' ? 'Sim' : null)],
+                ['Conduta com menores', get('conduta_menores_detalhe') ?? (hasMinorsConductAlert(ref?.form_data) ? 'Preocupação relatada' : null)],
               ].filter((h): h is [string, string] => !!h[1])
               return (
                 <div key={rt.type} className="rounded-lg border border-gray-100 p-3">

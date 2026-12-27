@@ -45,6 +45,11 @@ export const REF_FIELD_LABELS: Record<string, string> = {
   observacoes: 'Observações adicionais',
 }
 
+// Alerta de conduta com menores: o OK do DH exige consideração por escrito.
+export function hasMinorsConductAlert(data: unknown): boolean {
+  return (data as { conduta_menores?: unknown } | null)?.conduta_menores === 'tem_preocupacao'
+}
+
 export function formatRefFieldLabel(key: string): string {
   const prefix = REF_FIELD_PREFIXES.find(p => key.startsWith(p))
   const stripped = prefix ? key.slice(prefix.length) : key
@@ -80,6 +85,8 @@ const REF_VALUE_LABELS: Record<string, string> = {
   sem_preocupacao: 'Sem preocupação',
   tem_preocupacao: 'Tem preocupação',
   sim_ressalvas: 'Sim, com ressalvas',
+  nao: 'Não',
+  mae: 'Mãe',
 }
 
 export function formatRefFieldValue(value: string): string {
