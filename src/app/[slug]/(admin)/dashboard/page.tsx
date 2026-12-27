@@ -660,6 +660,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
         .from('financial_transactions')
         .select('amount, type, date')
         .eq('organization_id', orgId)
+        .is('cash_scope_id', null)
         .gte('date', new Date(d.getFullYear(), d.getMonth(), 1).toISOString().split('T')[0])
     })(),
     getOpenProcesses(orgId, slug),

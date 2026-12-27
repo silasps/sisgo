@@ -19,15 +19,19 @@ const TONE = {
   error: 'text-red-800 bg-red-50 border-red-200',
 }
 
-export function PlataformaForm({ slug, activeProvider, enabled, saved, webhookUrls, webhookToken }: {
+export function PlataformaForm({ slug, unit = null, owner = 'a base', activeProvider, enabled, saved, webhookUrls, webhookToken }: {
   slug: string
+  /** Escola/ministério dono da plataforma (unitKey); nulo = a base. */
+  unit?: string | null
+  /** Com artigo ou nome: "a base", "Louvor". */
+  owner?: string
   activeProvider: string
   enabled: boolean
   saved: Partial<Record<PaymentProviderId, SavedProvider>>
   webhookUrls: Record<PaymentProviderId, string>
   webhookToken: string | null
 }) {
-  const [state, action] = useActionState<SaveState, FormData>(salvarPlataforma.bind(null, slug), null)
+  const [state, action] = useActionState<SaveState, FormData>(salvarPlataforma.bind(null, slug, unit), null)
   const [selected, setSelected] = useState(activeProvider)
   const formRef = useRef<HTMLFormElement>(null)
   const provider = getPaymentProvider(selected)
@@ -51,7 +55,7 @@ export function PlataformaForm({ slug, activeProvider, enabled, saved, webhookUr
 
       <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
         <div>
-          <label htmlFor="provider" className="text-sm font-semibold text-gray-900 mb-1 block">Qual plataforma a base usa para receber?</label>
+          <label htmlFor="provider" className="text-sm font-semibold text-gray-900 mb-1 block">Qual plataforma {owner} usa para receber?</label>
           <select id="provider" name="provider" required value={selected} onChange={e => setSelected(e.target.value)} className={INPUT}>
             <option value="" disabled>Selecione a plataforma</option>
             <optgroup label="Pix com QR Code no formulário">
@@ -68,7 +72,7 @@ export function PlataformaForm({ slug, activeProvider, enabled, saved, webhookUr
 
         {switching && (
           <p className={`text-sm rounded-lg px-3 py-2 border ${TONE.warning}`}>
-            Hoje a base recebe por {getPaymentProvider(activeProvider)?.name}. Ao salvar, os novos pagamentos passam para {provider.name}. Os dados da anterior continuam guardados.
+            Hoje {owner} recebe por {getPaymentProvider(activeProvider)?.name}. Ao salvar, os novos pagamentos passam para {provider.name}. Os dados da anterior continuam guardados.
           </p>
         )}
 

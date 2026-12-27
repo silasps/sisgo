@@ -2,7 +2,7 @@
 
 import Link from '@/components/ui/PrefetchLink'
 import { usePathname } from 'next/navigation'
-import { MessageCircle, Users, LayoutDashboard, Settings, Smile, Kanban, GraduationCap, ChartPie, BookOpen, QrCode, ClipboardList, CalendarCheck, FileText, IdCard, Wallet, BedDouble, HeartPulse, History, KeyRound, UtensilsCrossed, Package, ChefHat, Wrench, Receipt, FileMinus, BarChart3, Table2 } from 'lucide-react'
+import { ArrowLeftRight, MessageCircle, Users, LayoutDashboard, Settings, Smile, Kanban, GraduationCap, ChartPie, BookOpen, QrCode, ClipboardList, CalendarCheck, FileText, IdCard, Wallet, BedDouble, HeartPulse, History, KeyRound, UtensilsCrossed, Package, ChefHat, Wrench, Receipt, FileMinus, BarChart3, Table2 } from 'lucide-react'
 
 const ICON_MAP = {
   chat: MessageCircle,
@@ -30,6 +30,7 @@ const ICON_MAP = {
   receitas: ChefHat,
   solicitacoes: Wrench,
   cobrancas: Receipt,
+  repasses: ArrowLeftRight,
   contas: FileMinus,
   relatorios: BarChart3,
   tabela: Table2,

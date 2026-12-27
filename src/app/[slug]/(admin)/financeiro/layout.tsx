@@ -1,5 +1,7 @@
 import { notFound } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { canManagePayments } from '@/lib/auth/payment-access'
 import { Header } from '@/components/layout/Header'
 import { WorkspaceTabBar } from '@/components/layout/WorkspaceTabBar'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
@@ -19,12 +21,16 @@ export default async function FinanceiroLayout({ children, params }: Props) {
     supabase.from('organizations').select('id').eq('slug', slug).single(),
   ])
   if (!user || !org) notFound()
-  const { role, accumulatedRoles, extraRoles } = await getCurrentOrganizationRole(supabase, user.id, org.id)
-  if (!userHasAnyRole([role, ...accumulatedRoles, ...extraRoles], GENERAL_FINANCE_ROLES)) notFound()
+  const { role, allRoles, accumulatedRoles, extraRoles } = await getCurrentOrganizationRole(supabase, user.id, org.id)
+  const seesFinance = userHasAnyRole([role, ...accumulatedRoles, ...extraRoles], GENERAL_FINANCE_ROLES)
+  const managesPayments = await canManagePayments(createAdminClient(), { userId: user.id, orgId: org.id, role, allRoles })
+  if (!seesFinance && !managesPayments) notFound()
+  // Liberado pelo líder só para os recebimentos: vê a aba dele, não o resto do Financeiro.
+  const tabs = financeiroTabs(slug, managesPayments).filter(t => seesFinance || t.icon === 'repasses')
   return (
     <>
       <Header title="Financeiro" trail={[]} />
-      <WorkspaceTabBar tabs={financeiroTabs(slug)} />
+      <WorkspaceTabBar tabs={tabs} />
       {children}
     </>
   )

@@ -126,6 +126,12 @@ export default async function PaymentSettingsPage({ params }: Props) {
             <p className="text-xs text-gray-500">A plataforma que recebe e confirma sozinha o pagamento dos eventos.</p>
           </Link>
         )}
+        {canConfigurePayments && (
+          <Link href={`/${slug}/financeiro/repasses`} className="block bg-white rounded-xl border border-gray-200 p-5 hover:border-brand-300">
+            <h2 className="text-sm font-semibold text-gray-900 mb-1">Quem recebe e taxa de repasse →</h2>
+            <p className="text-xs text-gray-500">Quais escolas e ministérios recebem direto, por quais a base recebe e quanto fica com ela.</p>
+          </Link>
+        )}
         <section className="rounded-xl border border-gray-200 bg-white overflow-hidden">
           <div className="border-b border-gray-100 px-4 py-3">
             <h2 className="text-sm font-semibold text-gray-800">Pagamento das refeições</h2>

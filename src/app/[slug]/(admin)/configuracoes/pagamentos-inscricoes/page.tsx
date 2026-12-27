@@ -1,9 +1,10 @@
 import { notFound } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
-import { getPaymentProvider, PAYMENT_PROVIDERS, type PaymentProviderId } from '@/lib/payments/providers'
-import { gatewayReady, getSchoolPaymentSettings, paymentWebhookUrl } from '@/lib/school/eventPayments'
+import { getPaymentProvider } from '@/lib/payments/providers'
+import { gatewayReady, getSchoolPaymentSettings } from '@/lib/school/eventPayments'
 import { requirePaymentManager } from './auth'
-import { PlataformaForm, type SavedProvider } from './PlataformaForm'
+import { PlataformaForm } from './PlataformaForm'
+import { platformFormProps } from './formProps'
 
 type Props = { params: Promise<{ slug: string }> }
 
@@ -19,26 +20,18 @@ export default async function PagamentosInscricoesPage({ params }: Props) {
   const ready = gatewayReady(settings)
   const testing = ready && !!active?.hasEnvironment && settings.credentials[active.id]?.environment === 'sandbox'
 
-  const saved: Partial<Record<PaymentProviderId, SavedProvider>> = {}
-  for (const p of PAYMENT_PROVIDERS) {
-    const c = settings?.credentials[p.id]
-    if (!c) continue
-    saved[p.id] = {
-      environment: c.environment ?? 'production',
-      values: Object.fromEntries(p.fields.filter(f => f.type === 'text').map(f => [f.key, c[f.key] ?? ''])),
-      secrets: p.fields.filter(f => f.type !== 'text' && c[f.key]).map(f => f.key),
-    }
-  }
-  const webhookUrls = Object.fromEntries(PAYMENT_PROVIDERS.map(p => [p.id, paymentWebhookUrl(p.id)])) as Record<PaymentProviderId, string>
-
   return (
     <main className="p-4 md:p-6 max-w-2xl space-y-5">
       <div>
         <Link href={auth.back.href} className="text-xs text-gray-400 hover:text-gray-700">← {auth.back.label}</Link>
         <h1 className="text-xl font-bold text-gray-900 mt-1">Pagamento automático nas inscrições</h1>
         <p className="text-sm text-gray-500 mt-1">
-          Nos eventos que escolherem &ldquo;Pagamento automático&rdquo; no Formulário do evento, a pessoa paga pela plataforma da
+          Nos eventos recebidos pela base que escolherem &ldquo;Pagamento automático&rdquo; no Formulário do evento, a pessoa paga pela plataforma da
           base e a inscrição é enviada sozinha, sem comprovante. Sem plataforma pronta, o formulário usa o Pix manual com comprovante.
+        </p>
+        <p className="text-sm text-gray-500 mt-1">
+          Escola ou ministério que recebe na própria conta:{' '}
+          <Link href={`/${slug}/financeiro/repasses`} className="font-semibold text-brand-700 underline">Recebimentos e repasses</Link>.
         </p>
       </div>
 
@@ -52,8 +45,7 @@ export default async function PagamentosInscricoesPage({ params }: Props) {
               : 'Nenhuma plataforma configurada. Escolha abaixo a que a base usa.'}
       </p>
 
-      <PlataformaForm slug={slug} activeProvider={active?.id ?? ''} enabled={settings?.enabled ?? false}
-        saved={saved} webhookUrls={webhookUrls} webhookToken={settings?.webhook_token ?? null} />
+      <PlataformaForm slug={slug} {...platformFormProps(settings)} />
     </main>
   )
 }

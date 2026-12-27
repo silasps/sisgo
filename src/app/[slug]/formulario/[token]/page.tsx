@@ -16,6 +16,7 @@ import { fullCategories, getSubmittedOccupancy, hasCategoryQuota } from '@/lib/s
 import { isDirectEnrollmentType } from '@/lib/schools'
 import { priceForFormData, readEventData, resolveEventFormConfig } from '@/lib/school/eventForm'
 import { automaticPaymentReady } from '@/lib/school/eventPayments'
+import { eventReceiving } from '@/lib/finance/receiving'
 import { FormularioEvento } from './evento/FormularioEvento'
 import { OrganizerContact } from '@/components/forms/OrganizerContact'
 import { getEventFormDict } from '@/lib/i18n/eventForm'
@@ -161,11 +162,13 @@ export default async function FormularioPage({ params, searchParams }: Props) {
 
   // Config da turma (se já tiver sido revisada) vence sobre o default da
   // escola — ver resolveFormConfig.
-  const { hiddenFields, paymentInfo, eventInfo, eventInfoPdf, pix, lodgingGuidelines, requiredOverrides } = resolveFormConfig(escola?.form_config, turma?.form_config)
+  const { hiddenFields, paymentInfo, eventInfo, eventInfoPdf, pix: formPix, lodgingGuidelines, requiredOverrides } = resolveFormConfig(escola?.form_config, turma?.form_config)
 
   // Formulário de evento por blocos (lib/school/eventForm.ts) — sem
   // event_form o evento continua no formulário de escola de 16 seções.
   const eventConfig = escola?.school_type === 'evento' ? resolveEventFormConfig(escola.form_config, turma?.form_config) : null
+  // Conta de quem recebe (lib/finance/receiving.ts) vence a chave digitada no formulário do evento.
+  const pix = eventConfig && escola ? (await eventReceiving(sb, app.organization_id, escola.id)).pix ?? formPix : formPix
   const eventPricing = {
     dailyRate: turma?.daily_rate == null ? null : Number(turma.daily_rate),
     packagePrice: turma?.base_cost == null ? null : Number(turma.base_cost),
@@ -186,7 +189,7 @@ export default async function FormularioPage({ params, searchParams }: Props) {
   const onWaitlist = !!readEventData(formData)?.lista_espera
   const receiptOnly = isSubmitted && (!!paymentInfo || !!pix) && hasAmountDue && !paidByGateway && !onWaitlist
     && !(formData.payment_receipt as { path?: string } | undefined)?.path
-  const automaticPix = !!eventConfig && !isSubmitted && await automaticPaymentReady(sb, app.organization_id, eventConfig)
+  const automaticPix = !!eventConfig && !!escola && !isSubmitted && await automaticPaymentReady(sb, app.organization_id, escola.id, eventConfig)
   const docAudience = audienceForSchoolType(escola?.school_type)
   const documents = docAudience
     ? await getRequiredDocuments(sb, {

@@ -245,7 +245,7 @@ parte das abas da pessoa). Escondê-las é permitido; mudar a ordem, não.
 |---|---|---|
 | Cozinha (`/cozinha`) | Refeições · Estoque · Receitas | `KITCHEN_ROLES` |
 | Solicitações (`/manutencao`) | Solicitações · Estoque da manutenção | todos; a aba de estoque só para `MANUTENCAO_ROLES` |
-| Financeiro (`/financeiro`) | Visão geral · Cobranças · Contas a pagar · Relatórios · Tabela de valores · Configurações | `GENERAL_FINANCE_ROLES` |
+| Financeiro (`/financeiro`) | Visão geral · Cobranças · Repasses · Contas a pagar · Relatórios · Tabela de valores · Configurações | `GENERAL_FINANCE_ROLES` (Repasses: `canManagePayments`, mesmo sem o resto do Financeiro) |
 
 **Como uma área é montada:**
 - As abas ficam em `src/lib/areaTabs.ts`. Cada aba pode ter um `searchLabel`,
@@ -1660,6 +1660,29 @@ própria**: não aparece em Escolas nem nos resumos de escola do Início.
     migration 207): superadmin e líder da base sempre; secretaria e
     administrador por padrão. O líder muda em Configurações → "Quem cuida do
     recebimento das inscrições", por função ou pessoa. O DH não entra pelo papel.
+  - **Quem recebe e repasse da base** (`src/lib/finance/receiving.ts`,
+    migration 208; tela Financeiro → Repasses, para quem tem `canManagePayments`):
+    - `receiving_rules`: padrão por escola/ministério (`base` ou `own`), taxa,
+      chave Pix e plataforma própria; a linha sem unidade é a da base (taxa
+      padrão e chave). Exceção em `schools.receive_override` (evento) e
+      `finance_charges.receive_override` (cobrança).
+    - Dono do dinheiro do evento: ministério organizador; senão, a escola
+      ligada; senão, a base.
+    - Com `own`, vale só a conta da unidade: nunca cai na plataforma da base. A
+      cobrança guarda a conta que a gerou (`receiving_rule_id`) e é conferida nela.
+    - A chave cadastrada vence a digitada no formulário do evento. Sem chave da
+      base, o Pix manual recebido pela base não é registrado (não dá para saber
+      em que conta caiu).
+    - `unit_receipts` guarda cada recebimento (pagamento automático confirmado,
+      inscrição aceita com comprovante, cobrança de unidade baixada) e
+      `unit_payouts` cada repasse. Só se grava pelas funções SQL
+      `register_unit_receipt`, `register_unit_payout`, `undo_unit_payout` e
+      `reverse_unit_receipt`, que também lançam nos caixas.
+    - O SISGO não transfere dinheiro: a secretaria transfere no banco e registra
+      com o comprovante. Quem lidera vê em Caixa da área.
+    - Relatórios e gráficos do Financeiro não somam lançamento com
+      `cash_scope_id` (caixa das áreas), senão o repasse contaria duas vezes.
+    - Taxa de inscrição de escola não tem valor registrado: fica fora.
   - **Conferência do comprovante** (`src/lib/payments/receiptCheck.ts` +
     `components/forms/useReceiptCheck.ts`):
     - roda no aparelho da pessoa, de graça: PDF com `unpdf`, imagem ou PDF

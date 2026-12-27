@@ -2,7 +2,9 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { Header } from '@/components/layout/Header'
 import { notFound, redirect } from 'next/navigation'
+import { asReceiver, loadReceivingRules, resolveReceiving } from '@/lib/finance/receiving'
 import Link from '@/components/ui/PrefetchLink'
+import type { PixInfo } from '@/lib/school/formConfig'
 
 type Props = { params: Promise<{ slug: string }> }
 
@@ -83,16 +85,21 @@ export default async function MinhasContasPage({ params }: Props) {
   // Busca cobranças da pessoa
   const { data: chargesData } = await sbAdmin
     .from('finance_charges')
-    .select('id, description, amount, due_date, status, reference_month, origin, notes')
+    .select('id, description, amount, due_date, status, reference_month, origin, notes, school_id, ministry_id, receive_override')
     .eq('organization_id', orgId)
     .eq('person_id', personId)
     .order('due_date', { ascending: false })
     .limit(100)
 
-  type ChargeRow = { id: string; description: string; amount: number; due_date: string; status: string; reference_month: string | null; origin: string; notes: string | null }
+  type ChargeRow = { id: string; description: string; amount: number; due_date: string; status: string; reference_month: string | null; origin: string; notes: string | null; school_id: string | null; ministry_id: string | null; receive_override: string | null }
   const charges = (chargesData ?? []) as ChargeRow[]
 
   const pending = charges.filter(c => ['pending', 'overdue'].includes(c.status))
+  // Cobrança de uma escola/ministério: mostra a chave Pix de quem recebe (lib/finance/receiving.ts).
+  const rules = pending.some(c => c.school_id || c.ministry_id) ? await loadReceivingRules(sbAdmin, orgId).catch(() => []) : []
+  const pixFor = (c: ChargeRow) => c.school_id || c.ministry_id
+    ? resolveReceiving(rules, { schoolId: c.school_id, ministryId: c.ministry_id }, asReceiver(c.receive_override)).pix
+    : null
   const paid = charges.filter(c => c.status === 'paid')
   const other = charges.filter(c => ['waived', 'cancelled'].includes(c.status))
 
@@ -161,7 +168,7 @@ export default async function MinhasContasPage({ params }: Props) {
             </div>
             <div className="divide-y divide-gray-100">
               {pending.map(c => (
-                <ChargeItem key={c.id} charge={c} />
+                <ChargeItem key={c.id} charge={c} pix={pixFor(c)} />
               ))}
             </div>
           </section>
@@ -212,7 +219,7 @@ export default async function MinhasContasPage({ params }: Props) {
 
 type ChargeRow = { description: string; amount: number; due_date: string; status: string; reference_month: string | null; notes: string | null }
 
-function ChargeItem({ charge: c }: { charge: ChargeRow }) {
+function ChargeItem({ charge: c, pix = null }: { charge: ChargeRow; pix?: PixInfo | null }) {
   const status = STATUS_MAP[c.status] ?? { label: c.status, cls: 'bg-gray-100 text-gray-500' }
   const isOverdue = c.status === 'overdue'
   return (
@@ -224,6 +231,11 @@ function ChargeItem({ charge: c }: { charge: ChargeRow }) {
           {c.reference_month ? ` · Ref: ${c.reference_month}` : ''}
           {c.notes ? ` · ${c.notes}` : ''}
         </p>
+        {pix && (
+          <p className="text-xs text-gray-700 mt-1 break-all">
+            Pague por Pix{pix.key_type ? ` (${pix.key_type})` : ''}: <strong className="select-all">{pix.key}</strong>{pix.beneficiary ? `, ${pix.beneficiary}` : ''}
+          </p>
+        )}
       </div>
       <div className="flex items-center gap-2 flex-shrink-0">
         <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${status.cls}`}>{status.label}</span>

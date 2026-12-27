@@ -217,7 +217,7 @@ type EventCharge = { amount: number; copyPaste: string | null; qrBase64: string 
 
 // ── Pagamento automático (gateway) ──────────────────────────────────────────────
 
-/** Gera (ou reaproveita) a cobrança do total na plataforma da base. Confere vagas antes: ninguém paga por vaga esgotada. */
+/** Gera (ou reaproveita) a cobrança do total na plataforma de quem recebe. Confere vagas antes: ninguém paga por vaga esgotada. */
 export async function iniciarPagamentoPix(slug: string, token: string): Promise<{ error: string } | EventCharge> {
   const result = await getEditableSchoolApplication(token, slug)
   if ('error' in result) return { error: result.error ?? 'Formulário não encontrado.' }
@@ -230,12 +230,13 @@ export async function iniciarPagamentoPix(slug: string, token: string): Promise<
   if (readEventData(formData)?.aceite_termos !== 'sim') return { error: 'Confirme os termos do evento antes de pagar.' }
   const capacity = await eventCapacityIssue(sb, app, ctx.config)
   if (capacity) return { error: capacity.message }
-  if (!(await automaticPaymentReady(sb, app.organization_id, ctx.config))) return { error: 'O pagamento automático não está disponível. Fale com a organização do evento.' }
+  if (!(await automaticPaymentReady(sb, app.organization_id, app.school_id, ctx.config))) return { error: 'O pagamento automático não está disponível. Fale com a organização do evento.' }
   const price = priceForFormData(ctx.config, ctx.pricing, formData)
   if (price.total <= 0) return { error: 'Esta inscrição não tem valor a pagar.' }
   try {
     const charge = await getOrCreateEventCharge(sb, {
       organizationId: app.organization_id,
+      schoolId: app.school_id,
       applicationId: app.id,
       amount: price.total,
       description: `${ctx.school.name}${ctx.turma?.name ? ` — ${ctx.turma.name}` : ''}: inscrição de ${s1.nome ?? ''}${price.lines.length > 1 ? ` (+${price.lines.length - 1})` : ''}`,

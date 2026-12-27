@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { chargeIdsFromWebhook } from '@/lib/payments/gateway'
 import { getPaymentProvider } from '@/lib/payments/providers'
-import { confirmEventPayment, getSchoolPaymentSettings, type SchoolPaymentRow } from '@/lib/school/eventPayments'
+import { confirmEventPayment, paymentRowAccount, type SchoolPaymentRow } from '@/lib/school/eventPayments'
 import { submitEventApplication } from '@/lib/school/eventSubmit'
 
 // Aviso de pagamento das plataformas (?provider=...; sem isso, Asaas) para
@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
   let submitted = 0
   for (const row of rows) {
     if (provider.webhook.needsToken) {
-      const settings = await getSchoolPaymentSettings(db, row.organization_id)
+      const { settings } = await paymentRowAccount(db, row)
       if (!settings?.webhook_token || settings.webhook_token !== token) {
         return NextResponse.json({ error: 'Webhook não autorizado.' }, { status: 403 })
       }

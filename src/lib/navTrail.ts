@@ -20,6 +20,7 @@ const LABELS: Record<string, { label: string; href?: string }> = {
   '/hospedagem/lavanderia': { label: 'Lavanderia' },
   '/hospedagem/professores': { label: 'Professor Visitante' },
   '/financeiro': { label: 'Financeiro' },
+  '/financeiro/repasses': { label: 'Repasses' },
   '/cozinha': { label: 'Cozinha' },
   '/manutencao': { label: 'Solicitações' },
   '/configuracoes': { label: 'Configurações' },

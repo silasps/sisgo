@@ -104,7 +104,7 @@ export default async function FinanceiroPage({ params }: Props) {
     looseAdmin.from('financial_transactions').select('id, cash_scope_id, amount, type').eq('organization_id', orgId).not('cash_scope_id', 'is', null),
     looseAdmin.from('finance_charges').select('id, amount, status, due_date').eq('organization_id', orgId).in('status', ['pending', 'overdue']),
     looseAdmin.from('finance_payables').select('id, amount, status, due_date').eq('organization_id', orgId).eq('status', 'pending'),
-    sbAdmin.from('financial_transactions').select('amount, type, date').eq('organization_id', orgId).gte('date', sixMonthsAgo).neq('status', 'cancelled').limit(2000),
+    sbAdmin.from('financial_transactions').select('amount, type, date').eq('organization_id', orgId).is('cash_scope_id', null).gte('date', sixMonthsAgo).neq('status', 'cancelled').limit(2000),
   ])
 
   const transactions = (lancamentos ?? []) as unknown as TransactionRow[]

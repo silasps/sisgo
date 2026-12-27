@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { unitKey, unitName } from '@/lib/finance/receiving'
 import { createClient } from '@/lib/supabase/server'
 import { notFound, redirect } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
@@ -42,8 +43,10 @@ export async function EventFormEditor({ slug, id, saved, eventClassId }: { slug:
   if (!school || school.school_type !== 'evento') notFound()
 
   const canConfigurePayments = await canManagePayments(sb, { userId: user.id, orgId: org.id, role, allRoles })
-  const { gatewayReady, getSchoolPaymentSettings } = await import('@/lib/school/eventPayments')
-  const gatewayOk = gatewayReady(await getSchoolPaymentSettings(sb, org.id))
+  const { eventGateway } = await import('@/lib/school/eventPayments')
+  const { ready: gatewayOk, receiving } = await eventGateway(sb, org.id, id)
+  const receiverName = receiving.receiver === 'own' && receiving.unit ? await unitName(sb, org.id, receiving.unit) : null
+  const ownKey = receiving.receiver === 'own' && receiving.unit ? unitKey(receiving.unit) : null
   const current = normalizeEventForm((school.form_config as FormConfig | null)?.event_form)
   const enabled = !!current
   const config: EventFormConfig = current ?? DEFAULT_EVENT_FORM
@@ -227,11 +230,13 @@ export async function EventFormEditor({ slug, id, saved, eventClassId }: { slug:
             <Radio name="payment_mode" value="manual" defaultChecked={config.payment_mode === 'manual'} label="Pix manual com comprovante"
               description="A pessoa copia a chave Pix e anexa o comprovante; a equipe confere." />
             <Radio name="payment_mode" value="automatico" defaultChecked={config.payment_mode === 'automatico'} label="Pagamento automático"
-              description="A pessoa paga pela plataforma da base (Pix com QR Code, PayPal ou Stripe) e a inscrição é confirmada sozinha. Sem plataforma configurada, continua no manual." />
+              description="A pessoa paga pela plataforma de quem recebe (Pix com QR Code, PayPal ou Stripe) e a inscrição é confirmada sozinha. Sem plataforma configurada, continua no manual." />
             <p className={`text-xs rounded-lg px-3 py-2 border ${gatewayOk ? 'text-green-800 bg-green-50 border-green-200' : 'text-amber-800 bg-amber-50 border-amber-200'}`}>
-              {gatewayOk ? 'Plataforma de pagamento da base pronta.' : 'A base ainda não tem plataforma de pagamento pronta: com "automático", o formulário segue no Pix manual até quem cuida do recebimento configurar.'}
+              {receiverName ? `Quem recebe este evento: ${receiverName}, na própria conta. ` : 'Quem recebe este evento: a base. '}
+              {gatewayOk ? 'Plataforma de pagamento pronta.' : 'Ainda não há plataforma de pagamento pronta: com "automático", o formulário segue no Pix manual até quem cuida do recebimento configurar.'}
+              {receiving.pix && ` No Pix manual, aparece a chave ${receiving.pix.key}, cadastrada no Financeiro, e não a do formulário. Confira se o texto de pagamento não cita outra.`}
               {canConfigurePayments && (
-                <> <Link href={`/${slug}/configuracoes/pagamentos-inscricoes`} className="font-semibold underline">Configurar plataforma</Link></>
+                <> <Link href={ownKey ? `/${slug}/financeiro/repasses/${ownKey}` : `/${slug}/configuracoes/pagamentos-inscricoes`} className="font-semibold underline">Configurar plataforma</Link></>
               )}
             </p>
           </section>

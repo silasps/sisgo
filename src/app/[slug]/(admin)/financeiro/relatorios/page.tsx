@@ -46,6 +46,7 @@ export default async function RelatoriosPage({ params, searchParams }: Props) {
     .from('financial_transactions')
     .select('id, description, amount, type, category, date, status, finance_categories(id, name), finance_funds(name)')
     .eq('organization_id', orgId)
+    .is('cash_scope_id', null) // caixa próprio das áreas fica fora: não é dinheiro da base
     .gte('date', periodStart)
     .lte('date', periodEnd)
     .neq('status', 'cancelled')
@@ -58,6 +59,7 @@ export default async function RelatoriosPage({ params, searchParams }: Props) {
     .from('financial_transactions')
     .select('amount, type, date')
     .eq('organization_id', orgId)
+    .is('cash_scope_id', null)
     .gte('date', sixMonthsAgo)
     .neq('status', 'cancelled')
     .limit(2000)

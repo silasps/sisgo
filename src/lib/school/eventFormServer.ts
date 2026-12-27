@@ -1,4 +1,5 @@
 import type { createAdminClient } from '@/lib/supabase/admin'
+import { eventReceiving } from '@/lib/finance/receiving'
 import { resolveFormConfig, type FormConfig, type PixInfo } from './formConfig'
 import { personChoices, readEventData, resolveEventFormConfig, type EventFormConfig, type EventPricingInput } from './eventForm'
 
@@ -22,7 +23,7 @@ export type EventFormContext = {
 // preço (diária, pacote, day use, faixas de idade) e dados de pagamento.
 export async function loadEventFormContext(sb: Db, schoolId: string, classId: string | null): Promise<EventFormContext | null> {
   const [{ data: school }, { data: turma }] = await Promise.all([
-    sb.from('schools').select('id, name, school_type, contact_email, contact_phone, form_config').eq('id', schoolId).maybeSingle(),
+    sb.from('schools').select('id, organization_id, name, school_type, contact_email, contact_phone, form_config').eq('id', schoolId).maybeSingle(),
     classId
       ? sb.from('school_classes').select('id, name, form_config, daily_rate, base_cost, starts_at, ends_at, location').eq('id', classId).maybeSingle()
       : Promise.resolve({ data: null }),
@@ -31,7 +32,9 @@ export async function loadEventFormContext(sb: Db, schoolId: string, classId: st
   const schoolRow = school as unknown as EventFormContext['school']
   const turmaRow = (turma as unknown as EventFormContext['turma']) ?? null
   const config = schoolRow.school_type === 'evento' ? resolveEventFormConfig(schoolRow.form_config, turmaRow?.form_config) : null
-  const { paymentInfo, pix } = resolveFormConfig(schoolRow.form_config, turmaRow?.form_config)
+  const { paymentInfo, pix: formPix } = resolveFormConfig(schoolRow.form_config, turmaRow?.form_config)
+  // Conta de quem recebe (lib/finance/receiving.ts) vence a chave digitada no formulário do evento.
+  const pix = config ? (await eventReceiving(sb, school.organization_id as string, schoolId)).pix ?? formPix : formPix
   return {
     school: schoolRow,
     turma: turmaRow,

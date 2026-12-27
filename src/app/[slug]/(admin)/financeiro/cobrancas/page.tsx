@@ -5,6 +5,9 @@ import { notFound, redirect } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
 import { userHasAnyRole, GENERAL_FINANCE_ROLES } from '@/lib/auth/permissions'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { asReceiver, listUnits, loadReceivingRules, parseUnitKey, registerReceipt, resolveReceiving, unitKey, unitName, type ReceivableUnit } from '@/lib/finance/receiving'
+import { requirePaymentManager } from '../../configuracoes/pagamentos-inscricoes/auth'
+import { ReceiveOverrideField } from '@/components/finance/ReceiveOverrideField'
 import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ status?: string; month?: string }> }
@@ -68,7 +71,7 @@ export default async function CobrancasPage({ params, searchParams }: Props) {
   else query = query.gte('due_date', monthStart).lte('due_date', monthEnd)
 
   const { data: chargesData } = await query
-  type ChargeRow = { id: string; person_id: string | null; person_name_snapshot: string | null; description: string; amount: number; due_date: string; status: string; origin: string; reference_month: string | null; notes: string | null }
+  type ChargeRow = { id: string; person_id: string | null; person_name_snapshot: string | null; description: string; amount: number; due_date: string; status: string; origin: string; reference_month: string | null; notes: string | null; school_id: string | null; ministry_id: string | null; receive_override: string | null }
   const charges = (chargesData ?? []) as ChargeRow[]
 
   // Stats
@@ -97,6 +100,15 @@ export default async function CobrancasPage({ params, searchParams }: Props) {
   type FeeRule = { id: string; person_category: string; description: string; amount: number; active: boolean }
   const feeRules = (feeRulesData ?? []) as FeeRule[]
 
+  const [units, rules, managesPayments] = await Promise.all([listUnits(sbAdmin, orgId), loadReceivingRules(sbAdmin, orgId), requirePaymentManager(slug)])
+  const unitNames = new Map(units.map(u => [u.key, u.name]))
+  const chargeUnitLabel = (c: ChargeRow) => {
+    if (!c.school_id && !c.ministry_id) return null
+    const unit = { schoolId: c.school_id, ministryId: c.ministry_id }
+    const { receiver } = resolveReceiving(rules, unit, asReceiver(c.receive_override))
+    return `${unitNames.get(unitKey(unit)) ?? 'Unidade desativada'} · ${receiver === 'own' ? 'recebe direto' : 'a base recebe'}`
+  }
+
   const handleCreateCharge = async (formData: FormData) => {
     'use server'
     const personId = String(formData.get('person_id') ?? '') || null
@@ -108,6 +120,7 @@ export default async function CobrancasPage({ params, searchParams }: Props) {
       nameSnapshot = String(formData.get('person_name') ?? '').trim() || null
     }
     await createAdminClient().from('finance_charges').insert({
+      ...await chargeUnitColumns(slug, orgId, formData),
       organization_id: orgId,
       person_id: personId,
       person_name_snapshot: nameSnapshot,
@@ -125,11 +138,30 @@ export default async function CobrancasPage({ params, searchParams }: Props) {
 
   const handleMarkPaid = async (formData: FormData) => {
     'use server'
-    await createAdminClient().from('finance_charges').update({
+    const db = createAdminClient()
+    const { data: charge } = await db.from('finance_charges')
+      .select('id, description, amount, person_name_snapshot, school_id, ministry_id, receive_override')
+      .eq('id', String(formData.get('charge_id') ?? '')).eq('organization_id', orgId).in('status', ['pending', 'overdue']).maybeSingle()
+    if (!charge) redirect(`/${slug}/financeiro/cobrancas?flash_error=${encodeURIComponent('Esta cobrança já foi baixada ou não existe mais.')}`)
+    // De uma escola/ministério: registra quem recebeu e o que a base passa a dever,
+    // antes de baixar. Se falhar, a cobrança continua em aberto.
+    if ((charge.school_id || charge.ministry_id) && Number(charge.amount) > 0) {
+      try {
+        const unit = { schoolId: charge.school_id as string | null, ministryId: charge.ministry_id as string | null }
+        await registerReceipt(db, {
+          orgId, source: 'cobranca', sourceId: charge.id, amount: Number(charge.amount), method: 'Cobrança', userId: user.id,
+          receiving: resolveReceiving(await loadReceivingRules(db, orgId), unit, asReceiver(charge.receive_override)),
+          description: `${charge.description}${charge.person_name_snapshot ? `: ${charge.person_name_snapshot}` : ''}`,
+        })
+      } catch {
+        redirect(`/${slug}/financeiro/cobrancas?flash_error=${encodeURIComponent('Não foi possível registrar o recebimento. A cobrança continua em aberto; tente de novo.')}`)
+      }
+    }
+    await db.from('finance_charges').update({
       status: 'paid',
       paid_at: new Date().toISOString(),
       paid_by: user.id,
-    }).eq('id', String(formData.get('charge_id') ?? ''))
+    }).eq('id', charge.id)
     redirect(`/${slug}/financeiro/cobrancas`)
   }
 
@@ -160,9 +192,11 @@ export default async function CobrancasPage({ params, searchParams }: Props) {
     }
 
     const sb = createAdminClient()
+    const unitColumns = await chargeUnitColumns(slug, orgId, formData)
     const inserts = await Promise.all(personIds.map(async (pid) => {
       const { data: p } = await sb.from('people').select('full_name').eq('id', pid).single()
       return {
+        ...unitColumns,
         organization_id: orgId,
         person_id: pid,
         person_name_snapshot: p?.full_name ?? null,
@@ -237,6 +271,15 @@ export default async function CobrancasPage({ params, searchParams }: Props) {
       if (newPersonIds.length === 0) continue
 
       const { data: peopleNames } = await sb.from('people').select('id, full_name').in('id', newPersonIds)
+      // "As taxas de aluno são da escola": cada cobrança fica com a escola da turma ativa do aluno.
+      const schoolOf = new Map<string, string>()
+      if (rule.person_category === 'aluno' && formData.get('student_fee_to_school') === 'on') {
+        const { data: enrollments } = await sb.from('class_students')
+          .select('person_id, school_classes!inner(school_id, schools!inner(organization_id, school_type))')
+          .in('person_id', newPersonIds).eq('status', 'ativo').eq('school_classes.schools.organization_id', orgId)
+          .neq('school_classes.schools.school_type', 'evento').order('enrolled_at', { ascending: true })
+        for (const e of (enrollments ?? []) as unknown as { person_id: string; school_classes: { school_id: string } }[]) schoolOf.set(e.person_id, e.school_classes.school_id)
+      }
       const nameMap = new Map((peopleNames ?? []).map((p: { id: string; full_name: string }) => [p.id, p.full_name]))
 
       for (const pid of newPersonIds) {
@@ -244,6 +287,7 @@ export default async function CobrancasPage({ params, searchParams }: Props) {
           organization_id: orgId,
           person_id: pid,
           person_name_snapshot: nameMap.get(pid) ?? null,
+          school_id: schoolOf.get(pid) ?? null,
           description: rule.description,
           amount: rule.amount,
           due_date: dueDate,
@@ -332,6 +376,7 @@ export default async function CobrancasPage({ params, searchParams }: Props) {
                       <tr key={c.id} className="hover:bg-gray-50">
                         <td className="px-4 py-3">
                           <p className="font-medium text-gray-900 text-sm">{c.person_name_snapshot ?? '—'}</p>
+                          {chargeUnitLabel(c) && <p className="text-xs text-gray-500">{chargeUnitLabel(c)}</p>}
                           <p className="text-xs text-gray-400">{ORIGIN_MAP[c.origin] ?? c.origin}{c.reference_month ? ` · ${c.reference_month}` : ''}</p>
                         </td>
                         <td className="hidden md:table-cell px-4 py-3 text-gray-600 text-sm">{c.description}</td>
@@ -404,9 +449,15 @@ export default async function CobrancasPage({ params, searchParams }: Props) {
                     ))}
                   </div>
                 )}
-                <button className="w-full rounded-lg bg-brand-600 hover:bg-brand-700 px-4 py-2 text-sm font-semibold text-white transition-colors">
+                {feeRules.some(r => r.active && r.person_category === 'aluno') && (
+                  <label className="flex items-start gap-2 text-xs text-brand-800">
+                    <input type="checkbox" name="student_fee_to_school" className="mt-0.5 w-4 h-4 accent-brand-500" />
+                    <span>As taxas de aluno são da escola em que ele está. Se a base receber, o valor entra em Repasses.</span>
+                  </label>
+                )}
+                <SubmitButton pendingText="Gerando…" className="w-full rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white transition-colors">
                   Gerar cobranças do mês
-                </button>
+                </SubmitButton>
               </form>
 
               {/* Criar regra */}
@@ -475,6 +526,7 @@ export default async function CobrancasPage({ params, searchParams }: Props) {
                   <span className="mb-1 block text-xs font-medium text-gray-600">Mês referência</span>
                   <input name="reference_month" type="month" defaultValue={currentMonth} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400" />
                 </label>
+                <ChargeUnitFields prefix="manual" units={units} canChooseReceiver={!!managesPayments} />
                 <SubmitButton className="w-full rounded-lg bg-brand-500 hover:bg-brand-600 px-4 py-2 text-sm font-medium text-white transition-colors">
                   Criar cobrança
                 </SubmitButton>
@@ -529,6 +581,7 @@ export default async function CobrancasPage({ params, searchParams }: Props) {
                   </select>
                   <span className="text-xs text-gray-400">Segure Ctrl/Cmd para selecionar várias</span>
                 </label>
+                <ChargeUnitFields prefix="lote" units={units} canChooseReceiver={!!managesPayments} />
                 <SubmitButton className="w-full rounded-lg bg-gray-900 hover:bg-gray-800 px-4 py-2 text-sm font-medium text-white transition-colors">
                   Gerar cobranças
                 </SubmitButton>
@@ -537,6 +590,33 @@ export default async function CobrancasPage({ params, searchParams }: Props) {
           </div>
         </div>
       </main>
+    </>
+  )
+}
+
+/** De quem é a cobrança (vazio = da base). A exceção de quem recebe só vale de quem cuida do recebimento. */
+async function chargeUnitColumns(slug: string, orgId: string, formData: FormData) {
+  const unit = parseUnitKey(formData.get('unit'))
+  if (!unit || !(await unitName(createAdminClient(), orgId, unit))) return {}
+  return {
+    school_id: unit.schoolId,
+    ministry_id: unit.ministryId,
+    receive_override: await requirePaymentManager(slug) ? asReceiver(formData.get('receive_override')) : null,
+  }
+}
+
+function ChargeUnitFields({ prefix, units, canChooseReceiver }: { prefix: string; units: ReceivableUnit[]; canChooseReceiver: boolean }) {
+  return (
+    <>
+      <div>
+        <label htmlFor={`${prefix}-unit`} className="mb-1 block text-xs font-medium text-gray-600">De quem é este valor</label>
+        <select id={`${prefix}-unit`} name="unit" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400">
+          <option value="">Da base</option>
+          <optgroup label="Escolas">{units.filter(u => u.kind === 'escola').map(u => <option key={u.key} value={u.key}>{u.name}</option>)}</optgroup>
+          <optgroup label="Ministérios">{units.filter(u => u.kind === 'ministerio').map(u => <option key={u.key} value={u.key}>{u.name}</option>)}</optgroup>
+        </select>
+      </div>
+      {canChooseReceiver && <ReceiveOverrideField id={`${prefix}-receiver`} hint="Só vale se o valor for de uma escola ou ministério." />}
     </>
   )
 }

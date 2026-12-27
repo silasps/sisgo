@@ -6,6 +6,8 @@ import { notFound, redirect } from 'next/navigation'
 import type { InputHTMLAttributes } from 'react'
 import { asLooseClient, type LooseSupabaseClient } from '@/lib/supabase/loose-client'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { loadUnitStatement, UnitStatement } from '@/components/finance/UnitStatement'
+import type { UnitRef } from '@/lib/finance/receiving'
 
 type Props = { params: Promise<{ slug: string }> }
 
@@ -61,7 +63,7 @@ export default async function AreaCashPage({ params }: Props) {
   if (realRole !== 'superadmin' && !currentOrgRow) redirect('/login')
   if (role !== 'lider_eted' && role !== 'lider_ministerio') notFound()
 
-  const scope = await resolveCashScope({
+  const unit = await resolveUnit({
     admin,
     organizationId: org.id,
     userId,
@@ -69,6 +71,20 @@ export default async function AreaCashPage({ params }: Props) {
     previewSchoolId: preview?.role === 'lider_eted' ? preview.schoolId : null,
     previewMinistryId: preview?.role === 'lider_ministerio' ? preview.ministryId : null,
   })
+  // Recebimentos e repasses da base (lib/finance/receiving.ts): aparecem mesmo sem caixa próprio.
+  const [scope, statement] = unit
+    ? await Promise.all([loadCashScope(admin, org.id, unit), loadUnitStatement(createAdminClient(), org.id, unit)])
+    : [null, null]
+  const hasStatement = !!statement && (statement.recent.length > 0 || statement.payouts.length > 0)
+
+  if (!scope && statement && hasStatement) {
+    return (
+      <>
+        <Header title={unit?.schoolId ? 'Caixa da escola' : 'Caixa do ministério'} />
+        <main className="p-4 md:p-6"><UnitStatement statement={statement} /></main>
+      </>
+    )
+  }
 
   if (!scope) {
     return (
@@ -226,12 +242,19 @@ export default async function AreaCashPage({ params }: Props) {
             )}
           </div>
         </section>
+
+        {statement && hasStatement && (
+          <section className="space-y-3">
+            <h2 className="text-base font-semibold text-gray-900">Inscrições, cobranças e repasses da base</h2>
+            <UnitStatement statement={statement} />
+          </section>
+        )}
       </main>
     </>
   )
 }
 
-async function resolveCashScope({
+async function resolveUnit({
   admin,
   organizationId,
   userId,
@@ -245,43 +268,28 @@ async function resolveCashScope({
   role: string
   previewSchoolId: string | null
   previewMinistryId: string | null
-}): Promise<CashScope | null> {
+}): Promise<UnitRef | null> {
   if (role === 'lider_eted') {
     const leaderResult = previewSchoolId
       ? null
       : await admin.from('school_leaders').select('school_id').eq('organization_id', organizationId).eq('user_id', userId).limit(1).maybeSingle()
-    const leader = leaderResult?.data as { school_id: string } | null | undefined
-    const schoolId = previewSchoolId
-      ?? leader?.school_id
-      ?? null
-    if (!schoolId) return null
-
-    const { data } = await admin
-      .from('finance_cash_scopes')
-      .select('id, organization_id, entity_type, school_id, ministry_id, name_snapshot, enabled')
-      .eq('organization_id', organizationId)
-      .eq('entity_type', 'school')
-      .eq('school_id', schoolId)
-      .eq('enabled', true)
-      .maybeSingle()
-    return data as CashScope | null
+    const schoolId = previewSchoolId ?? (leaderResult?.data as { school_id: string } | null | undefined)?.school_id
+    return schoolId ? { schoolId, ministryId: null } : null
   }
-
   const leaderResult = previewMinistryId
     ? null
     : await admin.from('ministry_leaders').select('ministry_id').eq('organization_id', organizationId).eq('user_id', userId).limit(1).maybeSingle()
-  const leader = leaderResult?.data as { ministry_id: string } | null | undefined
-  const ministryId = previewMinistryId
-    ?? leader?.ministry_id
-    ?? null
-  if (!ministryId) return null
+  const ministryId = previewMinistryId ?? (leaderResult?.data as { ministry_id: string } | null | undefined)?.ministry_id
+  return ministryId ? { schoolId: null, ministryId } : null
+}
 
+async function loadCashScope(admin: LooseSupabaseClient, organizationId: string, unit: UnitRef): Promise<CashScope | null> {
   const { data } = await admin
     .from('finance_cash_scopes')
     .select('id, organization_id, entity_type, school_id, ministry_id, name_snapshot, enabled')
     .eq('organization_id', organizationId)
-    .eq('entity_type', 'ministry')
-    .eq('ministry_id', ministryId)
+    .eq('entity_type', unit.schoolId ? 'school' : 'ministry')
+    .eq(unit.schoolId ? 'school_id' : 'ministry_id', unit.schoolId ?? unit.ministryId)
     .eq('enabled', true)
     .maybeSingle()
   return data as CashScope | null

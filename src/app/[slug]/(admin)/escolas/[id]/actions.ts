@@ -216,7 +216,8 @@ export async function deleteSchool(schoolId: string) {
   if (turmasCount) throw new Error('Escola possui turmas cadastradas — remova as turmas antes de excluir.')
   if (applicationsCount) throw new Error('Escola possui inscrições cadastradas.')
   if (interestCount) throw new Error('Escola possui pré-inscrições cadastradas.')
-  await sb.from('schools').delete().eq('id', schoolId)
+  const { error } = await sb.from('schools').delete().eq('id', schoolId)
+  if (error) throw new Error('Não foi possível excluir: a escola tem registros ligados a ela (ex.: recebimentos ou repasses).')
 }
 
 // ── Líder/DH: envia formulário definitivo de obreiro direto, sem pré-inscrição

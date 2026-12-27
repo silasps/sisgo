@@ -20,5 +20,5 @@ export async function requirePaymentManager(slug: string) {
     : userHasAnyRole(allRoles, GENERAL_FINANCE_ROLES)
       ? { href: `/${slug}/financeiro/configuracoes-pagamento`, label: 'Financeiro' }
       : { href: `/${slug}/dashboard`, label: 'Início' }
-  return { db, orgId: org.id as string, back }
+  return { db, orgId: org.id as string, userId: user.id, back }
 }

@@ -591,6 +591,12 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       }
       // Evento: ingresso com QR Code para cada pessoa aceita (e e-mail com os QRs).
       if (candidateAppId && approvedClassRow?.schools?.school_type === 'evento') {
+        // Pix com comprovante conferido: registra quem recebeu e o que a base passa a dever à unidade.
+        const { registerManualEventReceipts } = await import('@/lib/finance/receiving')
+        await registerManualEventReceipts(db, {
+          orgId: orgIdForm, schoolId: approvedClassRow.school_id, eventName: approvedClassRow.schools.name,
+          applicationIds: [candidateAppId, ...familyAppIds], userId: actingUser?.id ?? null,
+        }).catch(err => console.error('[recebimento] inscrição aceita sem registro', candidateAppId, err))
         const { issueAndSendEventTickets } = await import('@/lib/events/tickets')
         await issueAndSendEventTickets(db, { slug, classId, applicationIds: [candidateAppId, ...familyAppIds], onlyNotEmailed: true }).catch(() => {})
       }

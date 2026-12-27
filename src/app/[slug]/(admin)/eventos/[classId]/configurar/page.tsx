@@ -4,6 +4,9 @@ import { SubmitButton } from '@/components/ui/SubmitButton'
 import { EventLinkFields } from '@/components/events/EventLinkFields'
 import { loadEventArea } from '@/lib/events/eventArea'
 import { eventLinkColumns, eventLinkLabels, eventLinkOf, eventLinkOptions, parseEventLink } from '@/lib/events/eventOwnership'
+import { asReceiver, eventUnit, unitKey } from '@/lib/finance/receiving'
+import { ReceiveOverrideField } from '@/components/finance/ReceiveOverrideField'
+import { requirePaymentManager } from '../../../configuracoes/pagamentos-inscricoes/auth'
 import { TurmaEditor } from '../../../escolas/[id]/turmas/[classId]/TurmaEditor'
 
 type Props = {
@@ -21,9 +24,10 @@ export default async function EventoConfigurarPage({ params, searchParams }: Pro
   const sp = await searchParams
   const area = await loadEventArea(slug, classId)
 
-  const [{ data: ev }, { count: editions }] = await Promise.all([
-    area.db.from('schools').select('id, name, event_ministry_id, event_school_id, event_class_id').eq('id', area.schoolId).single(),
+  const [{ data: ev }, { count: editions }, managesPayments] = await Promise.all([
+    area.db.from('schools').select('id, name, event_ministry_id, event_school_id, event_class_id, receive_override').eq('id', area.schoolId).single(),
     area.db.from('school_classes').select('id', { count: 'exact', head: true }).eq('school_id', area.schoolId),
+    requirePaymentManager(slug),
   ])
   if (!ev) notFound()
   const current = eventLinkOf(ev)
@@ -35,11 +39,18 @@ export default async function EventoConfigurarPage({ params, searchParams }: Pro
     'use server'
     const a = await loadEventArea(slug, classId)
     if (!a.canConfigure) return
-    const { data: row } = await a.db.from('schools').select('name, event_ministry_id, event_school_id, event_class_id').eq('id', a.schoolId).single()
+    const { data: row } = await a.db.from('schools').select('name, event_ministry_id, event_school_id, event_class_id, receive_override').eq('id', a.schoolId).single()
     if (!row) return
     const link = parseEventLink(fd, await eventLinkOptions(a.db, a.ctx, eventLinkOf(row)))
     const name = String(fd.get('event_name') ?? '').trim() || row.name
-    await a.db.from('schools').update({ name, ...eventLinkColumns(link) }).eq('id', a.schoolId)
+    const columns = eventLinkColumns(link)
+    // Só quem cuida do recebimento muda quem recebe. Se o evento troca de dono,
+    // a exceção dada ao dono antigo cai: volta ao padrão do novo.
+    const key = (r: Parameters<typeof eventUnit>[0]) => { const u = eventUnit(r); return u && unitKey(u) }
+    const receive_override = await requirePaymentManager(slug)
+      ? asReceiver(fd.get('receive_override'))
+      : key(row) === key(columns) ? asReceiver(row.receive_override) : null
+    await a.db.from('schools').update({ name, ...columns, receive_override }).eq('id', a.schoolId)
     // Edição com o mesmo nome do evento (o caso comum, uma edição só): renomeia junto.
     if (name !== row.name && a.editionName === row.name) {
       await a.db.from('school_classes').update({ name }).eq('id', classId)
@@ -65,6 +76,7 @@ export default async function EventoConfigurarPage({ params, searchParams }: Pro
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <EventLinkFields options={options} value={current} />
+                {managesPayments && <ReceiveOverrideField id="ev-receiver" value={asReceiver(ev.receive_override)} hint="Só vale se o evento for de um ministério ou estiver ligado a uma escola. O padrão de cada um fica em Financeiro, Repasses." />}
               </div>
               <div className="flex justify-end">
                 <SubmitButton pendingText="Salvando…" className="px-5 py-2 bg-brand-500 hover:bg-brand-600 disabled:opacity-50 text-white text-sm font-semibold rounded-lg">

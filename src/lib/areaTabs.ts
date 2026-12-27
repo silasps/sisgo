@@ -8,7 +8,7 @@
 export type AreaTab = {
   href: string
   label: string
-  icon?: 'geral' | 'refeicoes' | 'estoque' | 'receitas' | 'solicitacoes' | 'cobrancas' | 'contas' | 'relatorios' | 'tabela' | 'configuracoes'
+  icon?: 'geral' | 'refeicoes' | 'estoque' | 'receitas' | 'solicitacoes' | 'cobrancas' | 'repasses' | 'contas' | 'relatorios' | 'tabela' | 'configuracoes'
   /** Nome na busca de telas (quando difere do rótulo da aba). */
   searchLabel?: string
 }
@@ -33,11 +33,13 @@ export function solicitacoesTabs(slug: string, canSeeMaintenanceStock: boolean):
   ]
 }
 
-export function financeiroTabs(slug: string): AreaTab[] {
+/** "Repasses" só aparece para quem cuida do recebimento (lib/auth/payment-access.ts). */
+export function financeiroTabs(slug: string, canManagePayments: boolean): AreaTab[] {
   const base = `/${slug}/financeiro`
   return [
     { href: base, label: 'Visão geral', icon: 'geral', searchLabel: 'Financeiro' },
     { href: `${base}/cobrancas`, label: 'Cobranças', icon: 'cobrancas' },
+    ...(canManagePayments ? [{ href: `${base}/repasses`, label: 'Repasses', icon: 'repasses' as const, searchLabel: 'Recebimentos e repasses' }] : []),
     { href: `${base}/contas-pagar`, label: 'Contas a pagar', icon: 'contas' },
     { href: `${base}/relatorios`, label: 'Relatórios', icon: 'relatorios', searchLabel: 'Relatórios financeiros' },
     { href: `${base}/tabela-valores`, label: 'Tabela de valores', icon: 'tabela' },

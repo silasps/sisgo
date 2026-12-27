@@ -5,6 +5,7 @@ import { registerBacenWebhook } from '@/lib/payments/bacenPix'
 import { testGatewayConnection } from '@/lib/payments/gateway'
 import { getPaymentProvider, missingFields, type ProviderCredentials } from '@/lib/payments/providers'
 import { getSchoolPaymentSettings, paymentWebhookUrl } from '@/lib/school/eventPayments'
+import { findRule, loadReceivingRules, parseUnitKey, unitKey, unitName } from '@/lib/finance/receiving'
 import { requirePaymentManager } from './auth'
 
 export type SaveState = { tone: 'success' | 'warning' | 'error'; message: string } | null
@@ -16,14 +17,19 @@ const reason = (err: unknown) => (err instanceof Error ? err.message : 'a plataf
 /**
  * Salva os dados e testa a conexão na hora. Se a plataforma recusar, guarda o
  * que foi digitado mas deixa desligado: ninguém descobre o erro na hora de pagar.
+ * `unit` nulo = plataforma da base; senão, a da escola/ministério (receiving_rules).
  */
-export async function salvarPlataforma(slug: string, _prev: SaveState, fd: FormData): Promise<SaveState> {
+export async function salvarPlataforma(slug: string, unit: string | null, _prev: SaveState, fd: FormData): Promise<SaveState> {
   const ctx = await requirePaymentManager(slug)
   if (!ctx) return { tone: 'error', message: 'Você não tem acesso a esta configuração.' }
   const provider = getPaymentProvider(fd.get('provider'))
   if (!provider) return { tone: 'error', message: 'Escolha a plataforma de pagamento.' }
 
-  const current = await getSchoolPaymentSettings(ctx.db, ctx.orgId)
+  const target = unit ? parseUnitKey(unit) : null
+  if (unit && !(target && await unitName(ctx.db, ctx.orgId, target))) return { tone: 'error', message: 'Escola ou ministério não encontrado.' }
+  const current = target
+    ? findRule(await loadReceivingRules(ctx.db, ctx.orgId), target)
+    : await getSchoolPaymentSettings(ctx.db, ctx.orgId)
   const saved = current?.credentials[provider.id] ?? {}
   const credentials: ProviderCredentials = {
     environment: provider.hasEnvironment && fd.get('environment') === 'sandbox' ? 'sandbox' : 'production',
@@ -56,16 +62,21 @@ export async function salvarPlataforma(slug: string, _prev: SaveState, fd: FormD
   }
   const enabled = wantsEnabled && !missing.length && !failure
 
-  const { error } = await ctx.db.from('school_payment_settings').upsert({
+  const values = {
     organization_id: ctx.orgId,
     provider: provider.id,
     credentials: { ...(current?.credentials ?? {}), [provider.id]: credentials },
     webhook_token: current?.webhook_token || crypto.randomUUID().replace(/-/g, ''),
     enabled,
     updated_at: new Date().toISOString(),
-  })
+  }
+  const { error } = target
+    ? await ctx.db.from('receiving_rules').upsert(
+      { ...values, school_id: target.schoolId, ministry_id: target.ministryId, updated_by: ctx.userId },
+      { onConflict: 'organization_id,school_id,ministry_id' })
+    : await ctx.db.from('school_payment_settings').upsert(values)
   if (error) return { tone: 'error', message: 'Não foi possível salvar. Tente de novo.' }
-  revalidatePath(`/${slug}/configuracoes/pagamentos-inscricoes`)
+  revalidatePath(target ? `/${slug}/financeiro/repasses/${unitKey(target)}` : `/${slug}/configuracoes/pagamentos-inscricoes`)
 
   if (missing.length) return { tone: 'warning', message: `Dados salvos, mas o pagamento automático está desligado. Falta: ${missing.map(f => f.label).join(', ')}.` }
   if (failure) return { tone: 'warning', message: `Dados salvos, mas o pagamento automático está desligado porque a conexão falhou. ${failure}` }

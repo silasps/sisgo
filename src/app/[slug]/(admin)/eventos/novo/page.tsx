@@ -4,6 +4,9 @@ import { Header } from '@/components/layout/Header'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import { IntegerField } from '@/components/ui/IntegerField'
 import { EventLinkFields } from '@/components/events/EventLinkFields'
+import { ReceiveOverrideField } from '@/components/finance/ReceiveOverrideField'
+import { asReceiver } from '@/lib/finance/receiving'
+import { requirePaymentManager } from '../../configuracoes/pagamentos-inscricoes/auth'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
@@ -37,7 +40,7 @@ export default async function NovoEventoPage({ params, searchParams }: Props) {
   const { supabase, db, ctx } = await loadCtx(slug)
   if (!(await canCreateEvent(supabase, ctx))) redirect(`/${slug}/eventos?todos=1`)
 
-  const options = await eventLinkOptions(db, ctx)
+  const [options, managesPayments] = await Promise.all([eventLinkOptions(db, ctx), requirePaymentManager(slug)])
   // Chegou de "Criar evento" num ministério, escola ou turma: já vem marcado.
   const preset: EventLinkValue = {
     ministryId: options.ministries.some(m => m.id === ministerio) ? ministerio! : null,
@@ -78,6 +81,7 @@ export default async function NovoEventoPage({ params, searchParams }: Props) {
       active: true,
       created_by: a.user.id,
       ...eventLinkColumns(link),
+      receive_override: await requirePaymentManager(slug) ? asReceiver(formData.get('receive_override')) : null,
     }).select('id').single()
     if (error || !event) {
       console.error('criarEvento', error)
@@ -150,6 +154,7 @@ export default async function NovoEventoPage({ params, searchParams }: Props) {
           <fieldset className="space-y-3">
             <legend className="text-sm font-semibold text-gray-900">Organização</legend>
             <EventLinkFields options={options} value={preset} />
+            {managesPayments && <ReceiveOverrideField id="ev-receiver" hint="Só vale se o evento for de um ministério ou estiver ligado a uma escola. O padrão de cada um fica em Financeiro, Repasses." />}
           </fieldset>
 
           <div className="flex justify-end gap-3 pt-2">

@@ -159,7 +159,7 @@ export async function submitEventApplication(
   }
 
   const price = priceForFormData(ctx.config, ctx.pricing, formData)
-  const automatic = !waitlisted && price.total > 0 && await automaticPaymentReady(sb, app.organization_id, ctx.config)
+  const automatic = !waitlisted && price.total > 0 && await automaticPaymentReady(sb, app.organization_id, app.school_id, ctx.config)
   if (automatic && !paid) return { error: 'Conclua o pagamento pelo Pix para enviar a inscrição.' }
   const receiptRequired = !waitlisted && !automatic && price.total > 0 && (!!ctx.pix || !!ctx.paymentInfo)
   if (receiptRequired && !(formData.payment_receipt as { path?: string } | undefined)?.path) {

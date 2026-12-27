@@ -109,7 +109,7 @@ function dropEmptySections(items: NavItem[]): NavItem[] {
 // Telas que viraram abas de uma área (lib/areaTabs) saem do menu, mas não
 // somem (princípio 5): continuam na busca "Pesquisar menus…", para quem tem a
 // área no menu.
-function buildAreaSearchItems(slug: string, navItems: NavItem[], allRoles: string[]): RegularNavItem[] {
+function buildAreaSearchItems(slug: string, navItems: NavItem[], allRoles: string[], hasPaymentAccess: boolean): RegularNavItem[] {
   const hrefs = new Set(navItems.filter((i): i is RegularNavItem => !('divider' in i)).map(i => i.href))
   const out: RegularNavItem[] = []
   const add = (tabs: AreaTab[], icon: string, skipFirst = true) => {
@@ -122,7 +122,7 @@ function buildAreaSearchItems(slug: string, navItems: NavItem[], allRoles: strin
   if (hrefs.has(`/${slug}/manutencao`) && userHasAnyRole(allRoles, MANUTENCAO_ROLES)) {
     out.push({ href: `/${slug}/manutencao/estoque`, label: 'Estoque da manutenção', icon: 'estoque-manutencao' })
   }
-  if (hrefs.has(`/${slug}/financeiro`)) add(financeiroTabs(slug), 'financeiro')
+  if (hrefs.has(`/${slug}/financeiro`)) add(financeiroTabs(slug, hasPaymentAccess), 'financeiro')
   return out
 }
 
@@ -190,6 +190,7 @@ function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPen
     { href: `/${slug}/minha-carteirinha`, label: 'Minha Carteirinha', icon: 'carteirinha', show: idCardEnabled },
     { href: `/${slug}/meus-documentos`, label: 'Meus documentos', icon: 'documentos', show: hasOrgDocuments, alert: hasUnsignedDocuments },
     // Liberado pelo líder da base sem ter Financeiro nem Configurações: é o único caminho até a tela.
+    { href: `/${slug}/financeiro/repasses`, label: 'Recebimentos e repasses', icon: 'financeiro', show: hasPaymentAccess && !canSeeGeneralFinance },
     { href: `/${slug}/configuracoes/pagamentos-inscricoes`, label: 'Recebimento das inscrições', icon: 'financeiro', show: hasPaymentAccess && !canSeeGeneralFinance && !isManagement },
     { href: `/${slug}/configuracoes`, label: 'Configurações',   icon: 'configuracoes', show: isManagement },
   ]
@@ -698,6 +699,11 @@ export default async function SlugLayout({ children, params }: Props) {
     ...(memberLinkedData ?? []).map(r => r.ministry_id),
   ])]
 
+  // Área sem caixa próprio, mas com recebimentos pela base: o menu mostra o extrato (Caixa da área).
+  const hasUnitReceipts = async (column: 'school_id' | 'ministry_id', id: string) => {
+    const { data } = await sbAdmin.from('unit_receipts').select('id').eq('organization_id', org.id).eq(column, id).limit(1)
+    return !!data?.length
+  }
   const [
     managementCounts,
     reservationsPending,
@@ -771,7 +777,7 @@ export default async function SlugLayout({ children, params }: Props) {
           .eq('entity_type', 'school')
           .eq('school_id', schoolId)
           .eq('enabled', true)
-        return (count ?? 0) > 0
+        return (count ?? 0) > 0 || hasUnitReceipts('school_id', schoolId)
       }
       if (role === 'lider_ministerio') {
         const ministryId = preview?.role === 'lider_ministerio'
@@ -785,7 +791,7 @@ export default async function SlugLayout({ children, params }: Props) {
           .eq('entity_type', 'ministry')
           .eq('ministry_id', ministryId)
           .eq('enabled', true)
-        return (count ?? 0) > 0
+        return (count ?? 0) > 0 || hasUnitReceipts('ministry_id', ministryId)
       }
       return false
     })(),
@@ -906,7 +912,7 @@ export default async function SlugLayout({ children, params }: Props) {
   const allNavItemsFull = dropEmptySections(buildAllAppsItems(universal, adminNavItems, personalNavItems))
   const searchNavItems: NavItem[] = [
     ...allNavItemsFull,
-    ...buildAreaSearchItems(slug, navItems, [role, ...accumulatedRoles, ...extraRoles, ...linkedRoles]),
+    ...buildAreaSearchItems(slug, navItems, [role, ...accumulatedRoles, ...extraRoles, ...linkedRoles], hasPaymentAccess),
   ]
 
   const myOrgs = userOrgRows
