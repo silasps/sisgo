@@ -42,7 +42,9 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.redirect(`${origin}/login?error=auth`)
+  // Cadastro aberto desligado no Supabase: Google de quem ainda não tem conta.
+  const reason = searchParams.get('error_code') === 'signup_disabled' ? 'sem-conta' : 'auth'
+  return NextResponse.redirect(`${origin}/login?error=${reason}`)
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

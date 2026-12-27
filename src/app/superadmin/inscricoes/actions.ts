@@ -51,28 +51,21 @@ export async function pushUserToBase(formData: FormData) {
     ?? '') as string
   const personName = fullName || targetUser.user.email || 'Usuário'
 
-  const { data: existingOrgUser } = await admin
+  // Só para conta que nunca teve base. Quem já teve vínculo (mesmo inativo)
+  // foi desligado e volta pelo "Readmitir", não por aqui.
+  const { data: existingLinks, error: linksError } = await admin
     .from('organization_users')
     .select('id')
     .eq('user_id', userId)
-    .eq('organization_id', orgId)
-    .maybeSingle()
+    .limit(1)
+  if (linksError || existingLinks.length > 0) return
 
-  let orgUserId: string | undefined = existingOrgUser?.id
-
-  if (existingOrgUser) {
-    await admin
-      .from('organization_users')
-      .update({ role_id: pendingRole.id, active: true, updated_at: new Date().toISOString() })
-      .eq('id', existingOrgUser.id)
-  } else {
-    const { data: inserted } = await admin
-      .from('organization_users')
-      .insert({ user_id: userId, organization_id: orgId, role_id: pendingRole.id, active: true })
-      .select('id')
-      .single()
-    orgUserId = inserted?.id
-  }
+  const { data: inserted } = await admin
+    .from('organization_users')
+    .insert({ user_id: userId, organization_id: orgId, role_id: pendingRole.id, active: true })
+    .select('id')
+    .single()
+  const orgUserId = inserted?.id
 
   if (!orgUserId) return
 
@@ -107,7 +100,7 @@ export async function pushUserToBase(formData: FormData) {
     event_type: 'staff_assigned',
     payload: {
       table_name: 'organization_users',
-      operation: existingOrgUser ? 'UPDATE' : 'INSERT',
+      operation: 'INSERT',
       record_id: orgUserId,
       organization_id: orgId,
       person_name: personName,

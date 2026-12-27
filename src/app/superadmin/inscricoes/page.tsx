@@ -11,7 +11,9 @@ export default async function SuperAdminInscricoesPage() {
   const db = createAdminClient()
 
   const [{ data: orgUsersRaw }, { data: authData }, { data: orgs }] = await Promise.all([
-    db.from('organization_users').select('user_id').eq('active', true),
+    // Vínculo inativo também conta: quem foi desligado não é "sem base" e só
+    // volta pelo "Readmitir" do cadastro.
+    db.from('organization_users').select('user_id'),
     db.auth.admin.listUsers({ perPage: 1000 }),
     db.from('organizations').select('id, name, slug').eq('active', true).order('name'),
   ])
@@ -28,7 +30,8 @@ export default async function SuperAdminInscricoesPage() {
       <main className="p-4 md:p-6 space-y-4">
 
         <p className="text-sm text-gray-500">
-          Usuários que criaram conta no sistema mas ainda não foram vinculados a nenhuma base.
+          Contas que nunca foram vinculadas a nenhuma base. Quem foi desligado não aparece aqui: volta
+          pelo &ldquo;Readmitir&rdquo; no cadastro da pessoa.
           Ao empurrar para uma base, o usuário entra como &ldquo;Pendente de Alocação&rdquo; e o DH
           daquela base recebe uma notificação para definir a área e função dele.
         </p>

@@ -416,8 +416,10 @@ na busca de telas.
   `dh`, `hospitalidade`, `lider_eted`, entre outros. Helpers em
   `src/lib/auth/permissions.ts` (`isManagementRole`, `canSeeHospedagem`, ...).
 - **Usuário sem base → `pendente_alocacao`:** `/superadmin/inscricoes`
-  ("Inscrições Soltas") lista quem criou conta mas nunca ficou vinculado a
-  nenhuma `organization_users`. O botão "→ Nome da Base"
+  ("Inscrições Soltas") lista contas que nunca tiveram nenhuma
+  `organization_users` (vínculo inativo = desligado: não entra na lista e só
+  volta pelo "Readmitir"). Não há mais cadastro sem base: a aba "Inscrever-se"
+  do login leva a `/bases`, e o acesso nasce da inscrição aceita pela base. O botão "→ Nome da Base"
   (`pushUserToBase` em `superadmin/inscricoes/actions.ts`) cria essa linha
   com o papel provisório `pendente_alocacao` (sem permissão nenhuma) +
   `people`/`staff_profiles` (área/função em branco) e enfileira o evento de
