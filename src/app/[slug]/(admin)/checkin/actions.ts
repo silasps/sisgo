@@ -121,8 +121,9 @@ async function leaderActor(slug: string, classId: string): Promise<(Actor & { sc
   return { ...actor, schoolId: turma.school_id }
 }
 
-function back(slug: string, schoolId: string, classId: string, params: Record<string, string>): never {
-  redirect(`/${slug}/escolas/${schoolId}/turmas/${classId}?${new URLSearchParams(params).toString()}#checkin`)
+// Ingressos e credenciadores ficam em Configurar, na área do evento.
+function back(slug: string, _schoolId: string, classId: string, params: Record<string, string>): never {
+  redirect(`/${slug}/eventos/${classId}/configurar?${new URLSearchParams(params).toString()}#checkin`)
 }
 
 /** Emite e manda por e-mail os ingressos de quem já estava aceito antes (ou não recebeu). */

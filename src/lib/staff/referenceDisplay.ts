@@ -75,6 +75,13 @@ export function orderedRefEntries(data: Record<string, unknown>, order: readonly
   return ordered
 }
 
+// Opções gravadas como código no form_data (FormularioReferencia.tsx).
+const REF_VALUE_LABELS: Record<string, string> = {
+  sem_preocupacao: 'Sem preocupação',
+  tem_preocupacao: 'Tem preocupação',
+  sim_ressalvas: 'Sim, com ressalvas',
+}
+
 export function formatRefFieldValue(value: string): string {
-  return capitalizeFirst(value)
+  return REF_VALUE_LABELS[value] ?? capitalizeFirst(value)
 }

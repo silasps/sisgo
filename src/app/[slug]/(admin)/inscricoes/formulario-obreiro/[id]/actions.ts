@@ -126,6 +126,39 @@ export async function editarEmailInteresseObreiro(params: {
   return { success: true, email }
 }
 
+// OK do DH na resposta do pastor/amigo (com consideração opcional): é o que
+// conclui a etapa. `reviewed: false` desfaz a conferência.
+export async function conferirReferencia(params: {
+  staffApplicationId: string
+  organizationId: string
+  slug: string
+  tipo: 'pastor' | 'amigo'
+  reviewed: boolean
+  notes: string
+}): Promise<{ ok: true } | { error: string }> {
+  const userId = await assertDh(params.organizationId)
+  if (params.tipo !== 'pastor' && params.tipo !== 'amigo') return { error: 'Recomendação inválida.' }
+  const sb = createAdminClient()
+  const { data: app } = await sb.from('staff_applications').select('id')
+    .eq('id', params.staffApplicationId).eq('organization_id', params.organizationId).maybeSingle()
+  if (!app) return { error: 'Inscrição não encontrada.' }
+
+  const { data: updated, error } = await sb.from('reference_forms')
+    .update(params.reviewed
+      ? { reviewed_at: new Date().toISOString(), reviewed_by: userId, review_notes: params.notes.trim() || null }
+      : { reviewed_at: null, reviewed_by: null })
+    .eq('staff_application_id', params.staffApplicationId)
+    .eq('type', params.tipo)
+    .eq('status', 'enviado')
+    .select('id')
+  if (error) return { error: 'Não foi possível salvar. Tente de novo.' }
+  if (!updated?.length) return { error: 'Esta recomendação ainda não foi respondida.' }
+
+  revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${params.staffApplicationId}`)
+  revalidatePath(`/${params.slug}/inscricoes`)
+  return { ok: true }
+}
+
 export async function pularReferenciaPastor(params: {
   staffApplicationId: string
   organizationId: string

@@ -62,7 +62,7 @@ export const enDict: StaffFormDict = {
     body_update: 'Your information was saved successfully. Thanks for keeping your registration up to date.',
     back_to_home: 'Back to Home',
     next_title: 'Next steps: References',
-    next_body: "We've already emailed the reference request to your pastor (and to the leadership of your recent experience, if provided). If you'd rather speed things up via WhatsApp or another channel, generate the link below and send it yourself.",
+    next_body: "We've already emailed the reference request to your pastor (and to the leadership of your recent experience, if provided). If you'd rather speed things up via WhatsApp or another channel, generate the link below and send it yourself. The friend reference is also needed for the review: generate the link and send it to them.",
     gen_pastor: 'Copy link — Pastor reference',
     new_pastor: 'Generate new link (Pastor)',
     gen_friend: 'Generate link — Friend reference',

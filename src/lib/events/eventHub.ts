@@ -68,13 +68,14 @@ export async function listHubEvents(db: AdminClient, ctx: UnitAccessContext, myS
 }
 
 /** Onde cada atalho leva. */
-export function eventLinks(slug: string, e: Pick<HubEvent, 'id' | 'school_id'>) {
+export function eventLinks(slug: string, e: Pick<HubEvent, 'id'>) {
+  const ev = `/${slug}/eventos/${e.id}`
   return {
-    painel: `/${slug}/eventos/${e.id}`,
+    painel: ev,
     checkin: `/${slug}/checkin/${e.id}`,
-    participantes: `/${slug}/escolas/${e.school_id}/turmas/${e.id}/alunos`,
-    ingressos: `/${slug}/escolas/${e.school_id}/turmas/${e.id}#checkin`,
-    configurar: `/${slug}/escolas/${e.school_id}/turmas/${e.id}`,
-    formulario: `/${slug}/escolas/${e.school_id}/formulario-evento`,
+    participantes: `${ev}/participantes`,
+    ingressos: `${ev}/configurar#checkin`,
+    configurar: `${ev}/configurar`,
+    formulario: `${ev}/formulario`,
   }
 }

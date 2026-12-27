@@ -62,7 +62,7 @@ export const ptDict: StaffFormDict = {
     body_update: 'Suas informações foram salvas com sucesso. Obrigado por manter seu cadastro em dia.',
     back_to_home: 'Voltar para o Início',
     next_title: 'Próximos passos: Referências',
-    next_body: 'Já enviamos por e-mail o pedido de recomendação ao seu pastor (e à liderança da sua experiência recente, se informada). Se preferir agilizar por WhatsApp ou outro meio, gere o link abaixo e envie você mesmo.',
+    next_body: 'Já enviamos por e-mail o pedido de recomendação ao seu pastor (e à liderança da sua experiência recente, se informada). Se preferir agilizar por WhatsApp ou outro meio, gere o link abaixo e envie você mesmo. A referência do amigo também é necessária para a análise: gere o link e envie a ele.',
     gen_pastor: 'Copiar link — Referência do Pastor',
     new_pastor: 'Gerar novo link (Pastor)',
     gen_friend: 'Gerar link — Referência do Amigo',

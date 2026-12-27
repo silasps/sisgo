@@ -7,13 +7,15 @@ import { canReviewStaffApplication } from '@/lib/auth/unit-access'
 import { KeyRound, Paperclip } from 'lucide-react'
 import { PipelineStepper } from '@/components/inscricoes/PipelineStepper'
 import { ContactButtons } from '@/components/inscricoes/ContactButtons'
-import { stagesFromFlags } from '@/components/inscricoes/pipelineStages'
+import { OBREIRO_STAGE_LABELS, stagesFromFlags } from '@/components/inscricoes/pipelineStages'
 import { AvancarEtapaControl, AdvanceHistoryList } from '@/components/inscricoes/AvancarEtapaControl'
 import { DocumentPreviewGrid } from '@/components/inscricoes/DocumentPreviewGrid'
 import { IncompleteFormLinkCard } from '@/components/inscricoes/IncompleteFormLinkCard'
 import { getStageAdvances, resolveAdvancerNames } from '@/lib/pipelineStageAdvance'
 import BackgroundChecksSection from './BackgroundChecksSection'
 import { PastorReferenceGate } from './PastorReferenceGate'
+import { ConferirReferencia } from './ConferirReferencia'
+import { CopiarLinkAmigoButton } from './CopiarLinkAmigoButton'
 import { ResponsavelReferenceGate } from './ResponsavelReferenceGate'
 import { HospedagemHandoffCard } from './HospedagemHandoffCard'
 import { HospedagemSolicitacaoCard } from './HospedagemSolicitacaoCard'
@@ -405,7 +407,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
         })
     ),
     sb.from('reference_forms')
-      .select('type, status, form_data')
+      .select('type, status, form_data, reviewed_at, reviewed_by, review_notes')
       .eq('staff_application_id', id)
       .order('created_at', { ascending: true }),
     (async () => {
@@ -517,8 +519,10 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
 
   // Certidões anexadas: miniatura e arquivo por URL assinada, só para quem
   // gerencia os antecedentes (dado sensível; os outros veem só "anexada").
-  const [advancerNames, checkUrls] = await Promise.all([
+  const [advancerNames, pastorReviewerName, amigoReviewerName, checkUrls] = await Promise.all([
     resolveAdvancerNames(sb, stageAdvances),
+    userDisplayName(pastorRef?.reviewed_by ?? null),
+    userDisplayName(amigoRef?.reviewed_by ?? null),
     (async () => {
       const urls = new Map<string, string>()
       const paths = canManageChecks
@@ -537,16 +541,18 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
     document_thumb_url: document_thumb_path ? checkUrls.get(document_thumb_path) ?? null : null,
   }))
   const advancedLabels = new Set(stageAdvances.map(a => a.to_stage))
-  const STAGE_LABELS = ['Pré-inscrição', 'Formulário enviado', 'Recomendação do pastor', 'Verificação de antecedentes', 'Hospedagem', 'Aprovado']
   const naturalFlags = [
     true,
     Object.keys(formData).length > 1,
-    pastorRef?.status === 'enviado' || !!app.pastor_reference_skip_reason,
+    // Recomendação conclui com a resposta conferida pelo DH; quem foi
+    // aprovado antes dessa regra não fica parado aqui.
+    (pastorRef?.status === 'enviado' && !!pastorRef.reviewed_at) || !!app.pastor_reference_skip_reason || app.status === 'aprovado',
+    (amigoRef?.status === 'enviado' && !!amigoRef.reviewed_at) || app.status === 'aprovado',
     backgroundChecks !== null && backgroundChecks.length > 0 && !backgroundChecks.some(isCheckOpen),
     hospedagemResolved || !!app.hospedagem_skip_reason,
     app.status === 'aprovado',
   ]
-  const stages = stagesFromFlags(STAGE_LABELS, naturalFlags.map((f, i) => f || advancedLabels.has(STAGE_LABELS[i])))
+  const stages = stagesFromFlags(OBREIRO_STAGE_LABELS, naturalFlags.map((f, i) => f || advancedLabels.has(OBREIRO_STAGE_LABELS[i])))
   const currentStageLabel = stages.find(s => s.status === 'current')?.label ?? null
 
   const sectionHasData = (section: (typeof SECTIONS)[number], sKey: string) => {
@@ -562,13 +568,17 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const showDocumentos = documentEntries.length > 0 || canEditForm
   // Pastor pendente (mesmo nunca solicitado) também mostra a seção: é lá que o DH registra o "pular etapa".
   const pastorPendente = pastorRef?.status !== 'enviado' && !app.pastor_reference_skip_reason && !['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
-  const showReferencias = !!(pastorRef || amigoRef || liderancaRef || app.pastor_reference_skip_reason || responsavelRef || isMinorCandidate || pastorPendente)
+  const amigoPendente = amigoRef?.status !== 'enviado' && !['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
+  const showReferencias = !!(amigoPendente || pastorRef || amigoRef || liderancaRef || app.pastor_reference_skip_reason || responsavelRef || isMinorCandidate || pastorPendente)
   const showHospitalidade = !!(canRequestHospedagem || app.hospedagem_skip_reason)
   const showExAlunoFinance = !!(wasStudentBefore && exAlunoFinanceSummary)
   const isFinal = ['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
   const pendencias = isFinal ? [] : computeObreiroPendencias({
     pastorStatus: pastorRef?.status,
+    pastorReviewed: !!pastorRef?.reviewed_at,
     pastorSkipped: !!app.pastor_reference_skip_reason,
+    amigoStatus: amigoRef?.status,
+    amigoReviewed: !!amigoRef?.reviewed_at,
     isMinor: isMinorCandidate,
     responsavelStatus: responsavelRef?.status,
     checks: backgroundChecks ?? [],
@@ -844,6 +854,14 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                   ))}
                 </div>
               )}
+              {pastorRef?.status === 'enviado' && (
+                <ConferirReferencia
+                  key={pastorRef.reviewed_at ?? 'pendente'}
+                  staffApplicationId={id} organizationId={app.organization_id} slug={slug} tipo="pastor"
+                  reviewedAt={pastorRef.reviewed_at} reviewedByName={pastorReviewerName} notes={pastorRef.review_notes}
+                  canReview={canManagePastorSkip}
+                />
+              )}
               <PastorReferenceGate
                 staffApplicationId={id}
                 organizationId={app.organization_id}
@@ -875,13 +893,14 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                 )}
               </div>
             )}
-            {amigoRef && (
+            {(amigoRef || amigoPendente) && (
               <div className="py-2 border-t border-gray-50">
-                <p className="text-xs font-semibold text-gray-500 mb-1">Amigo</p>
-                <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${amigoRef.status === 'enviado' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
-                  {amigoRef.status === 'enviado' ? 'Enviado' : 'Pendente'}
+                <p className="text-xs font-semibold text-gray-500 mb-1">Amigo (obrigatória)</p>
+                <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${amigoRef?.status === 'enviado' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                  {amigoRef?.status === 'enviado' ? 'Enviado' : 'Pendente'}
                 </span>
-                {amigoRef.status === 'enviado' && amigoRef.form_data && (
+                {amigoPendente && ['enviado', 'em_analise'].includes(app.status) && <CopiarLinkAmigoButton slug={slug} applicationId={id} />}
+                {amigoRef?.status === 'enviado' && amigoRef.form_data && (
                   <div className="mt-2 space-y-1">
                     {(amigoRef.form_data as Record<string, string>).conduta_menores === 'tem_preocupacao' && (
                       <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-2 py-1.5">
@@ -892,6 +911,14 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                       <FieldRow key={k} label={formatRefFieldLabel(k)} value={formatRefFieldValue(String(v ?? ''))} />
                     ))}
                   </div>
+                )}
+                {amigoRef?.status === 'enviado' && (
+                  <ConferirReferencia
+                    key={amigoRef.reviewed_at ?? 'pendente'}
+                    staffApplicationId={id} organizationId={app.organization_id} slug={slug} tipo="amigo"
+                    reviewedAt={amigoRef.reviewed_at} reviewedByName={amigoReviewerName} notes={amigoRef.review_notes}
+                    canReview={canManagePastorSkip}
+                  />
                 )}
               </div>
             )}

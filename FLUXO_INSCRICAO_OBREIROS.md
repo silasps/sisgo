@@ -140,6 +140,16 @@ públicos de pré-inscrição ("Links para servir / ministérios") são só da g
   manualmente** essa etapa, mas precisa **descrever/justificar** a
   recomendação obtida por outra via. A recomendação do pastor é obrigatória
   por padrão — pular exige justificativa registrada.
+- **Recomendação do amigo (2026-12-26):** é etapa própria, logo depois da do
+  pastor. Sem resposta, o processo fica parado nela e a aprovação mostra a
+  pendência; a exceção é o "Avançar etapa manualmente" do DH, com
+  justificativa. O link sai do fim do formulário do candidato ou do botão
+  "Copiar link do amigo" na seção Referências. Quem já estava aprovado não muda.
+- **Conferência do DH (2026-12-26, migration 200):** a resposta do pastor e a
+  do amigo só concluem a etapa depois do "OK, conferi a resposta" do DH, com
+  consideração opcional (`reference_forms.reviewed_at/reviewed_by/review_notes`).
+  O DH pode editar a consideração ou desfazer o OK; gerar link novo limpa a
+  conferência. A consideração aparece na inscrição e no Resumo da pessoa.
 
 ## 6. Verificações
 

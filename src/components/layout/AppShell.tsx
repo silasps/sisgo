@@ -7,6 +7,7 @@ import { NavCtx } from './nav-context'
 import { AccountCtx, BrandCtx, type AccountInfo } from './account-context'
 import { AllAppsCtx } from './all-apps-context'
 import { AllAppsPanel } from './AllAppsMenu'
+import { ActiveAreaCtx } from './active-area-context'
 
 const SIDEBAR_COLLAPSED_KEY = 'sisgo_sidebar_collapsed'
 export { useMobileNav } from './nav-context'
@@ -39,6 +40,8 @@ export function AppShell({
   const [open, setOpen] = useState(false)
   const [allAppsOpen, setAllAppsOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(true)
+  const [area, setArea] = useState<string | null>(null)
+  const activeArea = useMemo(() => ({ area, setArea }), [area])
 
   useEffect(() => {
     const stored = localStorage.getItem(SIDEBAR_COLLAPSED_KEY)
@@ -66,6 +69,7 @@ export function AppShell({
       <BrandCtx.Provider value={{ logoUrl, subtitle, collapsed }}>
         <AllAppsCtx.Provider value={allAppsValue}>
           <NavCtx.Provider value={{ openNav: () => setOpen(true) }}>
+          <ActiveAreaCtx.Provider value={activeArea}>
             <div className={className ?? 'flex h-dvh overflow-hidden'}>
               {open && (
                 <div
@@ -90,6 +94,7 @@ export function AppShell({
 
             {bottomBarItems && <BottomNav items={bottomBarItems} />}
             <AllAppsPanel />
+          </ActiveAreaCtx.Provider>
           </NavCtx.Provider>
         </AllAppsCtx.Provider>
       </BrandCtx.Provider>

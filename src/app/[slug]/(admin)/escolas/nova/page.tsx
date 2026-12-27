@@ -18,6 +18,8 @@ export default async function NovaEscolaPage({ params, searchParams }: Props) {
   // "Novo evento" (em /eventos) chega aqui com ?tipo=evento: mesmo cadastro,
   // já com a categoria marcada e os textos falando de evento.
   const isEvent = tipo === 'evento'
+  // Evento é área própria, com cadastro próprio (cria já a primeira edição).
+  if (isEvent) redirect(`/${slug}/eventos/novo${ministryId ? `?ministerio=${ministryId}` : ''}`)
 
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()

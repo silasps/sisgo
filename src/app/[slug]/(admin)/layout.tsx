@@ -517,19 +517,18 @@ export default async function SlugLayout({ children, params }: Props) {
   ])
   const orgUnitCountsPromise: Promise<[number, number]> = isManagementForLabels
     ? Promise.all([
-      sbAdmin.from('schools').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).eq('active', true).then(r => r.count ?? 0),
+      sbAdmin.from('schools').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).eq('active', true)
+        .or('school_type.is.null,school_type.neq.evento').then(r => r.count ?? 0),
       sbAdmin.from('ministries').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).eq('active', true).then(r => r.count ?? 0),
     ])
     : Promise.resolve([0, 0])
   // Menu "Eventos" (área própria — evento não aparece mais em Escolas): a
   // gestão sempre; quem é da equipe de algum evento cadastrado; e o
   // credenciador marcado num evento próximo.
-  const checkinAccessPromise = isManagementForLabels ? Promise.resolve(true) : unitLinksPromise.then(async ([schools]) => {
-    if (schools.length > 0) {
-      const { count } = await sbAdmin.from('schools').select('id', { count: 'exact', head: true })
-        .in('id', schools.map(sc => sc.id)).eq('school_type', 'evento')
-      if ((count ?? 0) > 0) return true
-    }
+  // Quem lidera um ministério ou uma escola também vê, para poder criar um
+  // evento (organizado pelo ministério ou ligado à escola — migration 199).
+  const checkinAccessPromise = isManagementForLabels ? Promise.resolve(true) : unitLinksPromise.then(async ([schools, ministries]) => {
+    if (schools.some(sc => sc.isEvent || sc.link === 'lider') || ministries.some(m => m.link === 'lider')) return true
     const { listHubEvents } = await import('@/lib/events/eventHub')
     return (await listHubEvents(sbAdmin, unitCtx, schools.map(sc => sc.id)).catch(() => [])).length > 0
   })
@@ -845,19 +844,21 @@ export default async function SlugLayout({ children, params }: Props) {
   const [[mySchoolLinks, myMinistryLinks, deptMinistryForLabel], [orgSchoolCount, orgMinistryCount], hasCheckinAccess] = await Promise.all([
     unitLinksPromise, orgUnitCountsPromise, checkinAccessPromise,
   ])
-  const hasSchoolLinks = mySchoolLinks.length > 0
+  // Evento é área própria: ser da equipe de um evento não põe "Escolas" no menu.
+  const mySchoolOnlyLinks = mySchoolLinks.filter(s => !s.isEvent)
+  const hasSchoolLinks = mySchoolOnlyLinks.length > 0
   const hasMinistryLinks = myMinistryLinks.length > 0
   const ministryCount = isManagementForLabels ? orgMinistryCount : new Set([
     ...(deptMinistryForLabel?.id ? [deptMinistryForLabel.id] : []),
     ...myMinistryLinks.map(m => m.id),
   ]).size
-  const schoolCount = isManagementForLabels ? orgSchoolCount : new Set(mySchoolLinks.map(s => s.id)).size
+  const schoolCount = isManagementForLabels ? orgSchoolCount : new Set(mySchoolOnlyLinks.map(s => s.id)).size
   // Inscrições no menu: gestão ou quem tem vínculo com escola (inscrições de
   // aluno). Quem só lidera ministério vê os mesmos candidatos no Quadro de
   // Obreiros do ministério (convidar + candidatos em andamento), então não
   // tem o item — decidido em 2026-12-18. A página /inscricoes continua
   // aberta pra ele pelos links de lá (detalhe do candidato, "Abrir Inscrições").
-  const hasInscricoesScope = hasSchoolLinks
+  const hasInscricoesScope = mySchoolLinks.length > 0
   const navItems = buildNav(slug, role, [...accumulatedRoles, ...extraRoles, ...linkedRoles], hasPending, reservationsPending > 0, hasOwnCashScope, laundryEnabled, hasChatUnread, idCardEnabled, hasSchoolLinks, hasMinistryLinks, hasInscricoesScope, ministryCount, hasMinistryMessages, hasSchoolMessages, processesAwaitingDh > 0, hasCheckinAccess, schoolCount)
   const bottomItems = pickBottomBarItems(navItems, role)
 

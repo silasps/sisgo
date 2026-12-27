@@ -62,7 +62,7 @@ export const esDict: StaffFormDict = {
     body_update: 'Tu información se guardó correctamente. Gracias por mantener tu registro al día.',
     back_to_home: 'Volver al Inicio',
     next_title: 'Próximos pasos: Referencias',
-    next_body: 'Ya enviamos por correo la solicitud de recomendación a su pastor (y al liderazgo de su experiencia reciente, si la indicó). Si prefiere agilizar por WhatsApp u otro medio, genere el enlace a continuación y envíelo usted mismo.',
+    next_body: 'Ya enviamos por correo la solicitud de recomendación a su pastor (y al liderazgo de su experiencia reciente, si la indicó). Si prefiere agilizar por WhatsApp u otro medio, genere el enlace a continuación y envíelo usted mismo. La referencia del amigo también es necesaria para la evaluación: genere el enlace y envíeselo.',
     gen_pastor: 'Copiar enlace — Referencia del Pastor',
     new_pastor: 'Generar nuevo enlace (Pastor)',
     gen_friend: 'Generar enlace — Referencia del Amigo',

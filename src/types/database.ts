@@ -478,12 +478,14 @@ export type Database = {
           id: string; school_application_id: string | null; staff_application_id: string | null
           type: 'pastor' | 'amigo'; token: string; token_expires_at: string
           status: 'pendente' | 'enviado'; form_data: Json | null; created_at: string
+          reviewed_at: string | null; reviewed_by: string | null; review_notes: string | null
         }
         Insert: {
           school_application_id?: string | null; staff_application_id?: string | null
           type: 'pastor' | 'amigo'
           token?: string; token_expires_at?: string
           status?: 'pendente' | 'enviado'; form_data?: Json | null
+          reviewed_at?: string | null; reviewed_by?: string | null; review_notes?: string | null
         }
         Update: Partial<Database['public']['Tables']['reference_forms']['Insert']>
         Relationships: [

@@ -18,7 +18,7 @@ type Props = {
 
 // Turma de evento: ingressos com QR (emitidos ao aceitar a inscrição),
 // leitor de check-in, credenciadores e lista de presença.
-export async function CheckinSection({ slug, schoolId, classId, schoolConfig, classConfig, message, error }: Props) {
+export async function CheckinSection({ slug, classId, schoolConfig, classConfig, message, error }: Props) {
   const db = createAdminClient()
   const mode = checkinModeFor(schoolConfig, classConfig)
   const [acceptedIds, { data: tickets }, { count: checkinCount }, { data: staffRows }] = await Promise.all([
@@ -45,7 +45,7 @@ export async function CheckinSection({ slug, schoolId, classId, schoolConfig, cl
           Ao aceitar uma inscrição em Inscrições, cada pessoa (inclusive cada familiar) recebe por e-mail um ingresso com
           QR Code. Na chegada, a equipe lê o QR no leitor abaixo ou com a câmera do celular.{' '}
           {mode === 'diario' ? 'Modo: um check-in por dia.' : 'Modo: check-in só na chegada.'}{' '}
-          <Link href={`/${slug}/escolas/${schoolId}/formulario-evento`} className="font-semibold text-brand-600 hover:text-brand-800">Mudar modo</Link>
+          <Link href={`/${slug}/eventos/${classId}/formulario`} className="font-semibold text-brand-600 hover:text-brand-800">Mudar modo</Link>
         </p>
       </div>
 

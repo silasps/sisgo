@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useAllApps } from './all-apps-context'
+import { isNavActive, useActiveArea } from './active-area-context'
 
 type NavItem = { href: string; label: string; icon: string; alert?: boolean } | { divider: true; label: string }
 type SidebarProps = {
@@ -83,6 +84,7 @@ function NavIcon({ name, className, size = 16 }: { name: string; className?: str
 
 export function Sidebar({ items, isOpen = false, onClose, user, collapsed = false }: SidebarProps) {
   const pathname = usePathname()
+  const area = useActiveArea()
   const [hovering, setHovering] = useState(false)
   const { openAllApps } = useAllApps()
 
@@ -149,7 +151,7 @@ export function Sidebar({ items, isOpen = false, onClose, user, collapsed = fals
               </div>
             )
           }
-          const active = pathname === item.href || pathname.startsWith(item.href + '/')
+          const active = isNavActive(pathname, item.href, area)
           return (
             <Link
               key={item.href}

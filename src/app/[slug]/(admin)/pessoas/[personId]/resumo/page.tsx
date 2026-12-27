@@ -35,7 +35,7 @@ const APP_STATUS: Record<string, string> = {
 const REF_TYPES: { type: string; label: string; order: keyof typeof REF_FIELD_ORDER }[] = [
   { type: 'pastor', label: 'Recomendação do pastor', order: 'pastor' },
   { type: 'lideranca_experiencia', label: 'Liderança de experiência anterior', order: 'lideranca' },
-  { type: 'amigo', label: 'Referência de amigo', order: 'amigo' },
+  { type: 'amigo', label: 'Recomendação do amigo', order: 'amigo' },
   { type: 'responsavel', label: 'Autorização do responsável', order: 'responsavel' },
 ]
 
@@ -163,7 +163,7 @@ export default async function PessoaResumoPage({ params }: Props) {
 
   const appId = application?.id ?? null
   const [refsRes, checks, advances, leaderships] = await Promise.all([
-    appId ? db.from('reference_forms').select('type, status, form_data').eq('staff_application_id', appId) : Promise.resolve({ data: [] }),
+    appId ? db.from('reference_forms').select('type, status, form_data, reviewed_at, review_notes').eq('staff_application_id', appId) : Promise.resolve({ data: [] }),
     appId ? loadChecksWithUrls(db, appId) : Promise.resolve([]),
     appId ? getStageAdvances(db, 'obreiro', appId) : Promise.resolve([]),
     profile?.user_id
@@ -174,7 +174,7 @@ export default async function PessoaResumoPage({ params }: Props) {
       : Promise.resolve(null),
   ])
 
-  const refs = (refsRes.data ?? []) as { type: string; status: string; form_data: Record<string, unknown> | null }[]
+  const refs = (refsRes.data ?? []) as { type: string; status: string; form_data: Record<string, unknown> | null; reviewed_at: string | null; review_notes: string | null }[]
   const formData = (application?.form_data as Record<string, Record<string, unknown>> | null) ?? {}
   const base = `/${slug}/pessoas/${personId}`
   const inscricaoHref = appId ? `/${slug}/inscricoes/formulario-obreiro/${appId}` : null
@@ -387,6 +387,11 @@ export default async function PessoaResumoPage({ params }: Props) {
                     </span>
                   </div>
                   {rt.type === 'pastor' && pastorSkipped && <p className="mt-1 text-xs text-gray-600">Motivo: {application.pastor_reference_skip_reason}</p>}
+                  {ref?.status === 'enviado' && ref.reviewed_at && (
+                    <p className="mt-1 whitespace-pre-wrap text-xs text-gray-700">
+                      <span className="font-medium text-emerald-700">Conferida pelo DH em {fmtDate(ref.reviewed_at)}</span>{ref.review_notes ? `: ${ref.review_notes}` : ''}
+                    </p>
+                  )}
                   {highlights.length > 0 && (
                     <dl className="mt-2 space-y-1">
                       {highlights.map(([k, v]) => (

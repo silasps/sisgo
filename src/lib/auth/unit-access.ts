@@ -21,7 +21,8 @@ import { isManagementRole } from '@/lib/auth/permissions'
 export type SchoolLink = 'lider' | 'obreiro'
 export type MinistryLink = 'lider' | 'membro'
 
-export type LinkedSchool = { id: string; name: string; link: SchoolLink }
+/** isEvent: o "escola" é um evento (school_type = 'evento') — área Eventos, não Escolas. */
+export type LinkedSchool = { id: string; name: string; link: SchoolLink; isEvent: boolean }
 export type LinkedMinistry = { id: string; name: string; longName: string | null; link: MinistryLink }
 
 export type UnitAccessContext = {
@@ -64,31 +65,31 @@ async function loadMySchools(ctx: UnitAccessContext): Promise<LinkedSchool[]> {
     if (ctx.preview?.schoolId) {
       const link = PREVIEW_SCHOOL_LINK[ctx.role]
       if (!link) return []
-      const { data } = await db.from('schools').select('id, name')
+      const { data } = await db.from('schools').select('id, name, school_type')
         .eq('id', ctx.preview.schoolId).eq('organization_id', ctx.orgId).maybeSingle()
-      return data ? [{ id: data.id, name: data.name, link }] : []
+      return data ? [{ id: data.id, name: data.name, link, isEvent: data.school_type === 'evento' }] : []
     }
     // Preview de líder de ministério pinado numa unidade: se esse
     // ministério tem escola vinculada (linked_ministry_id, migration 147),
     // a pessoa também lidera essa escola — mesma regra do caso real abaixo.
     if (ctx.preview?.ministryId && PREVIEW_MINISTRY_LINK[ctx.role] === 'lider') {
-      const { data } = await db.from('schools').select('id, name')
+      const { data } = await db.from('schools').select('id, name, school_type')
         .eq('linked_ministry_id', ctx.preview.ministryId).eq('organization_id', ctx.orgId).maybeSingle()
-      return data ? [{ id: data.id, name: data.name, link: 'lider' }] : []
+      return data ? [{ id: data.id, name: data.name, link: 'lider', isEvent: data.school_type === 'evento' }] : []
     }
     return []
   }
 
   const personIds = await staffPersonIdsCached(ctx.orgId, ctx.userId)
-  type Row = { school_id: string; schools: { name: string; organization_id: string } | null }
+  type Row = { school_id: string; schools: { name: string; organization_id: string; school_type: string | null } | null }
   const [{ data: leaderRows }, { data: staffRows }, { data: createdRows }, { data: ledMinistryRows }] = await Promise.all([
     db.from('school_leaders')
-      .select('school_id, schools(name, organization_id)')
+      .select('school_id, schools(name, organization_id, school_type)')
       .eq('organization_id', ctx.orgId)
       .eq('user_id', ctx.userId),
     personIds.length > 0
       ? db.from('school_staff')
-        .select('school_id, schools(name, organization_id)')
+        .select('school_id, schools(name, organization_id, school_type)')
         .in('person_id', personIds)
         .eq('active', true)
       : Promise.resolve({ data: [] }),
@@ -97,7 +98,7 @@ async function loadMySchools(ctx: UnitAccessContext): Promise<LinkedSchool[]> {
     // não aparece em "Liderança da Escola" nem conta pro alerta de "sem
     // líder". É só pra quem criou continuar conseguindo achar/editar a
     // escola sem precisar de um papel de gestão.
-    db.from('schools').select('id, name, organization_id')
+    db.from('schools').select('id, name, organization_id, school_type')
       .eq('organization_id', ctx.orgId).eq('created_by', ctx.userId),
     // Ministérios que a pessoa lidera (ministry_leaders) — usado abaixo pra
     // achar escolas vinculadas a eles (linked_ministry_id, migration 147).
@@ -109,24 +110,33 @@ async function loadMySchools(ctx: UnitAccessContext): Promise<LinkedSchool[]> {
   const add = (rows: unknown[] | null, link: SchoolLink) => {
     for (const row of (rows ?? []) as Row[]) {
       if (!row.schools || row.schools.organization_id !== ctx.orgId || schools.has(row.school_id)) continue
-      schools.set(row.school_id, { id: row.school_id, name: row.schools.name, link })
+      schools.set(row.school_id, { id: row.school_id, name: row.schools.name, link, isEvent: row.schools.school_type === 'evento' })
     }
   }
   add(leaderRows, 'lider') // liderança primeiro: líder e obreiro ao mesmo tempo vale "líder"
-  for (const row of (createdRows ?? []) as Array<{ id: string; name: string; organization_id: string }>) {
+  for (const row of (createdRows ?? []) as Array<{ id: string; name: string; organization_id: string; school_type: string | null }>) {
     if (row.organization_id !== ctx.orgId || schools.has(row.id)) continue
-    schools.set(row.id, { id: row.id, name: row.name, link: 'lider' })
+    schools.set(row.id, { id: row.id, name: row.name, link: 'lider', isEvent: row.school_type === 'evento' })
   }
 
+  // Também lidera (numa consulta só):
+  //  * a escola vinculada a um ministério que a pessoa lidera (linked_ministry_id, migration 147);
+  //  * o evento organizado por um ministério que ela lidera (event_ministry_id) ou
+  //    ligado a uma escola que ela lidera (event_school_id) — migration 199.
   const ledMinistryIds = (ledMinistryRows ?? []).map(r => r.ministry_id as string)
-  if (ledMinistryIds.length > 0) {
+  const ledSchoolIds = [...schools.values()].filter(s => s.link === 'lider' && !s.isEvent).map(s => s.id)
+  const linkFilters = [
+    ...(ledMinistryIds.length ? [`linked_ministry_id.in.(${ledMinistryIds.join(',')})`, `event_ministry_id.in.(${ledMinistryIds.join(',')})`] : []),
+    ...(ledSchoolIds.length ? [`event_school_id.in.(${ledSchoolIds.join(',')})`] : []),
+  ]
+  if (linkFilters.length > 0) {
     const { data: linkedSchoolRows } = await db.from('schools')
-      .select('id, name')
+      .select('id, name, school_type')
       .eq('organization_id', ctx.orgId)
-      .in('linked_ministry_id', ledMinistryIds)
-    for (const row of (linkedSchoolRows ?? []) as Array<{ id: string; name: string }>) {
+      .or(linkFilters.join(','))
+    for (const row of (linkedSchoolRows ?? []) as Array<{ id: string; name: string; school_type: string | null }>) {
       if (schools.has(row.id)) continue
-      schools.set(row.id, { id: row.id, name: row.name, link: 'lider' })
+      schools.set(row.id, { id: row.id, name: row.name, link: 'lider', isEvent: row.school_type === 'evento' })
     }
   }
 

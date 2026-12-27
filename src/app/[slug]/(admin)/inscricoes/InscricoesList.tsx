@@ -29,6 +29,9 @@ import { FinancePendingConfirmButton } from '@/components/finance/FinancePending
 import { participantNoun } from '@/lib/schools'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 
+/** reviewed: conferida pelo DH (só candidatura de obreiro). */
+type RefEntry = { status: string; data: Record<string, string> | null; reviewed?: boolean }
+
 type InscricaoItem = {
   id: string
   tipo: 'pre_inscricao' | 'aluno' | 'obreiro' | 'pre_inscricao_obreiro'
@@ -59,7 +62,7 @@ type InscricaoItem = {
   assumedByName?: string | null
   createdByName?: string | null
   viaInviteLink?: boolean
-  refSummary?: { pastor: { status: string; data: Record<string, string> | null } | null; amigo: { status: string; data: Record<string, string> | null } | null } | null
+  refSummary?: { pastor: RefEntry | null; amigo: RefEntry | null } | null
   pastorSkipped?: boolean
   hospedagemSkipped?: boolean
   advancedStages?: string[]
@@ -226,11 +229,19 @@ function obreiroStages(item: InscricaoItem) {
   const adv = new Set(item.advancedStages ?? [])
   return obreiroStagesFrom({
     formSubmitted: item.tipo === 'obreiro' || !!item.hasFormData,
-    pastorDone: item.refSummary?.pastor?.status === 'enviado' || !!item.pastorSkipped || adv.has('Recomendação do pastor'),
+    // Recomendação só conclui depois da conferência do DH.
+    pastorDone: (item.refSummary?.pastor?.status === 'enviado' && !!item.refSummary.pastor.reviewed) || !!item.pastorSkipped || adv.has('Recomendação do pastor'),
+    amigoDone: (item.refSummary?.amigo?.status === 'enviado' && !!item.refSummary.amigo.reviewed) || adv.has('Recomendação do amigo'),
     bgDone: (!!bg && bg.total > 0 && bg.pendentes === 0) || (!bg && item.tipo === 'obreiro' && item.status === 'aprovado') || adv.has('Verificação de antecedentes'),
     hospedagemDone: !!item.hospedagemResolved || !!item.hospedagemSkipped || adv.has('Hospedagem'),
     approved: item.status === 'aprovado',
   })
+}
+
+function refFaltaConferir(item: InscricaoItem, tipo: 'pastor' | 'amigo') {
+  const ref = item.refSummary?.[tipo]
+  if (tipo === 'pastor' && item.pastorSkipped) return false
+  return ref?.status === 'enviado' && !ref.reviewed && !item.advancedStages?.includes(`Recomendação do ${tipo}`)
 }
 
 // Uma recomendação só "bloqueia" se ela chegou a ser solicitada (link
@@ -937,6 +948,15 @@ export function InscricoesList({
                             <ReenviarEmailButton slug={slug} orgId={orgId} applicationId={item.staffApplicationId} />
                           </span>
                         )}
+                      </div>
+                    )}
+                    {isObreiroTrack && !finalizado && (['pastor', 'amigo'] as const).some(t => refFaltaConferir(item, t)) && (
+                      <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                        {(['pastor', 'amigo'] as const).filter(t => refFaltaConferir(item, t)).map(t => (
+                          <span key={t} className="text-[11px] font-medium px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                            {t === 'pastor' ? 'Pastor' : 'Amigo'} respondeu: falta o OK do DH
+                          </span>
+                        ))}
                       </div>
                     )}
                     {isAlunoTrack && alunoShowRecomendacoes(item) && (

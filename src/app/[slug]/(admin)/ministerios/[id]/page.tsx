@@ -1,4 +1,5 @@
 import { MarkMuralRead } from '@/components/units/MarkMuralRead'
+import { LinkedEventsCard } from '@/components/events/LinkedEventsCard'
 import { createAdminClient } from '@/lib/supabase/admin'
 import Link from '@/components/ui/PrefetchLink'
 import { redirect, notFound } from 'next/navigation'
@@ -288,6 +289,9 @@ export default async function MinisterioOverviewPage({ params, searchParams }: P
             <LeaderPanel slug={slug} ministryId={id} orgId={orgId} canAssignLeader={canAssignLeadership(role)} />
           </Suspense>
         )}
+
+        {/* Eventos que o ministério organiza (quem lidera o ministério gerencia o evento). */}
+        {canWrite && <LinkedEventsCard slug={slug} by="ministerio" unitId={id} createHref={`/${slug}/eventos/novo?ministerio=${id}`} />}
       </aside>
 
       {/* Coluna principal — mural */}
