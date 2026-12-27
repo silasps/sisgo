@@ -92,8 +92,10 @@ export function FormularioEvento({
   const resumeStep = steps[Math.min(Math.max(initialStep, 1), steps.length) - 1] ?? 'dados'
   // Rascunho já começado abre na etapa em que parou; sem vaga, a capa avisa antes.
   const resumeDirect = resuming && !receiptOnly && !full
+  // Voltou da página da plataforma (PayPal, Stripe): abre direto na conferência do pagamento.
+  const returningFromCheckout = automaticPix && resuming && searchParams.get('pagamento') === '1'
   const [screen, setScreen] = useState<Screen>(() => {
-    if (receiptOnly) return 'pagamento'
+    if (receiptOnly || returningFromCheckout) return 'pagamento'
     return resumeDirect ? resumeStep : 'capa'
   })
   const [resumedNotice, setResumedNotice] = useState(resumeDirect)
@@ -266,6 +268,7 @@ export function FormularioEvento({
         {header}
         {automaticPix && !receiptOnly ? (
           <TelaPixAutomatico d={d} slug={slug} token={token} data={data} price={price} lodgingBlock={config.blocks.hospedagem}
+            returning={returningFromCheckout}
             onBack={() => go('termos')}
             onDone={n => { setNames(n); go('enviado') }} />
         ) : (

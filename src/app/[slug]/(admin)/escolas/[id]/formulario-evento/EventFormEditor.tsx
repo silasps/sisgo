@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 import { isManagementRole } from '@/lib/auth/permissions'
+import { canManagePayments } from '@/lib/auth/payment-access'
 import { getSchoolLink } from '@/lib/auth/unit-access'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import { CurrencyField } from '@/components/ui/CurrencyField'
@@ -33,14 +34,14 @@ export async function EventFormEditor({ slug, id, saved, eventClassId }: { slug:
   if (!user) notFound()
   const { data: org } = await supabase.from('organizations').select('id').eq('slug', slug).single()
   if (!org) notFound()
-  const { role, preview } = await getCurrentOrganizationRole(supabase, user.id, org.id)
+  const { role, preview, allRoles } = await getCurrentOrganizationRole(supabase, user.id, org.id)
   const canEdit = isManagementRole(role) || (await getSchoolLink({ userId: user.id, orgId: org.id, role, preview }, id)) === 'lider'
   if (!canEdit) notFound()
 
   const { data: school } = await sb.from('schools').select('id, name, school_type, form_config').eq('id', id).eq('organization_id', org.id).single()
   if (!school || school.school_type !== 'evento') notFound()
 
-  const isMgmtUser = isManagementRole(role)
+  const canConfigurePayments = await canManagePayments(sb, { userId: user.id, orgId: org.id, role, allRoles })
   const { gatewayReady, getSchoolPaymentSettings } = await import('@/lib/school/eventPayments')
   const gatewayOk = gatewayReady(await getSchoolPaymentSettings(sb, org.id))
   const current = normalizeEventForm((school.form_config as FormConfig | null)?.event_form)
@@ -225,12 +226,12 @@ export async function EventFormEditor({ slug, id, saved, eventClassId }: { slug:
             <h2 className="font-semibold text-gray-900 text-sm">Pagamento</h2>
             <Radio name="payment_mode" value="manual" defaultChecked={config.payment_mode === 'manual'} label="Pix manual com comprovante"
               description="A pessoa copia a chave Pix e anexa o comprovante; a equipe confere." />
-            <Radio name="payment_mode" value="automatico" defaultChecked={config.payment_mode === 'automatico'} label="Pix automático (gateway)"
-              description="Gera QR Code de Pix e confirma sozinho. Precisa do gateway configurado em Configurações da base; sem ele, continua no manual." />
+            <Radio name="payment_mode" value="automatico" defaultChecked={config.payment_mode === 'automatico'} label="Pagamento automático"
+              description="A pessoa paga pela plataforma da base (Pix com QR Code, PayPal ou Stripe) e a inscrição é confirmada sozinha. Sem plataforma configurada, continua no manual." />
             <p className={`text-xs rounded-lg px-3 py-2 border ${gatewayOk ? 'text-green-800 bg-green-50 border-green-200' : 'text-amber-800 bg-amber-50 border-amber-200'}`}>
-              {gatewayOk ? 'Gateway da base pronto.' : 'O gateway da base ainda não está configurado: com "automático", o formulário segue no Pix manual até alguém da gestão configurar.'}
-              {isMgmtUser && (
-                <> <Link href={`/${slug}/configuracoes/pagamentos-inscricoes`} className="font-semibold underline">Configurar gateway</Link></>
+              {gatewayOk ? 'Plataforma de pagamento da base pronta.' : 'A base ainda não tem plataforma de pagamento pronta: com "automático", o formulário segue no Pix manual até quem cuida do recebimento configurar.'}
+              {canConfigurePayments && (
+                <> <Link href={`/${slug}/configuracoes/pagamentos-inscricoes`} className="font-semibold underline">Configurar plataforma</Link></>
               )}
             </p>
           </section>

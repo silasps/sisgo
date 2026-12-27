@@ -5,6 +5,9 @@ import { headers } from 'next/headers'
 import { getRolePreview } from '@/lib/role-preview'
 import { asLooseClient } from '@/lib/supabase/loose-client'
 import { userHasAnyRole, GENERAL_FINANCE_ROLES } from '@/lib/auth/permissions'
+import Link from '@/components/ui/PrefetchLink'
+import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
+import { canManagePayments } from '@/lib/auth/payment-access'
 import { updateMealPaymentSettings } from '../../cozinha/actions'
 import { MealPaymentSettingsForm } from '../MealPaymentSettingsForm'
 
@@ -65,6 +68,9 @@ export default async function PaymentSettingsPage({ params }: Props) {
   if (realRole !== 'superadmin' && !currentOrgRow && !canSuperviseCurrentOrg) redirect('/login')
   if (!userHasAnyRole(allRoles, GENERAL_FINANCE_ROLES)) notFound()
 
+  const current = await getCurrentOrganizationRole(supabase, user.id, orgId)
+  const canConfigurePayments = await canManagePayments(sbAdmin, { userId: user.id, orgId, role: current.role, allRoles: current.allRoles })
+
   const requestHeaders = await headers()
   const host = requestHeaders.get('host') ?? 'localhost:3000'
   const protocol = requestHeaders.get('x-forwarded-proto') ?? 'http'
@@ -114,6 +120,12 @@ export default async function PaymentSettingsPage({ params }: Props) {
   return (
     <>
       <main className="p-4 md:p-6 space-y-5">
+        {canConfigurePayments && (
+          <Link href={`/${slug}/configuracoes/pagamentos-inscricoes`} className="block bg-white rounded-xl border border-gray-200 p-5 hover:border-brand-300">
+            <h2 className="text-sm font-semibold text-gray-900 mb-1">Pagamento automático nas inscrições →</h2>
+            <p className="text-xs text-gray-500">A plataforma que recebe e confirma sozinha o pagamento dos eventos.</p>
+          </Link>
+        )}
         <section className="rounded-xl border border-gray-200 bg-white overflow-hidden">
           <div className="border-b border-gray-100 px-4 py-3">
             <h2 className="text-sm font-semibold text-gray-800">Pagamento das refeições</h2>

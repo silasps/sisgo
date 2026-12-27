@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getPaymentAccessRules } from '@/lib/auth/payment-access'
 import { ACCENT_COLORS } from '@/lib/accent-colors'
 import { revalidatePath } from 'next/cache'
 import { asLooseClient } from '@/lib/supabase/loose-client'
@@ -168,6 +169,47 @@ export async function removeSchoolCreationDelegate(orgId: string, slug: string, 
   const delegateId = formData.get('delegate_id') as string
   if (!delegateId) return
   await admin.from('school_creation_delegates').delete().eq('id', delegateId).eq('organization_id', orgId)
+  revalidatePath(`/${slug}/configuracoes`)
+}
+
+// Quem cuida da plataforma de pagamento das inscrições (migration 207): papéis
+// que entram e pessoas liberadas uma a uma. Só líder da base e superadmin.
+export async function updatePaymentAccessRoles(orgId: string, slug: string, formData: FormData) {
+  const admin = await verifyAccess(orgId)
+  if (!admin) return
+  await savePaymentAccess(admin, orgId, slug, {
+    allow_secretaria: formData.get('allow_secretaria') === 'on',
+    allow_admin_base: formData.get('allow_admin_base') === 'on',
+  })
+}
+
+export async function addPaymentAccessUser(orgId: string, slug: string, formData: FormData) {
+  const admin = await verifyAccess(orgId)
+  const userId = String(formData.get('user_id') ?? '')
+  if (!admin || !userId) return
+  const { data: member } = await admin.from('organization_users').select('user_id')
+    .eq('organization_id', orgId).eq('user_id', userId).eq('active', true).limit(1)
+  if (!member?.length) return
+  const { userIds } = await getPaymentAccessRules(admin, orgId)
+  await savePaymentAccess(admin, orgId, slug, { user_ids: [...new Set([...userIds, userId])] })
+}
+
+export async function removePaymentAccessUser(orgId: string, slug: string, formData: FormData) {
+  const admin = await verifyAccess(orgId)
+  const userId = String(formData.get('user_id') ?? '')
+  if (!admin || !userId) return
+  const { userIds } = await getPaymentAccessRules(admin, orgId)
+  await savePaymentAccess(admin, orgId, slug, { user_ids: userIds.filter(id => id !== userId) })
+}
+
+async function savePaymentAccess(
+  admin: ReturnType<typeof createAdminClient>, orgId: string, slug: string,
+  patch: { allow_secretaria?: boolean; allow_admin_base?: boolean; user_ids?: string[] },
+) {
+  const { data: { user } } = await (await createClient()).auth.getUser()
+  const { error } = await admin.from('payment_settings_access')
+    .upsert({ organization_id: orgId, ...patch, updated_by: user?.id ?? null, updated_at: new Date().toISOString() })
+  if (error) throw new Error(error.message)
   revalidatePath(`/${slug}/configuracoes`)
 }
 

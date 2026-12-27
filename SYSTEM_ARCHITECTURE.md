@@ -332,7 +332,7 @@ ligado e nenhuma policy.
 | Mobile | Capacitor 8 (Android + iOS, push nativo, biometria) |
 | Push | Firebase Admin (FCM) + tokens em `push_tokens` |
 | E-mail | Brevo via API REST v3 (`fetch` direto, sem lib — não é SMTP/Nodemailer) |
-| Pagamentos | Asaas · Mercado Pago · PagBank · Efí (PIX) · Stripe · PayPal (página da plataforma) — `src/lib/payments/` |
+| Pagamentos | Asaas · Mercado Pago · PagBank · Efí · Sicredi (PIX) · Stripe · PayPal (página da plataforma) — `src/lib/payments/` |
 | IoT | Shelly Cloud Control API v2 (lavanderia) — `src/lib/laundry/` |
 | QR / Códigos | qrcode (carteirinha digital) · barcode-detector (estoque) |
 | Deploy | Vercel (deploy automático a cada push na `main`) |
@@ -1649,12 +1649,17 @@ própria**: não aparece em Escolas nem nos resumos de escola do Início.
     nas inscrições); sem plataforma pronta, Pix manual com comprovante.
   - Plataformas e campos de cada uma: `src/lib/payments/providers.ts`;
     chamadas de API: `src/lib/payments/gateway.ts`. Plataforma nova = uma
-    entrada no catálogo + os casos no gateway, sem migration (206).
-  - Asaas, Mercado Pago, PagBank e Efí mostram o QR no formulário; Stripe e
+    entrada no catálogo + os casos no gateway, sem migration (206). Banco com
+    API Pix padrão do Banco Central: `bacenPix.ts` (Efí e Sicredi).
+  - Asaas, Mercado Pago, PagBank, Efí e Sicredi mostram o QR no formulário; Stripe e
     PayPal levam à página deles e voltam com `?pagamento=1`.
   - O webhook (`?provider=`) só aponta a cobrança; quem confirma é a consulta à
     plataforma onde ela foi gerada. As credenciais ficam por plataforma em
     `school_payment_settings.credentials`, só para o service role.
+  - Quem abre a tela da plataforma (`src/lib/auth/payment-access.ts`,
+    migration 207): superadmin e líder da base sempre; secretaria e
+    administrador por padrão. O líder muda em Configurações → "Quem cuida do
+    recebimento das inscrições", por função ou pessoa. O DH não entra pelo papel.
   - **Conferência do comprovante** (`src/lib/payments/receiptCheck.ts` +
     `components/forms/useReceiptCheck.ts`):
     - roda no aparelho da pessoa, de graça: PDF com `unpdf`, imagem ou PDF

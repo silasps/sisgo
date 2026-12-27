@@ -10,6 +10,7 @@ import { getRolePreview } from '@/lib/role-preview'
 import { getMySchools, getMyMinistries } from '@/lib/auth/unit-access'
 import { asLooseClient } from '@/lib/supabase/loose-client'
 import { FeedbackButton } from '@/components/layout/FeedbackButton'
+import { canManagePayments } from '@/lib/auth/payment-access'
 import { isManagementRole, isGeneralFinanceRole, MANUTENCAO_ROLES, HOSPEDAGEM_ROLES, KITCHEN_ROLES, PESSOAS_ROLES, userHasAnyRole } from '@/lib/auth/permissions'
 import { Toaster } from 'sonner'
 import { Suspense } from 'react'
@@ -125,7 +126,7 @@ function buildAreaSearchItems(slug: string, navItems: NavItem[], allRoles: strin
   return out
 }
 
-function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPending: boolean, hasReservationsPending: boolean, hasOwnCashScope: boolean, laundryEnabled: boolean, hasChatUnread: boolean, idCardEnabled: boolean, hasSchoolLinks = false, hasMinistryLinks = false, hasInscricoesScope = false, ministryCount = 0, hasMinistryMessages = false, hasSchoolMessages = false, hasProcessesAwaitingDh = false, hasCheckinAccess = false, schoolCount = 0, hasOrgDocuments = false, hasUnsignedDocuments = false): NavItem[] {
+function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPending: boolean, hasReservationsPending: boolean, hasOwnCashScope: boolean, laundryEnabled: boolean, hasChatUnread: boolean, idCardEnabled: boolean, hasSchoolLinks = false, hasMinistryLinks = false, hasInscricoesScope = false, ministryCount = 0, hasMinistryMessages = false, hasSchoolMessages = false, hasProcessesAwaitingDh = false, hasCheckinAccess = false, schoolCount = 0, hasOrgDocuments = false, hasUnsignedDocuments = false, hasPaymentAccess = false): NavItem[] {
   const allRoles = [role, ...accumulatedRoles]
   const is = (r: string) => allRoles.includes(r)
   const isManagement        = isManagementRole(role)
@@ -188,6 +189,8 @@ function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPen
     { href: `/${slug}/minha-lavanderia`, label: 'Minha Lavanderia', icon: 'minha-lavanderia', show: laundryEnabled },
     { href: `/${slug}/minha-carteirinha`, label: 'Minha Carteirinha', icon: 'carteirinha', show: idCardEnabled },
     { href: `/${slug}/meus-documentos`, label: 'Meus documentos', icon: 'documentos', show: hasOrgDocuments, alert: hasUnsignedDocuments },
+    // Liberado pelo líder da base sem ter Financeiro nem Configurações: é o único caminho até a tela.
+    { href: `/${slug}/configuracoes/pagamentos-inscricoes`, label: 'Recebimento das inscrições', icon: 'financeiro', show: hasPaymentAccess && !canSeeGeneralFinance && !isManagement },
     { href: `/${slug}/configuracoes`, label: 'Configurações',   icon: 'configuracoes', show: isManagement },
   ]
 
@@ -545,6 +548,8 @@ export default async function SlugLayout({ children, params }: Props) {
     return getSubjectDocuments(sbAdmin, { organizationId: org.id, audiences, personIds })
   })().catch(e => { console.error('[org-documents] layout:', e); return [] })
 
+  const paymentAccessPromise = canManagePayments(sbAdmin, { userId: user.id, orgId: org.id, role, allRoles })
+
   // Cada aviso do menu é uma conta independente: vão todas juntas
   // (Promise.all) em vez de uma esperando a outra. Esse layout roda de novo a
   // cada carregamento completo, router.refresh() e Server Action, então a
@@ -853,8 +858,8 @@ export default async function SlugLayout({ children, params }: Props) {
   const idCardEnabled = (org as { id_card_enabled?: boolean }).id_card_enabled ?? false
   // Quem lidera/serve numa escola ou ministério por vínculo (não pelo papel
   // principal) também precisa do item no menu — ver lib/auth/unit-access.
-  const [[mySchoolLinks, myMinistryLinks, deptMinistryForLabel], [orgSchoolCount, orgMinistryCount], hasCheckinAccess, myDocuments] = await Promise.all([
-    unitLinksPromise, orgUnitCountsPromise, checkinAccessPromise, myDocumentsPromise,
+  const [[mySchoolLinks, myMinistryLinks, deptMinistryForLabel], [orgSchoolCount, orgMinistryCount], hasCheckinAccess, myDocuments, hasPaymentAccess] = await Promise.all([
+    unitLinksPromise, orgUnitCountsPromise, checkinAccessPromise, myDocumentsPromise, paymentAccessPromise,
   ])
   // Quem pediu para conversar com o DH não fica recebendo o aviso.
   const hasUnsignedDocuments = myDocuments.some(d => d.requiresSignature && d.status === 'pendente')
@@ -882,7 +887,7 @@ export default async function SlugLayout({ children, params }: Props) {
   // tem o item — decidido em 2026-12-18. A página /inscricoes continua
   // aberta pra ele pelos links de lá (detalhe do candidato, "Abrir Inscrições").
   const hasInscricoesScope = mySchoolLinks.length > 0
-  const navItems = buildNav(slug, role, [...accumulatedRoles, ...extraRoles, ...linkedRoles], hasPending, reservationsPending > 0, hasOwnCashScope, laundryEnabled, hasChatUnread, idCardEnabled, hasSchoolLinks, hasMinistryLinks, hasInscricoesScope, ministryCount, hasMinistryMessages, hasSchoolMessages, processesAwaitingDh > 0, hasCheckinAccess, schoolCount, myDocuments.length > 0, hasUnsignedDocuments)
+  const navItems = buildNav(slug, role, [...accumulatedRoles, ...extraRoles, ...linkedRoles], hasPending, reservationsPending > 0, hasOwnCashScope, laundryEnabled, hasChatUnread, idCardEnabled, hasSchoolLinks, hasMinistryLinks, hasInscricoesScope, ministryCount, hasMinistryMessages, hasSchoolMessages, processesAwaitingDh > 0, hasCheckinAccess, schoolCount, myDocuments.length > 0, hasUnsignedDocuments, hasPaymentAccess)
   const bottomItems = pickBottomBarItems(navItems, role)
 
   // ── Menu de conta: tudo somado, sem alternância entre Pessoal/Administração ──

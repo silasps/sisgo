@@ -5,19 +5,22 @@ import { Check, Copy, Loader2 } from 'lucide-react'
 import type { EventPrice } from '@/lib/school/eventForm'
 import { consultarPagamentoPix, iniciarPagamentoPix } from './actions'
 import { PriceSummary } from './EtapaTermos'
-import { ErrorBox } from './ui'
+import { ErrorBox, tr } from './ui'
 import type { EvFormData, StepProps } from './types'
 
 const POLL_MS = 5000
 
-// Pix automático pelo gateway: QR + copia e cola. A tela consulta o
+// Pagamento automático pela plataforma da base: QR + copia e cola do Pix ou,
+// em PayPal e Stripe, botão para a página da plataforma. A tela consulta o
 // pagamento a cada 5 s; quando cai, o servidor envia a inscrição sozinho
 // (o webhook faz o mesmo, mesmo se a pessoa fechar a tela).
-export function TelaPixAutomatico({ d, slug, token, data, price, lodgingBlock, onBack, onDone }: {
+export function TelaPixAutomatico({ d, slug, token, data, price, lodgingBlock, returning, onBack, onDone }: {
   d: StepProps['d']; slug: string; token: string; data: EvFormData; price: EventPrice; lodgingBlock: boolean
+  /** Voltou da página da plataforma: confere o pagamento antes de gerar outro. */
+  returning: boolean
   onBack?: () => void; onDone: (names: string[]) => void
 }) {
-  const [charge, setCharge] = useState<{ amount: number; copyPaste: string | null; qrBase64: string | null } | null>(null)
+  const [charge, setCharge] = useState<{ amount: number; copyPaste: string | null; qrBase64: string | null; checkoutUrl: string | null; providerName: string } | null>(null)
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
   const [copied, setCopied] = useState(false)
@@ -34,8 +37,6 @@ export function TelaPixAutomatico({ d, slug, token, data, price, lodgingBlock, o
     })
   }, [slug, token])
 
-  useEffect(() => { generate() }, [generate])
-
   const check = useCallback(async (manual: boolean) => {
     if (doneRef.current) return
     const r = await consultarPagamentoPix(slug, token)
@@ -44,11 +45,21 @@ export function TelaPixAutomatico({ d, slug, token, data, price, lodgingBlock, o
     if (manual) setInfo(d.pagamento.auto_not_yet)
   }, [slug, token, onDone, d])
 
+  const startedRef = useRef(false)
   useEffect(() => {
-    if (!charge) return
+    if (startedRef.current) return
+    startedRef.current = true
+    void (async () => {
+      if (returning) await check(false).catch(() => {})
+      if (!doneRef.current) generate()
+    })()
+  }, [generate, check, returning])
+
+  useEffect(() => {
+    if (!charge && !returning) return
     const id = setInterval(() => { void check(false) }, POLL_MS)
     return () => clearInterval(id)
-  }, [charge, check])
+  }, [charge, check, returning])
 
   async function copyCode() {
     if (!charge?.copyPaste) return
@@ -65,7 +76,7 @@ export function TelaPixAutomatico({ d, slug, token, data, price, lodgingBlock, o
     <div className="space-y-5">
       <div className="text-center">
         <h2 className="text-2xl font-black text-gray-900">{d.pagamento.title}</h2>
-        <p className="mt-1 text-sm text-gray-500">{d.pagamento.auto_hint}</p>
+        <p className="mt-1 text-sm text-gray-500">{charge?.checkoutUrl ? d.pagamento.auto_hint_checkout : d.pagamento.auto_hint}</p>
       </div>
 
       <PriceSummary d={d} data={data} price={price} lodgingBlock={lodgingBlock} />
@@ -76,7 +87,13 @@ export function TelaPixAutomatico({ d, slug, token, data, price, lodgingBlock, o
         )}
         {charge && (
           <>
-            <p className="text-sm text-gray-700">{d.pagamento.auto_scan}</p>
+            {charge.copyPaste && <p className="text-sm text-gray-700">{d.pagamento.auto_scan}</p>}
+            {charge.checkoutUrl && (
+              <a href={charge.checkoutUrl}
+                className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-green-600 px-5 py-3 text-sm font-semibold text-white hover:bg-green-700 sm:w-auto">
+                {tr(d.pagamento.auto_open, { plataforma: charge.providerName })}
+              </a>
+            )}
             {charge.qrBase64 && (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={`data:image/png;base64,${charge.qrBase64}`} alt="QR Code Pix" className="mx-auto w-56 max-w-full rounded-xl bg-white p-2" />

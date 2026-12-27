@@ -11,9 +11,11 @@ export async function createMercadoPagoPixCharge(input: PixChargeInput): Promise
       description: input.description,
       payment_method_id: 'pix',
       external_reference: input.externalReference,
-      date_of_expiration: new Date(`${input.dueDate}T23:59:59-03:00`).toISOString(),
+      date_of_expiration: input.expiresAt ?? new Date(`${input.dueDate}T23:59:59-03:00`).toISOString(),
+      ...(input.notificationUrl ? { notification_url: input.notificationUrl } : {}),
       payer: {
         email: input.customerId.includes('@') ? input.customerId : 'pagador@sisgo.local',
+        ...(input.payer?.name ? { first_name: input.payer.name } : {}),
       },
     }),
   })
@@ -28,6 +30,20 @@ export async function createMercadoPagoPixCharge(input: PixChargeInput): Promise
     expiresAt: asString(response.date_of_expiration),
     rawResponse: response,
   }
+}
+
+export async function isMercadoPagoPaymentPaid(accessToken: string, paymentId: string): Promise<boolean> {
+  const payment = await paymentRequest<{ status?: string }>(`/v1/payments/${encodeURIComponent(paymentId)}`, accessToken, { signal: AbortSignal.timeout(8000) })
+  return payment.status === 'approved'
+}
+
+export async function testMercadoPago(accessToken: string): Promise<void> {
+  const res = await fetch('https://api.mercadopago.com/users/me', {
+    headers: { authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(8000),
+  })
+  if (res.status === 401 || res.status === 403) throw new Error('Mercado Pago: o Access Token foi recusado. Confira se copiou o token inteiro (não a Public Key).')
+  if (!res.ok) throw new Error(`Mercado Pago: o serviço não respondeu agora (${res.status}). Tente de novo em alguns minutos.`)
 }
 
 async function paymentRequest<T>(path: string, accessToken: string, init: RequestInit) {

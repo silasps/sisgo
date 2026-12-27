@@ -8,6 +8,7 @@ import {
 import { eventCapacityIssue, findEventDuplicates, isLinkableApplication, linkCandidateFrom, loadEventFormContext, type DuplicateCheckPerson } from '@/lib/school/eventFormServer'
 import { submitEventApplication } from '@/lib/school/eventSubmit'
 import { automaticPaymentReady, confirmEventPayment, getOrCreateEventCharge, type SchoolPaymentRow } from '@/lib/school/eventPayments'
+import { getPaymentProvider } from '@/lib/payments/providers'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { rememberDraft } from '@/lib/school/draftCookie'
 
@@ -212,10 +213,12 @@ export async function enviarInscricaoEvento(slug: string, token: string) {
   return submitEventApplication(result.sb, result.app, slug)
 }
 
-// ── Pix automático (gateway) ──────────────────────────────────────────────
+type EventCharge = { amount: number; copyPaste: string | null; qrBase64: string | null; checkoutUrl: string | null; providerName: string }
 
-/** Gera (ou reaproveita) a cobrança Pix do total. Confere vagas antes: ninguém paga por vaga esgotada. */
-export async function iniciarPagamentoPix(slug: string, token: string): Promise<{ error: string } | { amount: number; copyPaste: string | null; qrBase64: string | null }> {
+// ── Pagamento automático (gateway) ──────────────────────────────────────────────
+
+/** Gera (ou reaproveita) a cobrança do total na plataforma da base. Confere vagas antes: ninguém paga por vaga esgotada. */
+export async function iniciarPagamentoPix(slug: string, token: string): Promise<{ error: string } | EventCharge> {
   const result = await getEditableSchoolApplication(token, slug)
   if ('error' in result) return { error: result.error ?? 'Formulário não encontrado.' }
   const { app, sb } = result
@@ -223,6 +226,7 @@ export async function iniciarPagamentoPix(slug: string, token: string): Promise<
   if (!ctx?.config) return { error: 'Formulário não encontrado.' }
   const formData = (app.form_data as Record<string, unknown>) ?? {}
   const s1 = (formData.s1 as Record<string, string> | undefined) ?? {}
+  const s5 = (formData.s5 as Record<string, string> | undefined) ?? {}
   if (readEventData(formData)?.aceite_termos !== 'sim') return { error: 'Confirme os termos do evento antes de pagar.' }
   const capacity = await eventCapacityIssue(sb, app, ctx.config)
   if (capacity) return { error: capacity.message }
@@ -235,10 +239,15 @@ export async function iniciarPagamentoPix(slug: string, token: string): Promise<
       applicationId: app.id,
       amount: price.total,
       description: `${ctx.school.name}${ctx.turma?.name ? ` — ${ctx.turma.name}` : ''}: inscrição de ${s1.nome ?? ''}${price.lines.length > 1 ? ` (+${price.lines.length - 1})` : ''}`,
+      payer: { name: (s1.nome ?? '').trim(), email: (s5.email ?? '').trim().toLowerCase(), taxId: (s5.cpf ?? '').replace(/\D/g, '') },
+      returnPath: `/${slug}/formulario/${token}?pagamento=1`,
     })
-    return { amount: Number(charge.amount), copyPaste: charge.pix_copy_paste, qrBase64: charge.pix_qr_base64 }
+    return {
+      amount: Number(charge.amount), copyPaste: charge.pix_copy_paste, qrBase64: charge.pix_qr_base64,
+      checkoutUrl: charge.checkout_url, providerName: getPaymentProvider(charge.provider)?.name ?? '',
+    }
   } catch (err) {
-    return { error: err instanceof Error ? err.message : 'Não foi possível gerar o Pix.' }
+    return { error: err instanceof Error ? err.message : 'Não foi possível gerar o pagamento.' }
   }
 }
 
@@ -258,7 +267,8 @@ export async function consultarPagamentoPix(slug: string, token: string): Promis
     .select('*').eq('application_id', app.id).in('status', ['pending', 'paid'])
     .order('created_at', { ascending: false }).limit(3)
   for (const row of (rows ?? []) as SchoolPaymentRow[]) {
-    if (await confirmEventPayment(sb, row)) {
+    // Plataforma fora do ar: segue pendente e a tela pergunta de novo.
+    if (await confirmEventPayment(sb, row).catch(() => false)) {
       const paid = { ...row, status: 'paid' as const, paid_at: row.paid_at ?? new Date().toISOString() }
       const sent = await submitEventApplication(sb, app, slug, paid)
       if ('error' in sent) return { error: sent.error }

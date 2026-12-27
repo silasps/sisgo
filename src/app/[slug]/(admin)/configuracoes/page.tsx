@@ -1,4 +1,6 @@
 import { isManagementRole } from '@/lib/auth/permissions'
+import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
+import { canManagePayments, getPaymentAccessRules } from '@/lib/auth/payment-access'
 import Link from '@/components/ui/PrefetchLink'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -6,7 +8,7 @@ import { Header } from '@/components/layout/Header'
 import { notFound, redirect } from 'next/navigation'
 import { BrandingForm } from './BrandingForm'
 import { ConfigForm } from './ConfigForm'
-import { updateAreaCashScopes, updateRoleAccumulations, updateIdCardEnabled, updateStaffCommunicationLanguages, updateStudentCommunicationLanguages, addSchoolCreationDelegate, removeSchoolCreationDelegate, updateChatPolicy, blockChatUser, unblockChatUser, updateOrgEmail, updateReferenceContact, updateFriendReferenceRequired } from './actions'
+import { updateAreaCashScopes, updateRoleAccumulations, updateIdCardEnabled, updateStaffCommunicationLanguages, updateStudentCommunicationLanguages, addSchoolCreationDelegate, removeSchoolCreationDelegate, updateChatPolicy, blockChatUser, unblockChatUser, updateOrgEmail, updateReferenceContact, updateFriendReferenceRequired, updatePaymentAccessRoles, addPaymentAccessUser, removePaymentAccessUser } from './actions'
 import { asLooseClient } from '@/lib/supabase/loose-client'
 import { schoolDisplayType } from '@/lib/schools'
 import { LANGUAGES } from '@/lib/i18n/phoneCountries'
@@ -23,6 +25,8 @@ const REFERENCE_CONTACT_ROLES = ['superadmin', 'lider_base', 'admin_base', 'dh']
 const CASH_SCOPE_ROLES = ['superadmin', 'lider_base']
 const ACCUMULATION_ROLES = ['superadmin', 'lider_base']
 const SCHOOL_DELEGATE_ROLES = ['superadmin', 'lider_base']
+// Quem define quem cuida do recebimento (lib/auth/payment-access.ts)
+const PAYMENT_ACCESS_ROLES = ['superadmin', 'lider_base']
 const CHAT_CONFIG_ROLES = ['superadmin', 'lider_base']
 
 const ACCUMULATION_OPTIONS = [
@@ -72,16 +76,22 @@ export default async function ConfiguracoesPage({ params }: Props) {
   const canConfigureCashScopes = CASH_SCOPE_ROLES.includes(roleName)
   const canConfigureAccumulations = ACCUMULATION_ROLES.includes(roleName)
   const canManageSchoolDelegates = SCHOOL_DELEGATE_ROLES.includes(roleName)
+  const canDefinePaymentAccess = PAYMENT_ACCESS_ROLES.includes(roleName)
   const canConfigureChat = CHAT_CONFIG_ROLES.includes(roleName)
   const currentAccumulations = (org?.role_accumulations as Record<string, string[]> | null) ?? {}
   const currentStaffLanguages = ((org?.staff_communication_languages as string[] | null) ?? [])
   const currentStudentLanguages = ((org?.student_communication_languages as string[] | null) ?? [])
 
+  const currentRole = await getCurrentOrganizationRole(supabase, user.id, org.id)
+  const canConfigurePayments = await canManagePayments(createAdminClient(), { userId: user.id, orgId: org.id, role: currentRole.role, allRoles: currentRole.allRoles })
+
   // Delegados pontuais que podem criar escola sem ter papel de gestão
   // (school_creation_delegates, migration 137) — só líder_base gerencia.
   let schoolDelegates: Array<{ id: string; userId: string; email: string }> = []
   let orgUsersForDelegation: Array<{ id: string; email: string }> = []
-  if (canManageSchoolDelegates) {
+  let paymentAccess = { allowSecretaria: true, allowAdminBase: true, userIds: [] as string[] }
+  let paymentPeople: Array<{ id: string; label: string }> = []
+  if (canManageSchoolDelegates || canDefinePaymentAccess) {
     const sbAdmin = createAdminClient()
     const [{ data: delegateRows }, { data: orgUsersData }] = await Promise.all([
       supabase.from('school_creation_delegates').select('id, user_id').eq('organization_id', org.id),
@@ -97,6 +107,14 @@ export default async function ConfiguracoesPage({ params }: Props) {
         .filter(u => orgUserSet.has(u.id) && !delegateUserIds.has(u.id))
         .map(u => ({ id: u.id, email: u.email ?? u.id }))
         .sort((a, b) => a.email.localeCompare(b.email))
+
+      paymentAccess = await getPaymentAccessRules(sbAdmin, org.id)
+      const names = await resolveNames(sbAdmin, org.id, [...orgUserSet])
+      paymentPeople = [...orgUserSet].map(id => {
+        const email = emailById.get(id) ?? ''
+        const name = names.get(id)
+        return { id, label: name ? `${name}${email ? ` (${email})` : ''}` : email || id }
+      }).sort((a, b) => a.label.localeCompare(b.label))
     }
   }
 
@@ -193,11 +211,63 @@ export default async function ConfiguracoesPage({ params }: Props) {
           </Link>
         )}
 
-        {canEditReferenceContact && (
+        {canConfigurePayments && (
           <Link href={`/${slug}/configuracoes/pagamentos-inscricoes`} className="block bg-white rounded-xl border border-gray-200 p-5 hover:border-brand-300">
-            <h2 className="font-semibold text-gray-900 mb-1">Pix automático nas inscrições →</h2>
-            <p className="text-sm text-gray-500">Gateway (Asaas) para os eventos que cobram pelo Pix com confirmação automática.</p>
+            <h2 className="font-semibold text-gray-900 mb-1">Pagamento automático nas inscrições →</h2>
+            <p className="text-sm text-gray-500">Escolha a plataforma (Asaas, Mercado Pago, PagBank, Efí, Sicredi, Stripe ou PayPal) que recebe e confirma sozinha o pagamento dos eventos.</p>
           </Link>
+        )}
+
+        {canDefinePaymentAccess && (
+          <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-5">
+            <div>
+              <h2 className="font-semibold text-gray-900 mb-1">Quem cuida do recebimento das inscrições</h2>
+              <p className="text-sm text-gray-500">
+                Só estas pessoas abrem a tela da plataforma de pagamento, onde ficam as chaves que recebem o dinheiro da base.
+                O líder da base sempre tem acesso.
+              </p>
+            </div>
+
+            <ConfigForm action={updatePaymentAccessRoles.bind(null, org.id, slug)} buttonLabel="Salvar funções" className="space-y-3">
+              <label className="flex items-center gap-3 text-sm text-gray-900 cursor-pointer">
+                <input type="checkbox" name="allow_secretaria" defaultChecked={paymentAccess.allowSecretaria} className="h-4 w-4 rounded border-gray-300 text-brand-500 focus:ring-brand-400" />
+                Todos da secretaria
+              </label>
+              <label className="flex items-center gap-3 text-sm text-gray-900 cursor-pointer">
+                <input type="checkbox" name="allow_admin_base" defaultChecked={paymentAccess.allowAdminBase} className="h-4 w-4 rounded border-gray-300 text-brand-500 focus:ring-brand-400" />
+                Administradores da base
+              </label>
+            </ConfigForm>
+
+            <div className="border-t border-gray-100 pt-4">
+              <h3 className="text-sm font-semibold text-gray-900">Pessoas liberadas uma a uma</h3>
+              <p className="text-xs text-gray-500 mt-0.5 mb-3">
+                Para liberar só algumas pessoas da secretaria, desmarque &ldquo;Todos da secretaria&rdquo; acima e adicione cada uma aqui.
+              </p>
+              {paymentAccess.userIds.length > 0 && (
+                <ul className="divide-y divide-gray-100 mb-4">
+                  {paymentAccess.userIds.map(id => (
+                    <li key={id} className="py-2 flex items-center justify-between gap-2">
+                      <span className="text-sm text-gray-800">{paymentPeople.find(p => p.id === id)?.label ?? 'Pessoa sem acesso ativo à base'}</span>
+                      <form action={removePaymentAccessUser.bind(null, org.id, slug)}>
+                        <input type="hidden" name="user_id" value={id} />
+                        <SubmitButton className="min-h-6 px-1 text-xs text-red-600 hover:text-red-700">Remover</SubmitButton>
+                      </form>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <ConfigForm action={addPaymentAccessUser.bind(null, org.id, slug)} buttonLabel="Adicionar" className="space-y-2">
+                <SearchableSelectModal
+                  name="user_id"
+                  options={paymentPeople.filter(p => !paymentAccess.userIds.includes(p.id))}
+                  placeholder="Selecionar pessoa..."
+                  searchPlaceholder="Buscar por nome ou e-mail..."
+                  title="Quem cuida do recebimento"
+                />
+              </ConfigForm>
+            </div>
+          </div>
         )}
 
         {canEditReferenceContact && (

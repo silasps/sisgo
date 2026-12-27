@@ -9,10 +9,11 @@ export async function createPagBankPixCharge(input: PixChargeInput): Promise<Pix
     body: JSON.stringify({
       reference_id: input.externalReference,
       customer: {
-        name: input.customerId || 'Consumidor SISGO',
+        name: input.payer?.name || input.customerId || 'Consumidor SISGO',
+        ...(input.payer ? { email: input.payer.email, tax_id: input.payer.taxId } : {}),
       },
       items: [{
-        name: input.description,
+        name: input.description.slice(0, 100),
         quantity: 1,
         unit_amount: Math.round(input.amount * 100),
       }],
@@ -20,8 +21,9 @@ export async function createPagBankPixCharge(input: PixChargeInput): Promise<Pix
         amount: {
           value: Math.round(input.amount * 100),
         },
-        expiration_date: new Date(`${input.dueDate}T23:59:59-03:00`).toISOString(),
+        expiration_date: input.expiresAt ?? new Date(`${input.dueDate}T23:59:59-03:00`).toISOString(),
       }],
+      ...(input.notificationUrl ? { notification_urls: [input.notificationUrl] } : {}),
     }),
   })
 
@@ -40,6 +42,28 @@ export async function createPagBankPixCharge(input: PixChargeInput): Promise<Pix
     expiresAt: asString(qrCode.expiration_date),
     rawResponse: response,
   }
+}
+
+type PagBankAccess = { accessToken: string; environment: 'sandbox' | 'production' }
+
+function orderUrl(environment: PagBankAccess['environment'], orderId: string) {
+  const baseUrl = environment === 'production' ? 'https://api.pagseguro.com' : 'https://sandbox.api.pagseguro.com'
+  return `${baseUrl}/orders/${encodeURIComponent(orderId)}`
+}
+
+export async function isPagBankOrderPaid(access: PagBankAccess, orderId: string): Promise<boolean> {
+  const order = await pagBankRequest<{ charges?: { status?: string }[] }>(orderUrl(access.environment, orderId), access.accessToken, { signal: AbortSignal.timeout(8000) })
+  return !!order.charges?.some(charge => charge.status === 'PAID')
+}
+
+/** O PagBank não tem consulta só da conta: pede um pedido que não existe e olha se a recusa foi do token. */
+export async function testPagBank(access: PagBankAccess): Promise<void> {
+  const res = await fetch(orderUrl(access.environment, 'ORDE_00000000-0000-0000-0000-000000000000'), {
+    headers: { accept: 'application/json', authorization: `Bearer ${access.accessToken}` },
+    signal: AbortSignal.timeout(8000),
+  })
+  if (res.status === 401 || res.status === 403) throw new Error('PagBank: o token foi recusado, é de outro ambiente ou a conta ainda não tem a API de Pedidos liberada.')
+  if (res.status >= 500) throw new Error('PagBank: o serviço não respondeu agora. Tente de novo em alguns minutos.')
 }
 
 async function pagBankRequest<T>(url: string, accessToken: string, init: RequestInit = {}) {
