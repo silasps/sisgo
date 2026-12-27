@@ -17,7 +17,8 @@ import BackgroundChecksSection from './BackgroundChecksSection'
 import { PastorReferenceGate } from './PastorReferenceGate'
 import { answerLabel } from '@/lib/inscricoes/answerLabel'
 import { ConferirReferencia } from './ConferirReferencia'
-import { CopiarLinkAmigoButton } from './CopiarLinkAmigoButton'
+import { QuemResponde } from './QuemResponde'
+import { getRecentLeader, getReferenceContact, type ReferenceContact } from '@/lib/staff/referenceContact'
 import { ResponsavelReferenceGate } from './ResponsavelReferenceGate'
 import { HospedagemHandoffCard } from './HospedagemHandoffCard'
 import { HospedagemSolicitacaoCard } from './HospedagemSolicitacaoCard'
@@ -209,6 +210,17 @@ function FieldRow({ label, value, type }: { label: string; value: unknown; type?
         : <p className="text-sm text-gray-800">{str}</p>
       }
     </div>
+  )
+}
+
+function TrocaInfo({ contact }: { contact: ReferenceContact }) {
+  if (!contact.swap) return null
+  return (
+    <p className="mt-1.5 text-xs text-gray-600">
+      Pedido passado para {contact.nome}{contact.swap.byName ? ` por ${contact.swap.byName}` : ''} em{' '}
+      {new Date(contact.swap.at).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.
+      {contact.swap.originalName ? ` O candidato tinha indicado ${contact.swap.originalName}.` : ''}
+    </p>
   )
 }
 
@@ -580,6 +592,9 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   // Pastor pendente (mesmo nunca solicitado) também mostra a seção: é lá que o DH registra o "pular etapa".
   const pastorPendente = pastorRef?.status !== 'enviado' && !app.pastor_reference_skip_reason && !['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
   const amigoPendente = amigoRequired && amigoRef?.status !== 'enviado' && !['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
+  const canAskReference = ['enviado', 'em_analise'].includes(app.status)
+  const pastorContact = getReferenceContact(formData, 'pastor')
+  const amigoContact = getReferenceContact(formData, 'amigo')
   const showReferencias = !!(amigoPendente || pastorRef || amigoRef || liderancaRef || app.pastor_reference_skip_reason || responsavelRef || isMinorCandidate || pastorPendente)
   const showHospitalidade = !!(canRequestHospedagem || app.hospedagem_skip_reason)
   const showExAlunoFinance = !!(wasStudentBefore && exAlunoFinanceSummary)
@@ -856,6 +871,11 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
               <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${pastorRef?.status === 'enviado' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
                 {pastorRef?.status === 'enviado' ? 'Enviado' : 'Pendente'}
               </span>
+              <TrocaInfo contact={pastorContact} />
+              {pastorPendente && canAskReference && (
+                <QuemResponde staffApplicationId={id} organizationId={app.organization_id} slug={slug} tipo="pastor"
+                  contact={pastorContact} suggestion={getRecentLeader(formData)} candidateName={nomeCandidato} canEdit={canManagePastorSkip} />
+              )}
               {pastorRef?.status === 'enviado' && pastorRef.form_data && (
                 <div className="mt-2 space-y-1">
                   {(pastorRef.form_data as Record<string, string>).conduta_menores === 'tem_preocupacao' && (
@@ -914,7 +934,11 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                 <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${amigoRef?.status === 'enviado' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
                   {amigoRef?.status === 'enviado' ? 'Enviado' : 'Pendente'}
                 </span>
-                {amigoPendente && ['enviado', 'em_analise'].includes(app.status) && <CopiarLinkAmigoButton slug={slug} applicationId={id} />}
+                <TrocaInfo contact={amigoContact} />
+                {amigoPendente && canAskReference && (
+                  <QuemResponde staffApplicationId={id} organizationId={app.organization_id} slug={slug} tipo="amigo"
+                    contact={amigoContact} candidateName={nomeCandidato} canEdit={canManagePastorSkip} />
+                )}
                 {amigoRef?.status === 'enviado' && amigoRef.form_data && (
                   <div className="mt-2 space-y-1">
                     {(amigoRef.form_data as Record<string, string>).conduta_menores === 'tem_preocupacao' && (

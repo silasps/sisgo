@@ -5,7 +5,10 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { insertStageAdvance } from '@/lib/pipelineStageAdvance'
 import { getOrRegenerateToken } from '@/lib/inscricoes/resendLink'
-import { getOrCreateReferenceForm } from '@/lib/staff/referenceForms'
+import { getOrCreateReferenceForm, getPendingReferenceForm, getReferenceEmailContext, buildReferenceUrl } from '@/lib/staff/referenceForms'
+import { getReferenceContact, type StaffReferenceType } from '@/lib/staff/referenceContact'
+import { canReviewStaffApplication } from '@/lib/auth/unit-access'
+import { getRolePreview } from '@/lib/role-preview'
 import { seedDefaultBackgroundChecks, type SeededBackgroundCheck } from '@/lib/background-checks/defaults'
 import { requiresDocument } from '@/lib/background-checks/documents'
 import { assertCanEditStaffApplicationData, saveStaffApplicationFields } from '@/lib/staff/staffApplicationEdit'
@@ -168,6 +171,108 @@ export async function conferirReferencia(params: {
   revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${params.staffApplicationId}`)
   revalidatePath(`/${params.slug}/inscricoes`)
   return { ok: true }
+}
+
+type ReferenceParams = { staffApplicationId: string; organizationId: string; slug: string; tipo: StaffReferenceType }
+
+async function loadOpenApplication(params: ReferenceParams) {
+  if (params.tipo !== 'pastor' && params.tipo !== 'amigo') return null
+  const { data } = await createAdminClient().from('staff_applications')
+    .select('id, status, form_data, ministry_id, school_id')
+    .eq('id', params.staffApplicationId).eq('organization_id', params.organizationId)
+    .in('status', ['enviado', 'em_analise']).maybeSingle()
+  return data
+}
+const NOT_OPEN = 'Esta inscrição não está mais em análise.'
+
+async function sendReferenceEmail(
+  params: ReferenceParams, app: NonNullable<Awaited<ReturnType<typeof loadOpenApplication>>>,
+  to: string, link: { token: string; expiresAt: string },
+) {
+  const { sendReferenceRequestEmail } = await import('@/lib/email/sendReferenceRequestEmail')
+  const { contextLabel, replyTo } = await getReferenceEmailContext(createAdminClient(), params.organizationId, app)
+  const s2 = (app.form_data as { s2?: { nome?: string } } | null)?.s2
+  return sendReferenceRequestEmail({
+    to, recommenderRole: params.tipo, candidateName: s2?.nome || 'Obreiro', contextLabel,
+    formUrl: await buildReferenceUrl(params.slug, link.token), expiresAt: link.expiresAt,
+    replyTo, organizationId: params.organizationId,
+  }).catch(() => ({ success: false, error: undefined }))
+}
+
+// Link do pedido para mandar por WhatsApp etc. Mesmo acesso da tela: quem
+// analisa a inscrição.
+export async function copiarLinkReferencia(params: ReferenceParams): Promise<{ url: string } | { error: string }> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Entre de novo para continuar.' }
+  const { data: orgUsers } = await supabase.from('organization_users')
+    .select('organization_id, roles(name)').eq('user_id', user.id).eq('active', true)
+  const memberships = (orgUsers ?? []) as unknown as Array<{ organization_id: string | null; roles: { name: string } | null }>
+  const realRole = memberships.find(m => m.roles?.name === 'superadmin')?.roles?.name
+    ?? memberships.find(m => m.organization_id === params.organizationId)?.roles?.name ?? ''
+  const preview = await getRolePreview(realRole)
+  const app = await loadOpenApplication(params)
+  if (!app) return { error: NOT_OPEN }
+  if (!(await canReviewStaffApplication({ userId: user.id, orgId: params.organizationId, role: preview?.role ?? realRole, preview }, app.school_id, app.ministry_id))) {
+    return { error: 'Sem permissão.' }
+  }
+  const link = await getPendingReferenceForm(createAdminClient(), app.id, params.tipo)
+  if ('error' in link) return link
+  return { url: await buildReferenceUrl(params.slug, link.token) }
+}
+
+export async function reenviarEmailReferencia(params: ReferenceParams): Promise<{ email: string } | { error: string }> {
+  await assertDh(params.organizationId)
+  const app = await loadOpenApplication(params)
+  if (!app) return { error: NOT_OPEN }
+  const { email } = getReferenceContact(app.form_data, params.tipo)
+  if (!email) return { error: 'Falta o e-mail de quem vai responder.' }
+  const link = await getPendingReferenceForm(createAdminClient(), app.id, params.tipo)
+  if ('error' in link) return link
+  const sent = await sendReferenceEmail(params, app, email, link)
+  revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${app.id}`)
+  if (!sent.success) return { error: sent.error === 'quota_atingida' ? 'O limite de e-mails de hoje acabou. Copie o link e mande por WhatsApp.' : 'O e-mail não saiu. Confira o endereço ou copie o link.' }
+  return { email }
+}
+
+// Troca quem responde (ex.: a liderança da última escola no lugar do pastor):
+// link novo, o antigo deixa de valer, e o pedido sai para a nova pessoa. O que
+// o candidato informou continua na seção 4 (ver lib/staff/referenceContact).
+export async function trocarQuemResponde(params: ReferenceParams & { nome: string; email: string; telefone: string }): Promise<
+  { url: string; emailSent: boolean | null } | { error: string }
+> {
+  const userId = await assertDh(params.organizationId)
+  const nome = params.nome.trim()
+  const email = params.email.trim().toLowerCase()
+  if (!nome) return { error: 'Informe o nome de quem vai responder.' }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'E-mail inválido.' }
+  const app = await loadOpenApplication(params)
+  if (!app) return { error: NOT_OPEN }
+  const sb = createAdminClient()
+
+  const link = await getPendingReferenceForm(sb, app.id, params.tipo, true)
+  if ('error' in link) return link
+
+  const { data: authUser } = await sb.auth.admin.getUserById(userId)
+  const formData = (app.form_data as Record<string, unknown> | null) ?? {}
+  const { error } = await sb.from('staff_applications').update({
+    form_data: {
+      ...formData,
+      referencias: {
+        ...((formData.referencias as Record<string, unknown> | undefined) ?? {}),
+        [params.tipo]: {
+          nome, email, telefone: params.telefone.trim(),
+          por_nome: (authUser.user?.user_metadata?.full_name as string | undefined) ?? authUser.user?.email ?? null,
+          em: new Date().toISOString(),
+        },
+      },
+    },
+  }).eq('id', app.id)
+  if (error) return { error: 'Não foi possível salvar. Tente de novo.' }
+
+  const sent = email ? await sendReferenceEmail(params, app, email, link) : null
+  revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${app.id}`)
+  return { url: await buildReferenceUrl(params.slug, link.token), emailSent: sent ? sent.success : null }
 }
 
 export async function pularReferenciaPastor(params: {

@@ -2,7 +2,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { seedDefaultBackgroundChecks } from '@/lib/background-checks/defaults'
-import { getOrCreateReferenceForm, buildReferenceUrl } from '@/lib/staff/referenceForms'
+import { getOrCreateReferenceForm, buildReferenceUrl, getReferenceEmailContext } from '@/lib/staff/referenceForms'
 import { isFriendReferenceRequired } from '@/lib/staff/friendReference'
 import { basicImageSanity } from '@/lib/documents/basicImageSanity'
 import { classifyDocument, type DocumentKind } from '@/lib/documents/classifyDocument'
@@ -374,16 +374,7 @@ async function enviarPedidosDeReferencia(
   formData: Record<string, Record<string, string>>,
   friendRequired: boolean,
 ) {
-  const { data: org } = await sb.from('organizations').select('name, email').eq('id', organizationId).maybeSingle()
-  let contextLabel = org?.name ?? 'Organização'
-  if (appFull?.ministry_id) {
-    const { data: ministry } = await sb.from('ministries').select('name').eq('id', appFull.ministry_id).maybeSingle()
-    if (ministry?.name) contextLabel = ministry.name
-  } else if (appFull?.school_id) {
-    const { data: school } = await sb.from('schools').select('name').eq('id', appFull.school_id).maybeSingle()
-    if (school?.name) contextLabel = school.name
-  }
-  const replyTo = org?.email || 'noreply@sisgomission.com'
+  const { contextLabel, replyTo } = await getReferenceEmailContext(sb, organizationId, appFull)
   const candidateName = formData.s2?.nome || 'Obreiro'
   const { sendReferenceRequestEmail } = await import('@/lib/email/sendReferenceRequestEmail')
 

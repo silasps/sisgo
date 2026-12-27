@@ -157,7 +157,12 @@ assinatura fica como pendência na aprovação. Detalhes no
   (`organizations.staff_friend_reference_required`, migration 202, padrão
   ligado); desligada, não há campo, etapa nem pendência. O link também sai do
   fim do formulário do candidato ou do botão
-  "Copiar link do amigo" na seção Referências. Quem já estava aprovado não muda.
+  "Copiar link" na seção Referências. Quem já estava aprovado não muda.
+- **Trocar quem responde (2026-12-27):** enquanto não há resposta, o DH pode, na
+  seção Referências, trocar a pessoa do pastor ou do amigo (com atalho para a
+  liderança da última escola), reenviar o e-mail ou copiar o link. A troca gera
+  link novo (o antigo deixa de valer) e fica em `form_data.referencias`; o que
+  o candidato informou na seção 4 é preservado (`lib/staff/referenceContact.ts`).
 - **Conferência do DH (2026-12-26, migration 200):** a resposta do pastor e a
   do amigo só concluem a etapa depois do "OK, conferi a resposta" do DH, com
   consideração opcional (`reference_forms.reviewed_at/reviewed_by/review_notes`).
