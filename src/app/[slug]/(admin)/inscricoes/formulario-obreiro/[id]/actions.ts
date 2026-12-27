@@ -10,6 +10,7 @@ import { seedDefaultBackgroundChecks, type SeededBackgroundCheck } from '@/lib/b
 import { requiresDocument } from '@/lib/background-checks/documents'
 import { assertCanEditStaffApplicationData, saveStaffApplicationFields } from '@/lib/staff/staffApplicationEdit'
 import { SECTIONS } from './formSections'
+import { extractPfCertidaoFromPdf, shouldReadPfCode, certidaoUpdateFields } from '@/lib/background-checks/certidaoCode'
 
 async function assertCanManage(organizationId: string) {
   const supabase = await createClient()
@@ -454,6 +455,11 @@ export type CertidaoAnexada = {
   document_uploaded_at: string
   document_url: string | null
   document_thumb_url: string | null
+  // Atestado da PF em PDF: número lido do arquivo e as datas, se foram
+  // preenchidas a partir dele (ver lib/background-checks/certidaoCode).
+  document_code: string | null
+  issued_at: string | null
+  expires_at: string | null
 }
 
 function extForMime(mime: string) {
@@ -478,9 +484,14 @@ export async function enviarCertidaoAntecedentes(formData: FormData): Promise<{ 
 
   const sb = createAdminClient()
   const { data: check } = await sb.from('background_checks')
-    .select('id, document_path, document_thumb_path')
+    .select('id, check_type, issued_at, expires_at, document_path, document_thumb_path')
     .eq('id', checkId).eq('organization_id', organizationId).maybeSingle()
   if (!check) return { error: 'Verificação não encontrada.' }
+
+  // Número da certidão (e emissão/validade, se vazias) lido do próprio PDF.
+  const codeFields = shouldReadPfCode(check.check_type, file.type)
+    ? certidaoUpdateFields(await extractPfCertidaoFromPdf(new Uint8Array(await file.arrayBuffer())), check)
+    : { document_code: null as string | null }
 
   const stamp = Date.now()
   const base = `antecedentes/${organizationId}/${checkId}/${stamp}`
@@ -506,6 +517,7 @@ export async function enviarCertidaoAntecedentes(formData: FormData): Promise<{ 
     document_original_size: originalSize,
     document_uploaded_at: uploadedAt,
     document_uploaded_by: userId,
+    ...codeFields,
   }).eq('id', checkId).eq('organization_id', organizationId)
   if (updErr) {
     await sb.storage.from(CERTIDAO_BUCKET).remove([path, ...(thumbPath ? [thumbPath] : [])])
@@ -531,8 +543,24 @@ export async function enviarCertidaoAntecedentes(formData: FormData): Promise<{ 
       document_uploaded_at: uploadedAt,
       document_url: urlOf(path),
       document_thumb_url: urlOf(thumbPath),
+      document_code: codeFields.document_code || null,
+      issued_at: 'issued_at' in codeFields ? codeFields.issued_at ?? null : check.issued_at,
+      expires_at: 'expires_at' in codeFields ? codeFields.expires_at ?? null : check.expires_at,
     },
   }
+}
+
+// Número da certidão digitado pelo DH, quando não deu para ler do arquivo
+// (foto ou PDF escaneado) ou para corrigir. Vazio apaga.
+export async function salvarNumeroCertidao(params: { organizationId: string; checkId: string; code: string }): Promise<{ error: string } | { ok: true; code: string | null }> {
+  const code = params.code.replace(/\D/g, '')
+  if (code && (code.length < 6 || code.length > 20)) return { error: 'O número da certidão tem só algarismos (de 6 a 20).' }
+  try { await assertCanManage(params.organizationId) } catch { return { error: 'Você não tem permissão para editar antecedentes.' } }
+  const sb = createAdminClient()
+  const { error } = await sb.from('background_checks').update({ document_code: code || null })
+    .eq('id', params.checkId).eq('organization_id', params.organizationId)
+  if (error) return { error: 'Não foi possível salvar o número. Tente de novo.' }
+  return { ok: true, code: code || null }
 }
 
 // Link temporário da certidão (e da miniatura) para abrir na hora — usado

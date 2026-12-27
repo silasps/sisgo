@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { extractPfCertidaoFromStorage, shouldReadPfCode, certidaoUpdateFields } from './certidaoCode'
 
 export type SeededBackgroundCheck = {
   id: string
@@ -135,6 +136,11 @@ export async function seedDefaultBackgroundChecks(
     const thumb = s10[`${key}_miniatura`] as { path?: string } | undefined
     const row = created.find(c => c.check_type === checkType)
     if (!doc?.path || !row) continue
+    // Atestado da PF em PDF: já entra com o número (e a emissão/validade)
+    // lidos do arquivo, para o DH só copiar e validar.
+    const codeFields = shouldReadPfCode(checkType, doc.type)
+      ? certidaoUpdateFields(await extractPfCertidaoFromStorage(sb, doc.path), row)
+      : {}
     const { error: attachError } = await sb.from('background_checks').update({
       document_path: doc.path,
       document_thumb_path: thumb?.path ?? null,
@@ -144,12 +150,13 @@ export async function seedDefaultBackgroundChecks(
       document_uploaded_at: doc.uploaded_at ?? new Date().toISOString(),
       status: 'em_analise',
       notes: note,
+      ...codeFields,
     }).eq('id', row.id)
     if (attachError) {
       console.error('[background-checks] falha ao anexar a certidão do formulário', app.id, attachError.message)
       continue
     }
-    Object.assign(row, { status: 'em_analise', notes: note, document_path: doc.path })
+    Object.assign(row, { status: 'em_analise', notes: note, document_path: doc.path, ...codeFields })
   }
 
   // Sem o atestado e com pedido de ajuda: o que a pessoa contou fica na

@@ -3,13 +3,14 @@
 import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Loader2, Copy, Check, ExternalLink, Paperclip } from 'lucide-react'
+import { Loader2, ExternalLink, Paperclip } from 'lucide-react'
 import { usePendingAction } from '@/hooks/usePendingAction'
-import { updateBackgroundCheck, addBackgroundCheck, criarChecklistPadrao, enviarCertidaoAntecedentes, linkCertidaoAntecedentes } from './actions'
+import { updateBackgroundCheck, addBackgroundCheck, criarChecklistPadrao, enviarCertidaoAntecedentes, linkCertidaoAntecedentes, salvarNumeroCertidao } from './actions'
 import { defaultBackgroundCheckTypes } from '@/lib/background-checks/defaults'
 import { CHECK_TYPE_LABELS, checkTypeShortLabel, requiresDocument, formatFileSize, sortChecks } from '@/lib/background-checks/documents'
 import { prepareDocumentForUpload } from '@/lib/files/compressDocument'
 import { DocumentPreview } from '@/components/ui/DocumentPreview'
+import { CopyField } from '@/components/ui/CopyField'
 import { daysUntil, expiryUrgency, expiryLabel, EXPIRY_URGENCY_STYLE } from '@/lib/background-checks/expiry'
 import { formatCpf } from '@/lib/school/eventForm'
 
@@ -30,6 +31,7 @@ export type BackgroundCheck = {
   document_size?: number | null
   document_url?: string | null
   document_thumb_url?: string | null
+  document_code?: string | null // nº da certidão (migration 201)
 }
 
 const STATUS_OPTIONS = [
@@ -87,7 +89,7 @@ function consultaLinksFor(checkType: string, candidate: BackgroundCheckCandidate
   if (checkType === 'pf_federal') {
     return [
       { label: 'Emitir na PF', href: 'https://www.gov.br/pt-br/servicos/emitir-certidao-de-antecedentes-criminais' },
-      { label: 'Validar certidão', href: 'https://servicos.pf.gov.br/epol-sinic-publico/validar-cac/' },
+      { label: 'Validar certidão', href: PF_VALIDAR_URL },
     ]
   }
   // BNMP: a busca pede nome, nome da mãe, estado e município (do "Dados para
@@ -109,6 +111,8 @@ function consultaLinksFor(checkType: string, candidate: BackgroundCheckCandidate
 
 // Mensagem da PF "Dados (nome, nome da mãe ou data de nascimento) não conferem
 // com o CPF informado": ela confere com o cadastro do CPF na Receita.
+const PF_VALIDAR_URL = 'https://servicos.pf.gov.br/epol-sinic-publico/validar-cac/'
+
 const PF_DICA = 'Se a PF disser que os dados não conferem com o CPF: nome, nome da mãe e nascimento precisam estar iguais ao cadastro do CPF (como no RG). Se a página ficar parada, recarregue e tente de novo.'
 
 const BNMP_DICA = 'No resultado da pesquisa, use "Imprimir" e salve como PDF (ou tire uma foto da tela) e anexe aqui.'
@@ -149,38 +153,6 @@ function ConsultaLinks({ links }: { links: ConsultaLink[] }) {
         </a>
       ))}
     </span>
-  )
-}
-
-function CopyField({ label, display, copyValue }: { label: string; display: string | null; copyValue?: string | null }) {
-  const [copied, setCopied] = useState(false)
-  const value = copyValue ?? display
-  return (
-    <div className="flex flex-col gap-0.5 min-w-0">
-      <span className="text-[10px] uppercase tracking-wide text-gray-400">{label}</span>
-      {display ? (
-        <span className="flex items-center gap-1 min-w-0">
-          <span className="text-xs font-medium text-gray-800 truncate">{display}</span>
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(value ?? '')
-                setCopied(true)
-                setTimeout(() => setCopied(false), 1500)
-              } catch { /* navegador sem permissão de cópia */ }
-            }}
-            title={copied ? 'Copiado' : `Copiar ${label.toLowerCase()}`}
-            aria-label={`Copiar ${label.toLowerCase()}`}
-            className="shrink-0 p-0.5 rounded text-gray-400 hover:text-gray-700 hover:bg-gray-200"
-          >
-            {copied ? <Check className="size-3 text-green-600" aria-hidden /> : <Copy className="size-3" aria-hidden />}
-          </button>
-        </span>
-      ) : (
-        <span className="text-xs text-gray-400">não informado</span>
-      )}
-    </div>
   )
 }
 
@@ -253,6 +225,68 @@ type Props = {
   readOnly: boolean
 }
 
+// Nº do atestado da PF: lido do PDF ao anexar (lib/background-checks/
+// certidaoCode). Fica para copiar e colar no "Validar certidão". Foto ou PDF
+// escaneado não têm texto: aí o DH digita uma vez.
+function CertidaoCodeField({ code, readOnly, onSave }: {
+  code: string | null
+  readOnly: boolean
+  onSave: (value: string) => Promise<boolean>
+}) {
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState(code ?? '')
+  const [saving, startSaving] = useTransition()
+
+  if (editing || (!code && !readOnly)) {
+    return (
+      <div className="mt-2">
+        <span className="text-[10px] uppercase tracking-wide text-gray-400">Nº da certidão</span>
+        {!code && !editing && (
+          <span className="block text-[11px] text-gray-500">Não deu para ler do arquivo (foto ou PDF escaneado). Digite o número que aparece no canto da certidão.</span>
+        )}
+        <div className="mt-1 flex items-center gap-1.5">
+          <input
+            value={value}
+            onChange={e => setValue(e.target.value.replace(/\D/g, '').slice(0, 20))}
+            inputMode="numeric"
+            placeholder="Ex.: 238595812026"
+            aria-label="Número da certidão"
+            className="w-40 rounded-lg border border-gray-200 px-2 py-1.5 text-xs text-gray-700"
+          />
+          <button
+            type="button"
+            disabled={saving || !value}
+            onClick={() => startSaving(async () => { if (await onSave(value)) setEditing(false) })}
+            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:opacity-60"
+          >
+            {saving && <Loader2 className="size-3 animate-spin" aria-hidden />}
+            {saving ? 'Salvando…' : 'Salvar'}
+          </button>
+          {editing && (
+            <button type="button" onClick={() => { setEditing(false); setValue(code ?? '') }}
+              className="min-h-[32px] rounded-lg px-2 py-1.5 text-xs text-gray-500 hover:bg-gray-50">
+              Cancelar
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+  if (!code) return null
+  return (
+    <div className="mt-2 flex flex-wrap items-end gap-x-3 gap-y-1">
+      <CopyField label="Nº da certidão" display={code} />
+      <ConsultaLinks links={[{ label: 'Validar na PF', href: PF_VALIDAR_URL }]} />
+      {!readOnly && (
+        <button type="button" onClick={() => { setValue(code); setEditing(true) }}
+          className="text-[11px] text-gray-500 underline hover:text-gray-700">
+          corrigir
+        </button>
+      )}
+    </div>
+  )
+}
+
 function CheckRow({ check, candidate, organizationId, slug, staffApplicationId, readOnly }: {
   check: BackgroundCheck
   candidate?: BackgroundCheckCandidate
@@ -274,6 +308,7 @@ function CheckRow({ check, candidate, organizationId, slug, staffApplicationId, 
     url: check.document_url ?? null,
     thumbUrl: check.document_thumb_url ?? null,
   })
+  const [docCode, setDocCode] = useState(check.document_code || null)
   const [uploadStep, setUploadStep] = useState<null | 'reduzindo' | 'enviando'>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const { isPending, run } = usePendingAction()
@@ -303,6 +338,9 @@ function CheckRow({ check, candidate, organizationId, slug, staffApplicationId, 
       if ('error' in res) { toast.error(res.error); return }
       const d = res.document
       setDoc({ has: true, name: d.document_name, mime: d.document_mime, size: d.document_size, url: d.document_url, thumbUrl: d.document_thumb_url })
+      setDocCode(d.document_code)
+      if (d.issued_at && !issuedAt) setIssuedAt(d.issued_at)
+      if (d.expires_at && !expiresAt) setExpiresAt(d.expires_at)
       const reduced = prepared.originalSize > d.document_size
       toast.success(reduced
         ? `Certidão anexada (${formatFileSize(prepared.originalSize)} → ${formatFileSize(d.document_size)}).`
@@ -395,6 +433,18 @@ function CheckRow({ check, candidate, organizationId, slug, staffApplicationId, 
                 {doc.name && <span className="block truncate text-gray-500">{doc.name}{doc.size ? ` · ${formatFileSize(doc.size)}` : ''}</span>}
                 {(doc.url || doc.thumbUrl || !readOnly) && <span className="block text-gray-500">Clique na miniatura para ampliar.</span>}
               </p>
+            ) : null}
+            {doc.has && check.check_type === 'pf_federal' ? (
+              <CertidaoCodeField
+                code={docCode}
+                readOnly={readOnly}
+                onSave={async value => {
+                  const res = await salvarNumeroCertidao({ organizationId, checkId: check.id, code: value })
+                  if ('error' in res) { toast.error(res.error); return false }
+                  setDocCode(res.code)
+                  return true
+                }}
+              />
             ) : needsDoc && !readOnly ? (
               <p className={approvedWithoutDoc ? 'text-amber-800' : 'text-gray-600'}>
                 <span className="font-medium">{approvedWithoutDoc ? 'Aprovada sem a certidão anexada.' : 'Certidão obrigatória.'}</span>{' '}

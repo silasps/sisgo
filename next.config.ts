@@ -1,6 +1,10 @@
 import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
+  // unpdf (leitura do nº do atestado da PF, lib/background-checks/
+  // certidaoCode) roda no servidor direto do node_modules, sem passar pelo
+  // empacotamento do webpack. No navegador ele continua empacotado normal.
+  serverExternalPackages: ['unpdf'],
   eslint: {
     ignoreDuringBuilds: true,
   },

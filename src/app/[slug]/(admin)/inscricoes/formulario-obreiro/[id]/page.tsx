@@ -12,6 +12,7 @@ import { AvancarEtapaControl, AdvanceHistoryList } from '@/components/inscricoes
 import { DocumentPreviewGrid } from '@/components/inscricoes/DocumentPreviewGrid'
 import { IncompleteFormLinkCard } from '@/components/inscricoes/IncompleteFormLinkCard'
 import { getStageAdvances, resolveAdvancerNames } from '@/lib/pipelineStageAdvance'
+import { fillMissingPfCodes } from '@/lib/background-checks/certidaoCode'
 import BackgroundChecksSection from './BackgroundChecksSection'
 import { PastorReferenceGate } from './PastorReferenceGate'
 import { ConferirReferencia } from './ConferirReferencia'
@@ -424,7 +425,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
       .limit(1)
       .maybeSingle(),
     sb.from('background_checks')
-      .select('id, check_type, country, status, issued_at, expires_at, notes, flagged_concern, document_path, document_thumb_path, document_name, document_mime, document_size')
+      .select('id, check_type, country, status, issued_at, expires_at, notes, flagged_concern, document_path, document_thumb_path, document_name, document_mime, document_size, document_code')
       .eq('staff_application_id', id)
       .order('created_at', { ascending: true }),
     getStageAdvances(sb, 'obreiro', id),
@@ -535,6 +536,8 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
       return urls
     })(),
   ])
+  // Atestado da PF anexado antes da leitura automática: lê o número agora (uma vez).
+  if (canManageChecks && backgroundChecks?.length) await fillMissingPfCodes(sb, backgroundChecks)
   const checksForUi = (backgroundChecks ?? []).map(({ document_thumb_path, ...c }) => ({
     ...c,
     document_url: c.document_path ? checkUrls.get(c.document_path) ?? null : null,

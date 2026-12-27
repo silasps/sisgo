@@ -1,6 +1,7 @@
 import Link from '@/components/ui/PrefetchLink'
 import { AlertTriangle, ShieldAlert } from 'lucide-react'
 import { DocumentPreview } from '@/components/ui/DocumentPreview'
+import { CopyField } from '@/components/ui/CopyField'
 import { checkTypeShortLabel, missingCertidoes, formatFileSize, sortChecks } from '@/lib/background-checks/documents'
 import type { AntecedenteCheck } from '@/lib/background-checks/loadWithUrls'
 
@@ -84,6 +85,13 @@ export function AntecedentesCard({ checks, verificacaoHref, approved }: {
                   <p className="font-medium text-gray-800">{label}</p>
                   <p className="text-gray-500">{STATUS_LABEL[c.status] ?? c.status}{c.expires_at ? ` · válida até ${fmtDate(c.expires_at)}` : ''}</p>
                   {c.document_size ? <p className="text-gray-500">{formatFileSize(c.document_size)}</p> : null}
+                  {c.check_type === 'pf_federal' && c.document_code && (
+                    <div className="mt-1.5 flex flex-wrap items-end gap-x-3 gap-y-1">
+                      <CopyField label="Nº da certidão" display={c.document_code} />
+                      <a href="https://servicos.pf.gov.br/epol-sinic-publico/validar-cac/" target="_blank" rel="noopener noreferrer"
+                        className="text-xs text-blue-700 hover:underline">Validar na PF</a>
+                    </div>
+                  )}
                   <p className="mt-1 text-gray-500">Clique na miniatura para ampliar.</p>
                 </div>
               </li>
