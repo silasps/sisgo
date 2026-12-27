@@ -3,6 +3,9 @@
 // a liderança da última escola no lugar do pastor), a troca fica à parte, em
 // form_data.referencias[tipo], sem apagar a resposta do candidato.
 
+/** Situações em que o DH ainda pode pedir a recomendação ou trocar quem responde. */
+export const REFERENCE_OPEN_STATUSES = ['rascunho', 'enviado', 'pendente', 'em_analise']
+
 export type StaffReferenceType = 'pastor' | 'amigo'
 
 export type ReferenceSwap = { nome: string; email: string; telefone: string; por_nome: string | null; em: string }

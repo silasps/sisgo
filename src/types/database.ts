@@ -480,8 +480,10 @@ export type Database = {
           type: 'pastor' | 'amigo'; token: string; token_expires_at: string
           status: 'pendente' | 'enviado'; form_data: Json | null; created_at: string
           reviewed_at: string | null; reviewed_by: string | null; review_notes: string | null
+          previous_tokens: string[]; previous_answers: Json
         }
         Insert: {
+          previous_tokens?: string[]; previous_answers?: Json
           school_application_id?: string | null; staff_application_id?: string | null
           type: 'pastor' | 'amigo'
           token?: string; token_expires_at?: string

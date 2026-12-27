@@ -481,6 +481,8 @@ export const esDict: FormDict = {
   },
 
   ref: {
+    replaced_title: 'Ya no necesitas responder',
+    replaced_body: 'Esta solicitud de recomendación fue asignada a otra persona y este enlace ya no es válido. ¡Gracias por tu disposición a ayudar! Si crees que hubo un error, habla con quien te envió el enlace.',
     expired_title: 'Enlace vencido',
     expired_body: 'Este enlace de referencia ha vencido. Pídele al candidato que genere un nuevo enlace.',
     already_sent_title: 'Formulario ya enviado',

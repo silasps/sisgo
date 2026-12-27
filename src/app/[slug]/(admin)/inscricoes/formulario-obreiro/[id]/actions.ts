@@ -5,8 +5,8 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { insertStageAdvance } from '@/lib/pipelineStageAdvance'
 import { getOrRegenerateToken } from '@/lib/inscricoes/resendLink'
-import { getOrCreateReferenceForm, getPendingReferenceForm, getReferenceEmailContext, buildReferenceUrl } from '@/lib/staff/referenceForms'
-import { getReferenceContact, type StaffReferenceType } from '@/lib/staff/referenceContact'
+import { getOrCreateReferenceForm, getPendingReferenceForm, reassignReferenceForm, getReferenceEmailContext, buildReferenceUrl } from '@/lib/staff/referenceForms'
+import { getReferenceContact, REFERENCE_OPEN_STATUSES, type StaffReferenceType } from '@/lib/staff/referenceContact'
 import { canReviewStaffApplication } from '@/lib/auth/unit-access'
 import { getRolePreview } from '@/lib/role-preview'
 import { seedDefaultBackgroundChecks, type SeededBackgroundCheck } from '@/lib/background-checks/defaults'
@@ -178,12 +178,12 @@ type ReferenceParams = { staffApplicationId: string; organizationId: string; slu
 async function loadOpenApplication(params: ReferenceParams) {
   if (params.tipo !== 'pastor' && params.tipo !== 'amigo') return null
   const { data } = await createAdminClient().from('staff_applications')
-    .select('id, status, form_data, ministry_id, school_id')
+    .select('id, status, form_data, ministry_id, school_id, staff_interest_forms(full_name)')
     .eq('id', params.staffApplicationId).eq('organization_id', params.organizationId)
-    .in('status', ['enviado', 'em_analise']).maybeSingle()
+    .in('status', REFERENCE_OPEN_STATUSES).maybeSingle()
   return data
 }
-const NOT_OPEN = 'Esta inscrição não está mais em análise.'
+const NOT_OPEN = 'Esta inscrição já foi encerrada.'
 
 async function sendReferenceEmail(
   params: ReferenceParams, app: NonNullable<Awaited<ReturnType<typeof loadOpenApplication>>>,
@@ -192,8 +192,10 @@ async function sendReferenceEmail(
   const { sendReferenceRequestEmail } = await import('@/lib/email/sendReferenceRequestEmail')
   const { contextLabel, replyTo } = await getReferenceEmailContext(createAdminClient(), params.organizationId, app)
   const s2 = (app.form_data as { s2?: { nome?: string } } | null)?.s2
+  // No rascunho a pessoa pode ainda não ter preenchido o nome no formulário.
+  const preform = app.staff_interest_forms as unknown as { full_name: string | null } | null
   return sendReferenceRequestEmail({
-    to, recommenderRole: params.tipo, candidateName: s2?.nome || 'Obreiro', contextLabel,
+    to, recommenderRole: params.tipo, candidateName: s2?.nome || preform?.full_name || 'Obreiro', contextLabel,
     formUrl: await buildReferenceUrl(params.slug, link.token), expiresAt: link.expiresAt,
     replyTo, organizationId: params.organizationId,
   }).catch(() => ({ success: false, error: undefined }))
@@ -237,8 +239,9 @@ export async function reenviarEmailReferencia(params: ReferenceParams): Promise<
 
 // Troca quem responde (ex.: a liderança da última escola no lugar do pastor):
 // link novo, o antigo deixa de valer, e o pedido sai para a nova pessoa. O que
-// o candidato informou continua na seção 4 (ver lib/staff/referenceContact).
-export async function trocarQuemResponde(params: ReferenceParams & { nome: string; email: string; telefone: string }): Promise<
+// o candidato informou continua na seção 4 (ver lib/staff/referenceContact), e
+// uma resposta já recebida fica guardada como resposta anterior.
+export async function trocarQuemResponde(params: ReferenceParams & { nome: string; email: string; telefone: string; substituirResposta: boolean }): Promise<
   { url: string; emailSent: boolean | null } | { error: string }
 > {
   const userId = await assertDh(params.organizationId)
@@ -250,7 +253,9 @@ export async function trocarQuemResponde(params: ReferenceParams & { nome: strin
   if (!app) return { error: NOT_OPEN }
   const sb = createAdminClient()
 
-  const link = await getPendingReferenceForm(sb, app.id, params.tipo, true)
+  const link = await reassignReferenceForm(sb, app.id, params.tipo, {
+    currentName: getReferenceContact(app.form_data, params.tipo).nome, replaceAnswer: params.substituirResposta === true,
+  })
   if ('error' in link) return link
 
   const { data: authUser } = await sb.auth.admin.getUserById(userId)

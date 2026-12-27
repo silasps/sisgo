@@ -463,6 +463,8 @@ export interface FormDict {
   // ── Reference form ─────────────────────────────────────────────────────
   ref: {
     // Page-level (server component strings)
+    replaced_title: string
+    replaced_body: string
     expired_title: string
     expired_body: string
     already_sent_title: string

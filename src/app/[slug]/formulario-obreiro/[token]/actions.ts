@@ -2,7 +2,8 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { seedDefaultBackgroundChecks } from '@/lib/background-checks/defaults'
-import { getOrCreateReferenceForm, buildReferenceUrl, getReferenceEmailContext } from '@/lib/staff/referenceForms'
+import { getReferenceContact } from '@/lib/staff/referenceContact'
+import { getOrCreateReferenceForm, getPendingReferenceForm, buildReferenceUrl, getReferenceEmailContext } from '@/lib/staff/referenceForms'
 import { isFriendReferenceRequired } from '@/lib/staff/friendReference'
 import { basicImageSanity } from '@/lib/documents/basicImageSanity'
 import { classifyDocument, type DocumentKind } from '@/lib/documents/classifyDocument'
@@ -378,13 +379,15 @@ async function enviarPedidosDeReferencia(
   const candidateName = formData.s2?.nome || 'Obreiro'
   const { sendReferenceRequestEmail } = await import('@/lib/email/sendReferenceRequestEmail')
 
-  const s4 = formData.s4
-  if (s4?.pastor_email) {
-    const ref = await getOrCreateReferenceForm(sb, staffApplicationId, 'pastor')
-    if (ref.token) {
+  // Se o DH já trocou quem responde durante o rascunho, o pedido já saiu para a
+  // pessoa certa. E uma resposta que já chegou nunca é reaberta aqui.
+  const pastor = getReferenceContact(formData, 'pastor')
+  if (pastor.email && !pastor.swap) {
+    const ref = await getPendingReferenceForm(sb, staffApplicationId, 'pastor')
+    if ('token' in ref) {
       const url = await buildReferenceUrl(slug, ref.token)
       await sendReferenceRequestEmail({
-        to: s4.pastor_email,
+        to: pastor.email,
         recommenderRole: 'pastor',
         candidateName,
         contextLabel,
@@ -396,11 +399,12 @@ async function enviarPedidosDeReferencia(
     }
   }
 
-  if (friendRequired && s4?.amigo_email) {
-    const ref = await getOrCreateReferenceForm(sb, staffApplicationId, 'amigo')
-    if (ref.token) {
+  const amigo = getReferenceContact(formData, 'amigo')
+  if (friendRequired && amigo.email && !amigo.swap) {
+    const ref = await getPendingReferenceForm(sb, staffApplicationId, 'amigo')
+    if ('token' in ref) {
       await sendReferenceRequestEmail({
-        to: s4.amigo_email.trim(),
+        to: amigo.email,
         recommenderRole: 'amigo',
         candidateName,
         contextLabel,

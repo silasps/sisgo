@@ -481,6 +481,8 @@ export const ptDict: FormDict = {
   },
 
   ref: {
+    replaced_title: 'Você não precisa mais responder',
+    replaced_body: 'Este pedido de recomendação foi passado para outra pessoa, e este link não vale mais. Obrigado pela disposição em ajudar! Se achar que houve um engano, fale com quem enviou o link para você.',
     expired_title: 'Link expirado',
     expired_body: 'Este link de referência expirou. Peça ao candidato que gere um novo link.',
     already_sent_title: 'Formulário já enviado',

@@ -3,8 +3,9 @@ import { shareMetadata, getShareOrg } from '@/lib/shareMetadata'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { FormularioReferencia } from './FormularioReferencia'
-import { CheckCircle2 } from 'lucide-react'
+import { CheckCircle2, UserCheck } from 'lucide-react'
 import { normalizeLang, getFormDict } from '@/lib/i18n/forms'
+import { findReplacedReference } from '@/lib/staff/referenceForms'
 import { orgShortName } from '@/lib/orgShortName'
 
 type Props = {
@@ -57,7 +58,22 @@ export default async function ReferenciaPage({ params, searchParams }: Props) {
     .eq('token', token)
     .single()
 
-  if (!ref) notFound()
+  if (!ref) {
+    const replaced = await findReplacedReference(sb, token)
+    if (!replaced) notFound()
+    const { data: org } = await sb.from('organizations').select('slug, active, name').eq('id', replaced.organizationId).single()
+    if (!org?.active || org.slug !== slug) notFound()
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6">
+        <div className="bg-white rounded-2xl shadow p-10 max-w-md text-center">
+          <UserCheck className="size-12 mx-auto mb-4 text-indigo-500" />
+          <h1 className="text-xl font-bold text-gray-900 mb-2">{d.ref.replaced_title}</h1>
+          <p className="text-gray-600 text-sm">{d.ref.replaced_body}</p>
+          <p className="text-gray-500 text-xs mt-6">{orgShortName(org.name, d.ref.org_label)}</p>
+        </div>
+      </div>
+    )
+  }
 
   const schoolApp = ref.school_applications as unknown as {
     id: string

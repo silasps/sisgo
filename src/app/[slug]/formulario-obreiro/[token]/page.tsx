@@ -79,7 +79,9 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
   const preform = app.staff_interest_forms as unknown as {
     full_name?: string; email?: string; phone?: string; language?: string
   } | null
-  const formData = (app.form_data as Record<string, unknown>) ?? {}
+  const formData = { ...((app.form_data as Record<string, unknown>) ?? {}) }
+  // Quem o DH escolheu para recomendar é assunto do DH, não vai para a tela.
+  delete formData.referencias
   const prefillFromForm = (formData.prefill as Record<string, string | undefined>) ?? {}
 
   // Documentos já enviados em visitas anteriores ficam salvos como

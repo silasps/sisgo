@@ -481,6 +481,8 @@ export const enDict: FormDict = {
   },
 
   ref: {
+    replaced_title: 'You no longer need to respond',
+    replaced_body: 'This recommendation request has been passed to someone else, and this link is no longer valid. Thank you for being willing to help! If you think this is a mistake, please contact whoever sent you the link.',
     expired_title: 'Link expired',
     expired_body: 'This reference link has expired. Please ask the applicant to generate a new link.',
     already_sent_title: 'Form already submitted',

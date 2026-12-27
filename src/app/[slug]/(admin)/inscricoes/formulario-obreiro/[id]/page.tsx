@@ -18,7 +18,8 @@ import { PastorReferenceGate } from './PastorReferenceGate'
 import { answerLabel } from '@/lib/inscricoes/answerLabel'
 import { ConferirReferencia } from './ConferirReferencia'
 import { QuemResponde } from './QuemResponde'
-import { getRecentLeader, getReferenceContact, type ReferenceContact } from '@/lib/staff/referenceContact'
+import { RespostasAnteriores } from './RespostasAnteriores'
+import { getRecentLeader, getReferenceContact, REFERENCE_OPEN_STATUSES, type ReferenceContact } from '@/lib/staff/referenceContact'
 import { ResponsavelReferenceGate } from './ResponsavelReferenceGate'
 import { HospedagemHandoffCard } from './HospedagemHandoffCard'
 import { HospedagemSolicitacaoCard } from './HospedagemSolicitacaoCard'
@@ -424,7 +425,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
         })
     ),
     sb.from('reference_forms')
-      .select('type, status, form_data, reviewed_at, reviewed_by, review_notes')
+      .select('type, status, form_data, reviewed_at, reviewed_by, review_notes, previous_answers')
       .eq('staff_application_id', id)
       .order('created_at', { ascending: true }),
     (async () => {
@@ -592,7 +593,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   // Pastor pendente (mesmo nunca solicitado) também mostra a seção: é lá que o DH registra o "pular etapa".
   const pastorPendente = pastorRef?.status !== 'enviado' && !app.pastor_reference_skip_reason && !['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
   const amigoPendente = amigoRequired && amigoRef?.status !== 'enviado' && !['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
-  const canAskReference = ['enviado', 'em_analise'].includes(app.status)
+  const canAskReference = REFERENCE_OPEN_STATUSES.includes(app.status)
   const pastorContact = getReferenceContact(formData, 'pastor')
   const amigoContact = getReferenceContact(formData, 'amigo')
   const showReferencias = !!(amigoPendente || pastorRef || amigoRef || liderancaRef || app.pastor_reference_skip_reason || responsavelRef || isMinorCandidate || pastorPendente)
@@ -872,9 +873,9 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                 {pastorRef?.status === 'enviado' ? 'Enviado' : 'Pendente'}
               </span>
               <TrocaInfo contact={pastorContact} />
-              {pastorPendente && canAskReference && (
+              {canAskReference && (pastorPendente || pastorRef?.status === 'enviado') && (
                 <QuemResponde staffApplicationId={id} organizationId={app.organization_id} slug={slug} tipo="pastor"
-                  contact={pastorContact} suggestion={getRecentLeader(formData)} candidateName={nomeCandidato} canEdit={canManagePastorSkip} />
+                  contact={pastorContact} suggestion={getRecentLeader(formData)} candidateName={nomeCandidato} canEdit={canManagePastorSkip} answered={pastorRef?.status === 'enviado'} />
               )}
               {pastorRef?.status === 'enviado' && pastorRef.form_data && (
                 <div className="mt-2 space-y-1">
@@ -897,6 +898,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                   canReview={canManagePastorSkip}
                 />
               )}
+              <RespostasAnteriores tipo="pastor" answers={pastorRef?.previous_answers} />
               <PastorReferenceGate
                 staffApplicationId={id}
                 organizationId={app.organization_id}
@@ -935,9 +937,9 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                   {amigoRef?.status === 'enviado' ? 'Enviado' : 'Pendente'}
                 </span>
                 <TrocaInfo contact={amigoContact} />
-                {amigoPendente && canAskReference && (
+                {canAskReference && (amigoPendente || amigoRef?.status === 'enviado') && (
                   <QuemResponde staffApplicationId={id} organizationId={app.organization_id} slug={slug} tipo="amigo"
-                    contact={amigoContact} candidateName={nomeCandidato} canEdit={canManagePastorSkip} />
+                    contact={amigoContact} candidateName={nomeCandidato} canEdit={canManagePastorSkip} answered={amigoRef?.status === 'enviado'} />
                 )}
                 {amigoRef?.status === 'enviado' && amigoRef.form_data && (
                   <div className="mt-2 space-y-1">
@@ -960,6 +962,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                     canReview={canManagePastorSkip}
                   />
                 )}
+                <RespostasAnteriores tipo="amigo" answers={amigoRef?.previous_answers} />
               </div>
             )}
             {(responsavelRef || isMinorCandidate) && (

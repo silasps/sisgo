@@ -13,7 +13,7 @@ type Message = { kind: 'ok' | 'erro'; text: string }
 
 // Recomendação ainda sem resposta: quem vai responder, trocar a pessoa,
 // reenviar o e-mail e pegar o link para mandar por outro meio.
-export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, contact, suggestion, candidateName, canEdit }: {
+export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, contact, suggestion, candidateName, canEdit, answered = false }: {
   staffApplicationId: string
   organizationId: string
   slug: string
@@ -24,6 +24,8 @@ export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, c
   candidateName: string
   /** Trocar e reenviar: DH. Copiar o link: quem analisa a inscrição. */
   canEdit: boolean
+  /** Já respondeu: só dá para trocar, e a resposta fica guardada. */
+  answered?: boolean
 }) {
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState({ nome: '', email: '', telefone: '' })
@@ -65,7 +67,7 @@ export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, c
     e.preventDefault()
     const telefone = String(new FormData(e.currentTarget).get('telefone') ?? '')
     run('trocar', async () => {
-      const r = await trocarQuemResponde({ ...params, nome: form.nome, email: form.email, telefone })
+      const r = await trocarQuemResponde({ ...params, nome: form.nome, email: form.email, telefone, substituirResposta: answered })
       if ('error' in r) return setMessage({ kind: 'erro', text: r.error })
       setUrl(r.url)
       setEditing(false)
@@ -82,7 +84,7 @@ export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, c
   return (
     <div className="mt-2 space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
       <div className="text-sm">
-        <p className="text-xs font-medium text-gray-500">Quem vai responder</p>
+        <p className="text-xs font-medium text-gray-500">{answered ? 'Quem respondeu' : 'Quem vai responder'}</p>
         <p className="font-medium text-gray-900">{contact.nome || 'Ainda não informado'}</p>
         {(contact.email || contact.telefone) && (
           <p className="break-words text-xs text-gray-600">{[contact.email, contact.telefone].filter(Boolean).join(' · ')}</p>
@@ -97,15 +99,17 @@ export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, c
               <UserPen className="size-3.5" /> {contact.nome ? 'Trocar quem responde' : 'Informar quem responde'}
             </button>
           )}
-          {canEdit && contact.email && (
+          {canEdit && !answered && contact.email && (
             <button type="button" disabled={isPending} onClick={reenviar} className={BTN}>
               <Mail className="size-3.5" /> {isPending && running === 'email' ? 'Enviando…' : 'Reenviar e-mail'}
             </button>
           )}
-          <button type="button" disabled={isPending} onClick={copiar} className={BTN}>
-            <Copy className="size-3.5" /> {isPending && running === 'link' ? 'Gerando…' : 'Copiar link'}
-          </button>
-          {whatsapp && (
+          {!answered && (
+            <button type="button" disabled={isPending} onClick={copiar} className={BTN}>
+              <Copy className="size-3.5" /> {isPending && running === 'link' ? 'Gerando…' : 'Copiar link'}
+            </button>
+          )}
+          {!answered && whatsapp && (
             <a href={whatsapp} target="_blank" rel="noopener noreferrer" className={BTN}>
               <MessageCircle className="size-3.5 text-green-700" /> Mandar no WhatsApp
             </a>
@@ -115,6 +119,11 @@ export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, c
 
       {editing && (
         <form onSubmit={trocar} className="space-y-3 border-t border-gray-200 pt-3">
+          {answered && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Esta recomendação já foi respondida. Ao trocar, a etapa volta a ficar pendente até a nova pessoa responder e o DH conferir. A resposta atual continua guardada aqui na tela.
+            </p>
+          )}
           {suggestion && (
             <button type="button" className={BTN} disabled={isPending}
               onClick={() => { setForm({ nome: suggestion.nome, email: suggestion.email, telefone: suggestion.telefone }); setPhoneKey(k => k + 1) }}>
@@ -132,7 +141,7 @@ export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, c
               label="Telefone / WhatsApp" optionalLabel="(opcional)" defaultPhone={form.telefone} />
           </div>
           <p className="text-xs text-gray-600">
-            {contact.nome ? `O link que ${contact.nome} recebeu deixa de valer. ` : ''}Sem e-mail, você manda o link por outro meio.
+            {contact.nome && !answered ? `Quem abrir o link que ${contact.nome} recebeu vai ver que não precisa mais responder. ` : ''}Sem e-mail, você manda o link por outro meio.
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={isPending || !form.nome.trim()}
@@ -147,7 +156,7 @@ export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, c
       <div aria-live="polite">
         {message && <p className={`text-xs font-medium ${message.kind === 'ok' ? 'text-emerald-700' : 'text-red-700'}`}>{message.text}</p>}
       </div>
-      {url && !editing && (
+      {url && !editing && !answered && (
         <input readOnly value={url} aria-label="Link da recomendação" onFocus={e => e.target.select()}
           className="block w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-600" />
       )}
