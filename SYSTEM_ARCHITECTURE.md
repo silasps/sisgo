@@ -332,7 +332,7 @@ ligado e nenhuma policy.
 | Mobile | Capacitor 8 (Android + iOS, push nativo, biometria) |
 | Push | Firebase Admin (FCM) + tokens em `push_tokens` |
 | E-mail | Brevo via API REST v3 (`fetch` direto, sem lib — não é SMTP/Nodemailer) |
-| Pagamentos | Asaas · Mercado Pago · PagBank (PIX) — `src/lib/payments/` |
+| Pagamentos | Asaas · Mercado Pago · PagBank · Efí (PIX) · Stripe · PayPal (página da plataforma) — `src/lib/payments/` |
 | IoT | Shelly Cloud Control API v2 (lavanderia) — `src/lib/laundry/` |
 | QR / Códigos | qrcode (carteirinha digital) · barcode-detector (estoque) |
 | Deploy | Vercel (deploy automático a cada push na `main`) |
@@ -1543,6 +1543,10 @@ alunos (escola e seminário; evento não) leem até o fim e assinam.
 - **Configurações → Documentos e termos** (`/configuracoes/documentos`, gestão):
   rascunho → publicar → nova versão. Texto com `[confirmar]` não publica.
 - **Comprovante:** `/meus-documentos/<assinatura>`, para a própria pessoa e a gestão.
+- **Link de conferência** (migration 205, `org_document_reviews`):
+  `/conferencia/<token>`, sem login, 30 dias. A liderança lê só as versões
+  publicadas e responde "está certo" ou "precisa mudar"; não é assinatura. Criado
+  e respondido em Configurações → Documentos e termos.
 - Substitui o texto "Regras e valores" (`organizations.institution_rules_text`,
   coluna sem uso).
 - **Carga inicial:** `scripts/seed-org-documents/run.mjs` (simulação; `--confirm`
@@ -1641,8 +1645,16 @@ própria**: não aparece em Escolas nem nos resumos de escola do Início.
   - A equipe usa "Oferecer vaga"; ninguém da fila é aceito sem a vaga ter
     sido oferecida antes.
 - **Pagamento:** quem escolhe é o organizador.
-  - Pix automático pelo Asaas se a base tiver gateway; senão, Pix manual com
-    comprovante.
+  - Automático pela plataforma da base (Configurações → Pagamento automático
+    nas inscrições); sem plataforma pronta, Pix manual com comprovante.
+  - Plataformas e campos de cada uma: `src/lib/payments/providers.ts`;
+    chamadas de API: `src/lib/payments/gateway.ts`. Plataforma nova = uma
+    entrada no catálogo + os casos no gateway, sem migration (206).
+  - Asaas, Mercado Pago, PagBank e Efí mostram o QR no formulário; Stripe e
+    PayPal levam à página deles e voltam com `?pagamento=1`.
+  - O webhook (`?provider=`) só aponta a cobrança; quem confirma é a consulta à
+    plataforma onde ela foi gerada. As credenciais ficam por plataforma em
+    `school_payment_settings.credentials`, só para o service role.
   - **Conferência do comprovante** (`src/lib/payments/receiptCheck.ts` +
     `components/forms/useReceiptCheck.ts`):
     - roda no aparelho da pessoa, de graça: PDF com `unpdf`, imagem ou PDF

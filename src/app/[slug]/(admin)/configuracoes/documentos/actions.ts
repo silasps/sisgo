@@ -1,6 +1,6 @@
 'use server'
 
-import { randomUUID } from 'crypto'
+import { randomBytes, randomUUID } from 'crypto'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import {
@@ -8,6 +8,7 @@ import {
   type DocAudience, type DocFormat, type DocSection,
 } from '@/lib/org-documents/catalog'
 import { contentHash, fileHash } from '@/lib/org-documents/sign'
+import { REVIEW_DAYS } from '@/lib/org-documents/review'
 import { requireDocumentManager } from './auth'
 
 type Result = { ok: true } | { error: string }
@@ -212,4 +213,25 @@ export async function arquivarDocumento(slug: string, documentId: string, archiv
   await ctx.db.from('org_documents').update({ archived_at: archive ? new Date().toISOString() : null, updated_at: new Date().toISOString() })
     .eq('id', documentId).eq('organization_id', ctx.orgId)
   revalidatePath(`/${slug}`, 'layout')
+}
+
+/** Link para alguém da liderança ler os documentos publicados e responder. */
+export async function criarConferencia(slug: string, fd: FormData) {
+  const ctx = await requireDocumentManager(slug)
+  const reviewer = String(fd.get('reviewer') ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)
+  if (!ctx || !reviewer) return
+  const { error } = await ctx.db.from('org_document_reviews').insert({
+    organization_id: ctx.orgId, token: randomBytes(24).toString('hex'), reviewer_name: reviewer,
+    expires_at: new Date(Date.now() + REVIEW_DAYS * 86_400_000).toISOString(), created_by: ctx.userId,
+  })
+  if (error) throw new Error('Não foi possível criar o link.')
+  refresh(slug)
+}
+
+export async function cancelarConferencia(slug: string, id: string) {
+  const ctx = await requireDocumentManager(slug)
+  if (!ctx) return
+  const { error } = await ctx.db.from('org_document_reviews').delete().eq('id', id).eq('organization_id', ctx.orgId)
+  if (error) throw new Error('Não foi possível excluir o link.')
+  refresh(slug)
 }

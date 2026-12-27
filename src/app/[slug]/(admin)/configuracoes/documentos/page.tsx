@@ -9,10 +9,11 @@ import { computeCoverage, getAudiencePeople, getOrgSignatures } from '@/lib/org-
 import { validVersionIds } from '@/lib/org-documents/pending'
 import { requireDocumentManager } from './auth'
 import { criarDocumento } from './actions'
+import { ReviewLinks, type ReviewRow } from './ReviewLinks'
 
 type Props = { params: Promise<{ slug: string }> }
 type DocRow = { id: string; kind: string; title: string; summary: string | null; audience: DocAudience[]; requires_signature: boolean; current_version_id: string | null; archived_at: string | null }
-type VersionRow = { id: string; document_id: string; version: number; status: string; requires_resign: boolean }
+type VersionRow = { id: string; document_id: string; version: number; title: string; status: string; requires_resign: boolean }
 
 export default async function DocumentosPage({ params }: Props) {
   const { slug } = await params
@@ -20,12 +21,13 @@ export default async function DocumentosPage({ params }: Props) {
   if (!ctx) notFound()
   const { db, orgId } = ctx
 
-  const [{ data: docData }, { data: versionData }, people, signatures] = await Promise.all([
+  const [{ data: docData }, { data: versionData }, people, signatures, { data: reviews }] = await Promise.all([
     db.from('org_documents').select('id, kind, title, summary, audience, requires_signature, current_version_id, archived_at')
       .eq('organization_id', orgId).order('position').order('created_at'),
-    db.from('org_document_versions').select('id, document_id, version, status, requires_resign').eq('organization_id', orgId),
+    db.from('org_document_versions').select('id, document_id, version, title, status, requires_resign').eq('organization_id', orgId),
     getAudiencePeople(db, orgId),
     getOrgSignatures(db, orgId),
+    db.from('org_document_reviews').select('id, token, reviewer_name, answers, expires_at').eq('organization_id', orgId).order('created_at', { ascending: false }),
   ])
   const docs = (docData ?? []) as DocRow[]
   const versions = (versionData ?? []) as VersionRow[]
@@ -76,6 +78,11 @@ export default async function DocumentosPage({ params }: Props) {
               )
             })}
           </ul>
+        )}
+
+        {active.some(d => d.current_version_id) && (
+          <ReviewLinks slug={slug} reviews={(reviews ?? []) as ReviewRow[]} versions={versions}
+            currentIds={active.flatMap(d => d.current_version_id ?? [])} />
         )}
 
         <section>
