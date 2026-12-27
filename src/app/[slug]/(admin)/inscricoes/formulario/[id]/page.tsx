@@ -27,6 +27,7 @@ import { resolveFormConfig, type FormConfig } from '@/lib/school/formConfig'
 import { formatBRL } from '@/lib/school/lodgingPrice'
 import { eventMembers, readEventData, type EventFormData } from '@/lib/school/eventForm'
 import { RefreshOnFocus } from '@/components/ui/RefreshOnFocus'
+import { answerLabel } from '@/lib/inscricoes/answerLabel'
 import { SECTIONS, type FormField } from './formSections'
 import { EditableFormSection } from '@/components/inscricoes/EditableFormSection'
 import { getSchoolApplicationEditAccess } from '@/lib/school/schoolApplicationEdit'
@@ -616,7 +617,7 @@ export default async function FormularioViewerPage({ params }: Props) {
                   save={editarSecaoAluno.bind(null, { slug, organizationId: app.organization_id, applicationId: id, sectionKey })}>
                   <div className="mt-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6">
                     {shownFields.map(f => (
-                      <FieldRow key={f.key} label={f.label} value={f.valueLabels?.[data[f.key]] ?? data[f.key]} type={f.type} />
+                      <FieldRow key={f.key} label={f.label} value={f.valueLabels?.[data[f.key]] ?? answerLabel(data[f.key], f.options)} type={f.type} />
                     ))}
                   </div>
                 </EditableFormSection>
