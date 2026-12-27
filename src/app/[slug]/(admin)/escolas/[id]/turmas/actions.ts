@@ -79,4 +79,5 @@ export async function atualizarSituacaoParticipante(formData: FormData) {
   await db.from('class_students').update({ status }).eq('id', classStudentId)
   revalidatePath(`/${slug}/escolas/${schoolId}/alunos`)
   revalidatePath(`/${slug}/escolas/${schoolId}/turmas/${row.class_id}/alunos`)
+  revalidatePath(`/${slug}/eventos/${row.class_id}/participantes`)
 }

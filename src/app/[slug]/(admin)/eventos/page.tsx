@@ -6,8 +6,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 import { isManagementRole } from '@/lib/auth/permissions'
 import { getMySchools } from '@/lib/auth/unit-access'
-import { canCreateSchool } from '@/lib/auth/school-access'
 import { eventLinks, listHubEvents } from '@/lib/events/eventHub'
+import { canCreateEvent, eventLinkLabels } from '@/lib/events/eventOwnership'
 import { eventDatesLabel } from '@/lib/events/tickets'
 
 type Props = {
@@ -33,17 +33,28 @@ export default async function EventosPage({ params, searchParams }: Props) {
   const [events, mySchools, canCreate] = await Promise.all([
     listHubEvents(db, ctx),
     isManagement ? Promise.resolve(null) : getMySchools(ctx),
-    canCreateSchool(supabase, user.id, org.id, role),
+    canCreateEvent(supabase, ctx),
   ])
 
   // Todos os eventos cadastrados (inclusive sem edição marcada ou já
   // passados): evento é área própria e não aparece mais em Escolas, então
   // é daqui que se chega a ele.
-  let unitsQuery = db.from('schools').select('id, name, active, school_classes(id, starts_at, active)')
+  let unitsQuery = db.from('schools').select('id, name, active, event_ministry_id, event_school_id, event_class_id, school_classes(id, starts_at, active)')
     .eq('organization_id', org.id).eq('school_type', 'evento').order('name')
   if (mySchools) unitsQuery = unitsQuery.in('id', mySchools.map(s => s.id).concat('00000000-0000-0000-0000-000000000000'))
   const { data: unitRows } = await unitsQuery
-  const units = ((unitRows ?? []) as unknown as { id: string; name: string; active: boolean; school_classes: { id: string; starts_at: string | null; active: boolean }[] }[])
+  const units = ((unitRows ?? []) as unknown as {
+    id: string; name: string; active: boolean
+    event_ministry_id: string | null; event_school_id: string | null; event_class_id: string | null
+    school_classes: { id: string; starts_at: string | null; active: boolean }[]
+  }[])
+  // "Organizado por … · Ligado a …" de cada evento (lib/events/eventOwnership.ts).
+  const linkLabels = await eventLinkLabels(db, units)
+  // Evento cadastrado abre a edição mais recente (ativa primeiro); sem edição, a tela de criar uma.
+  const unitHref = (u: (typeof units)[number]) => {
+    const latest = [...u.school_classes].sort((a, b) => Number(b.active) - Number(a.active) || (b.starts_at ?? '').localeCompare(a.starts_at ?? ''))[0]
+    return latest ? `/${slug}/eventos/${latest.id}` : `/${slug}/escolas/${u.id}/turmas`
+  }
 
   if (events.length === 1 && todos !== '1') {
     const links = eventLinks(slug, events[0])
@@ -74,7 +85,7 @@ export default async function EventosPage({ params, searchParams }: Props) {
           <p className="text-sm text-gray-500 mt-1">Tudo de cada evento a um clique: inscrições, check-in, participantes e configuração.</p>
         </div>
         {canCreate && (
-          <Link href={`/${slug}/escolas/nova?tipo=evento`} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600">
+          <Link href={`/${slug}/eventos/novo`} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600">
             <Plus className="size-4" /> Novo evento
           </Link>
         )}
@@ -96,6 +107,7 @@ export default async function EventosPage({ params, searchParams }: Props) {
                   <div className="min-w-0">
                     <p className="font-semibold text-gray-900">{e.school_name === e.name ? e.name : `${e.school_name} — ${e.name}`}</p>
                     <p className="text-xs text-gray-500">{[eventDatesLabel(e.starts_at, e.ends_at), e.location].filter(Boolean).join(' · ') || 'Sem data definida'}</p>
+                    {linkLabels.get(e.school_id) && <p className="text-xs text-gray-500">{linkLabels.get(e.school_id)}</p>}
                   </div>
                   {e.canManage && (
                     <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${e.registrations_open ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
@@ -141,11 +153,14 @@ export default async function EventosPage({ params, searchParams }: Props) {
               const editions = u.school_classes.length
               return (
                 <li key={u.id}>
-                  <Link href={`/${slug}/escolas/${u.id}`} className="flex items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-gray-50">
+                  <Link href={unitHref(u)} className="flex items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-gray-50">
                     <span className="min-w-0">
                       <span className="font-medium text-gray-900">{u.name}</span>
                       {!u.active && <span className="ml-2 rounded-full bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-500">Inativo</span>}
-                      <span className="block text-xs text-gray-500">{editions === 0 ? 'Nenhuma edição ainda' : editions === 1 ? '1 edição' : `${editions} edições`}</span>
+                      <span className="block text-xs text-gray-500">
+                        {editions === 0 ? 'Nenhuma edição ainda' : editions === 1 ? '1 edição' : `${editions} edições`}
+                        {linkLabels.get(u.id) && <> · {linkLabels.get(u.id)}</>}
+                      </span>
                     </span>
                     <span className="shrink-0 text-xs font-semibold text-brand-600">Abrir →</span>
                   </Link>

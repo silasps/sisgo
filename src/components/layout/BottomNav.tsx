@@ -6,6 +6,7 @@ import { ICON_MAP } from './Sidebar'
 import { MoreHorizontal, X } from 'lucide-react'
 import { usePlatform, type Platform } from '@/hooks/usePlatform'
 import { useAllApps } from './all-apps-context'
+import { isNavActive, useActiveArea } from './active-area-context'
 
 export type BottomBarItem = {
   href: string
@@ -41,6 +42,7 @@ const tabPressStyles: Record<Platform, string> = {
 
 export function BottomNav({ items }: { items: BottomBarItem[] }) {
   const pathname = usePathname()
+  const area = useActiveArea()
   const platform = usePlatform()
   const { items: allItems, open: allAppsOpen, openAllApps, closeAllApps } = useAllApps()
 
@@ -99,9 +101,7 @@ export function BottomNav({ items }: { items: BottomBarItem[] }) {
             }
 
             const Icon = ICON_MAP[item.icon]
-            const active =
-              pathname === item.href ||
-              pathname.startsWith(item.href + '/')
+            const active = isNavActive(pathname, item.href, area)
 
             return (
               <Link
@@ -139,8 +139,7 @@ export function BottomNav({ items }: { items: BottomBarItem[] }) {
             {items.map((item) => {
               const active = item.isMore
                 ? allAppsOpen
-                : pathname === item.href ||
-                  pathname.startsWith(item.href + '/')
+                : isNavActive(pathname, item.href ?? '', area)
               return (
                 <div key={item.href ?? 'more'} className="flex-1 flex justify-center">
                   <div

@@ -99,7 +99,7 @@ type StudentRequestInfo = { opinion: string; opinionLabel: string; comment: stri
 type BackgroundCheckRow = { id: string; check_type: string; country: string | null; status: string; issued_at: string | null; expires_at: string | null; notes: string | null; flagged_concern: boolean; document_path?: string | null; document_name?: string | null; document_mime?: string | null; document_size?: number | null }
 
 type BgCheckSummary = { total: number; pendentes: number; reprovados: number; flagged: number; expirados: number }
-type RefEntry = { status: string; data: Record<string, string> | null }
+type RefEntry = { status: string; data: Record<string, string> | null; reviewed?: boolean }
 type RefSummary = { pastor: RefEntry | null; amigo: RefEntry | null }
 
 type HistoricoItem = {
@@ -1748,16 +1748,16 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       .filter(i => i.tipo === 'pre_inscricao' && i.applicationId)
       .map(i => i.applicationId as string)
 
-    type RefRow = { staff_application_id: string | null; school_application_id: string | null; type: string; status: string; form_data: Record<string, string> | null }
+    type RefRow = { staff_application_id: string | null; school_application_id: string | null; type: string; status: string; form_data: Record<string, string> | null; reviewed_at: string | null }
     const refByApp = new Map<string, RefSummary>()
 
     const [staffRefs, schoolRefs] = await Promise.all([
       staffRefIds.length > 0
-        ? sb.from('reference_forms').select('staff_application_id, school_application_id, type, status, form_data')
+        ? sb.from('reference_forms').select('staff_application_id, school_application_id, type, status, form_data, reviewed_at')
           .in('staff_application_id', staffRefIds).in('type', ['pastor', 'amigo'])
         : Promise.resolve({ data: [] as RefRow[] }),
       schoolRefIds.length > 0
-        ? sb.from('reference_forms').select('staff_application_id, school_application_id, type, status, form_data')
+        ? sb.from('reference_forms').select('staff_application_id, school_application_id, type, status, form_data, reviewed_at')
           .in('school_application_id', schoolRefIds).in('type', ['pastor', 'amigo'])
         : Promise.resolve({ data: [] as RefRow[] }),
     ])
@@ -1766,7 +1766,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       const appId = r.staff_application_id ?? r.school_application_id
       if (!appId || (r.type !== 'pastor' && r.type !== 'amigo')) continue
       const entry = refByApp.get(appId) ?? { pastor: null, amigo: null }
-      entry[r.type as 'pastor' | 'amigo'] = { status: r.status, data: r.form_data }
+      entry[r.type as 'pastor' | 'amigo'] = { status: r.status, data: r.form_data, reviewed: !!r.reviewed_at }
       refByApp.set(appId, entry)
     }
 

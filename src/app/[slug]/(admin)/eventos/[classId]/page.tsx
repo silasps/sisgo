@@ -1,12 +1,8 @@
-import { notFound, redirect } from 'next/navigation'
+import { notFound } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
 import { Ticket } from 'lucide-react'
-import { createClient } from '@/lib/supabase/server'
-import { createAdminClient } from '@/lib/supabase/admin'
-import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
-import { canAccessSchool } from '@/lib/auth/unit-access'
-import { canCheckInClass } from '@/lib/events/checkinAccess'
 import { eventLinks } from '@/lib/events/eventHub'
+import { loadEventArea } from '@/lib/events/eventArea'
 import { checkinDay, checkinModeFor, eventDatesLabel } from '@/lib/events/tickets'
 import { readEventData } from '@/lib/school/eventForm'
 import { applicationPeople } from '@/lib/students/classCapacity'
@@ -15,10 +11,17 @@ import type { FormConfig } from '@/lib/school/formConfig'
 import type { ReceiptCheck } from '@/lib/payments/receiptCheck'
 import { ContactButtons } from '@/components/inscricoes/ContactButtons'
 import { CopyEnrollLink } from './CopyEnrollLink'
-import { WorkspaceTabBar } from '@/components/layout/WorkspaceTabBar'
-import { classTabs } from '@/lib/classTabs'
 
-type Props = { params: Promise<{ slug: string; classId: string }> }
+type Props = { params: Promise<{ slug: string; classId: string }>; searchParams: Promise<{ situacao?: string }> }
+
+/** Filtro da lista pelos cartões do topo (?situacao=). */
+const FILTERS = {
+  analise: 'Em análise',
+  aprovadas: 'Aprovadas',
+  espera: 'Lista de espera',
+  pagamento: 'Pagamento a conferir',
+} as const
+type Filter = keyof typeof FILTERS
 
 type AppRow = {
   id: string
@@ -56,29 +59,21 @@ function section(fd: Record<string, unknown> | null, key: string): Record<string
 // pagamento), quem começou e não terminou (para a equipe ir atrás) e os
 // atalhos do evento — tudo o que antes ficava espalhado entre Inscrições,
 // Escolas → turma → Participantes e Check-in.
-export default async function EventoPainelPage({ params }: Props) {
+export default async function EventoPainelPage({ params, searchParams }: Props) {
   const { slug, classId } = await params
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) notFound()
-  const db = createAdminClient()
-  const { data: org } = await db.from('organizations').select('id').eq('slug', slug).maybeSingle()
-  if (!org) notFound()
-  const { role, preview } = await getCurrentOrganizationRole(supabase, user.id, org.id)
-  const ctx = { userId: user.id, orgId: org.id, role, preview }
+  const { situacao } = await searchParams
+  const filter: Filter | null = situacao && situacao in FILTERS ? situacao as Filter : null
+  // Acesso já conferido no layout (credenciador vai pro leitor).
+  const { db, user, orgId } = await loadEventArea(slug, classId)
+  const org = { id: orgId }
 
   const { data: turma } = await db.from('school_classes')
     .select('id, name, starts_at, ends_at, location, registrations_open, max_students, school_id, form_config, schools!inner(id, name, slug, organization_id, school_type, form_config)')
     .eq('id', classId).maybeSingle()
   const school = turma?.schools as unknown as { id: string; name: string; slug: string | null; organization_id: string; school_type: string; form_config: FormConfig | null } | undefined
   if (!turma || !school || school.organization_id !== org.id || school.school_type !== 'evento') notFound()
-  // Painel tem dados pessoais: só gestão e equipe da escola. Credenciador vai pro leitor.
-  if (!(await canAccessSchool(ctx, turma.school_id))) {
-    if (await canCheckInClass(db, ctx, classId)) redirect(`/${slug}/checkin/${classId}`)
-    notFound()
-  }
 
-  const links = eventLinks(slug, { id: classId, school_id: turma.school_id })
+  const links = eventLinks(slug, { id: classId })
   const enrollPath = `/${slug}/escola/${school.slug ?? school.id}/turma/${classId}/matricula`
   const day = checkinDay(checkinModeFor(school.form_config, turma.form_config as FormConfig | null), turma.starts_at)
 
@@ -141,33 +136,31 @@ export default async function EventoPainelPage({ params }: Props) {
   const espera = list.filter(i => i.waitlist).length
   const aguardando = list.filter(i => !!i.pagamento && i.pagamento.label !== 'Pago').length
 
-  const kpis: { label: string; value: string; hint?: string }[] = [
-    { label: 'Pessoas inscritas', value: String(peopleIn), hint: turma.max_students ? `de ${turma.max_students} vagas` : undefined },
-    { label: 'Em análise', value: String(emAnalise) },
-    { label: 'Aprovadas', value: String(aprovadas) },
-    ...(espera ? [{ label: 'Lista de espera', value: String(espera) }] : []),
-    ...(aguardando ? [{ label: 'Pagamento a conferir', value: String(aguardando) }] : []),
-    { label: 'Preenchendo agora', value: String(started.length), hint: 'começaram e não enviaram' },
-    { label: 'Check-in', value: `${checkins ?? 0}/${tickets ?? 0}`, hint: 'hoje / ingressos' },
+  // Cartão com número leva à lista (filtrada, na mesma tela) — sem número, não é link.
+  const ev = links.painel
+  const kpis: { label: string; value: string; hint?: string; href?: string; active?: boolean }[] = [
+    { label: 'Pessoas inscritas', value: String(peopleIn), hint: turma.max_students ? `de ${turma.max_students} vagas` : undefined, href: list.length ? `${ev}#inscricoes` : undefined, active: false },
+    { label: 'Em análise', value: String(emAnalise), href: emAnalise ? `${ev}?situacao=analise#inscricoes` : undefined, active: filter === 'analise' },
+    { label: 'Aprovadas', value: String(aprovadas), href: aprovadas ? `${ev}?situacao=aprovadas#inscricoes` : undefined, active: filter === 'aprovadas' },
+    ...(espera ? [{ label: 'Lista de espera', value: String(espera), href: `${ev}?situacao=espera#inscricoes`, active: filter === 'espera' }] : []),
+    ...(aguardando ? [{ label: 'Pagamento a conferir', value: String(aguardando), href: `${ev}?situacao=pagamento#inscricoes`, active: filter === 'pagamento' }] : []),
+    { label: 'Preenchendo agora', value: String(started.length), hint: 'começaram e não enviaram', href: started.length ? `${ev}#preenchendo` : undefined },
+    { label: 'Check-in', value: `${checkins ?? 0}/${tickets ?? 0}`, hint: 'hoje / ingressos', href: tickets ? links.checkin : undefined },
   ]
+  const shown = !filter ? list : list.filter(i =>
+    filter === 'analise' ? !i.approved && !i.waitlist
+    : filter === 'aprovadas' ? i.approved
+    : filter === 'espera' ? i.waitlist
+    : !!i.pagamento && i.pagamento.label !== 'Pago')
 
   return (
-    <>
-    {/* Mesmas abas da edição em Escolas (lib/classTabs): check-in,
-        participantes, formulário e configuração a um toque daqui. */}
-    <WorkspaceTabBar variant="sub" title={school.name === turma.name ? turma.name : `${school.name} — ${turma.name}`} tabs={classTabs(slug, turma.school_id, classId, 'evento')} />
     <main className="p-4 md:p-6 max-w-4xl mx-auto space-y-5">
-      <div>
-        <Link href={`/${slug}/eventos?todos=1`} className="text-xs text-gray-400 hover:text-gray-700">← Todos os eventos</Link>
-        <div className="mt-1 flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold text-gray-900">{school.name === turma.name ? turma.name : `${school.name} — ${turma.name}`}</h1>
-            <p className="text-sm text-gray-500">{[eventDatesLabel(turma.starts_at, turma.ends_at), turma.location].filter(Boolean).join(' · ') || 'Sem data definida'}</p>
-          </div>
-          <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${turma.registrations_open ? TONE.green : TONE.gray}`}>
-            {turma.registrations_open ? 'Inscrições abertas' : 'Inscrições fechadas'}
-          </span>
-        </div>
+      {/* Nome do evento e abas vêm do layout da área do evento. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-gray-500">{[eventDatesLabel(turma.starts_at, turma.ends_at), turma.location].filter(Boolean).join(' · ') || 'Sem data definida'}</p>
+        <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${turma.registrations_open ? TONE.green : TONE.gray}`}>
+          {turma.registrations_open ? 'Inscrições abertas' : 'Inscrições fechadas'}
+        </span>
       </div>
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -179,28 +172,46 @@ export default async function EventoPainelPage({ params }: Props) {
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {kpis.map(k => (
-          <div key={k.label} className="rounded-xl border border-gray-200 bg-white p-3">
-            <p className="text-xs text-gray-500">{k.label}</p>
-            <p className="text-2xl font-bold text-gray-900">{k.value}</p>
-            {k.hint && <p className="text-[11px] text-gray-400">{k.hint}</p>}
-          </div>
-        ))}
+        {kpis.map(k => {
+          const body = (
+            <>
+              <p className="text-xs text-gray-500">{k.label}</p>
+              <p className="text-2xl font-bold text-gray-900">{k.value}</p>
+              {k.hint && <p className="text-[11px] text-gray-400">{k.hint}</p>}
+            </>
+          )
+          return k.href ? (
+            <Link key={k.label} href={k.href} aria-current={k.active ? 'true' : undefined}
+              className={`block rounded-xl border bg-white p-3 transition-colors hover:border-brand-300 hover:bg-brand-50/40 ${k.active ? 'border-brand-400 ring-1 ring-brand-300' : 'border-gray-200'}`}>
+              {body}
+            </Link>
+          ) : (
+            <div key={k.label} className="rounded-xl border border-gray-200 bg-white p-3">{body}</div>
+          )
+        })}
       </div>
 
-      <section className="rounded-xl border border-gray-200 bg-white">
+      <section id="inscricoes" className="scroll-mt-4 rounded-xl border border-gray-200 bg-white">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-gray-100 px-4 py-3">
-          <h2 className="font-semibold text-gray-900">Inscrições enviadas ({list.length})</h2>
-          <p className="text-xs text-gray-500">Para aprovar, use &quot;Aprovar&quot; (abre em Inscrições).</p>
+          <h2 className="font-semibold text-gray-900">
+            {filter ? <>{FILTERS[filter]} ({shown.length} de {list.length})</> : <>Inscrições enviadas ({list.length})</>}
+          </h2>
+          {filter
+            ? <Link href={`${ev}#inscricoes`} className="text-xs font-semibold text-brand-600 hover:text-brand-800">Ver todas</Link>
+            : <p className="text-xs text-gray-500">Para aprovar, use &quot;Aprovar&quot; (abre em Inscrições).</p>}
         </div>
         {list.length === 0 ? (
           <p className="px-4 py-5 text-sm text-gray-500">
             Nenhuma inscrição enviada ainda.{' '}
             {turma.registrations_open ? 'Compartilhe o link de inscrição acima para começar a receber.' : 'As inscrições desta edição estão fechadas — abra em Configurar para receber.'}
           </p>
+        ) : shown.length === 0 ? (
+          <p className="px-4 py-5 text-sm text-gray-500">
+            Nenhuma inscrição nesta situação agora. <Link href={`${ev}#inscricoes`} className="font-semibold text-brand-600 hover:text-brand-800">Ver todas</Link>
+          </p>
         ) : (
           <ul className="divide-y divide-gray-100">
-            {list.map(i => (
+            {shown.map(i => (
               <li key={i.r.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-medium text-gray-900">{i.nome}</p>
@@ -228,7 +239,7 @@ export default async function EventoPainelPage({ params }: Props) {
         {discardedCount > 0 && <p className="border-t border-gray-100 px-4 py-2 text-xs text-gray-400">{discardedCount} descartada(s) ou recusada(s) não aparecem aqui.</p>}
       </section>
 
-      <section className="rounded-xl border border-gray-200 bg-white">
+      <section id="preenchendo" className="scroll-mt-4 rounded-xl border border-gray-200 bg-white">
         <div className="border-b border-gray-100 px-4 py-3">
           <h2 className="font-semibold text-gray-900">Começaram e ainda não enviaram ({started.length})</h2>
           <p className="text-xs text-gray-500">O que já preencheram fica guardado. Dá para chamar pelo contato que deixaram e ajudar a terminar.</p>
@@ -262,6 +273,5 @@ export default async function EventoPainelPage({ params }: Props) {
         )}
       </section>
     </main>
-    </>
   )
 }

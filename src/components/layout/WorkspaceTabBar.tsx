@@ -43,8 +43,13 @@ type Tab = { href: string; label: string; icon?: keyof typeof ICON_MAP; alsoMatc
  * com as abas da área. Uma aba pode apontar pra outra tela do sistema
  * (ex.: Inscrições já filtrada): reaproveita a tela em vez de duplicar.
  */
-export function WorkspaceTabBar({ tabs, variant = 'main', title }: { tabs: Tab[]; variant?: 'main' | 'sub'; title?: string }) {
+export function WorkspaceTabBar({ tabs, variant = 'main', title, hideUnder }: {
+  tabs: Tab[]; variant?: 'main' | 'sub'; title?: string
+  /** Some abaixo deste caminho (ex.: dentro da edição de um evento, que tem as abas dela). */
+  hideUnder?: string
+}) {
   const pathname = usePathname()
+  if (hideUnder && pathname.startsWith(hideUnder)) return null
 
   // Só um ganha o destaque: pega o href (próprio ou de alsoMatches) mais
   // específico (mais longo) que bate com o caminho atual — em vez de cada

@@ -87,8 +87,8 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
   // Rascunho: ou a pré-inscrição já mostra, ou é cadastro de obreiro já ativo (import).
   const apps = ((appRaw ?? []) as unknown as AppRaw[]).filter(a => a.status !== 'rascunho')
 
-  // Recomendação do pastor vale pras duas (a pré-inscrição pode já ter
-  // candidatura em rascunho com link de pastor gerado); antecedentes e
+  // Recomendações (pastor e amigo) valem pras duas (a pré-inscrição pode já ter
+  // candidatura em rascunho com link gerado); antecedentes e
   // hospedagem só pras candidaturas enviadas — igual a /inscricoes.
   const refAppIds = [
     ...interests.map(x => x.appRow?.id).filter((id): id is string => Boolean(id)),
@@ -97,7 +97,7 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
   const appIds = apps.map(a => a.id)
   const [{ data: refs }, { data: checks }, { data: hosp }, { data: advances }] = await Promise.all([
     refAppIds.length > 0
-      ? db.from('reference_forms').select('staff_application_id, status').eq('type', 'pastor').in('staff_application_id', refAppIds)
+      ? db.from('reference_forms').select('staff_application_id, type, status, reviewed_at').in('type', ['pastor', 'amigo']).in('staff_application_id', refAppIds)
       : Promise.resolve({ data: [] }),
     appIds.length > 0
       ? db.from('background_checks').select('staff_application_id, status').in('staff_application_id', appIds)
@@ -116,10 +116,13 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
   const advanced = new Set(((advances ?? []) as Array<{ application_id: string; to_stage: string }>).map(a => `${a.application_id}|${a.to_stage}`))
   const adv = (id: string, stage: string) => advanced.has(`${id}|${stage}`)
 
-  const pastorDoneIds = new Set(
-    ((refs ?? []) as Array<{ staff_application_id: string; status: string }>)
-      .filter(r => r.status === 'enviado').map(r => r.staff_application_id),
+  const refDoneIds = (type: 'pastor' | 'amigo') => new Set(
+    ((refs ?? []) as Array<{ staff_application_id: string; type: string; status: string; reviewed_at: string | null }>)
+      // Só conclui depois da conferência do DH.
+      .filter(r => r.type === type && r.status === 'enviado' && !!r.reviewed_at).map(r => r.staff_application_id),
   )
+  const pastorDoneIds = refDoneIds('pastor')
+  const amigoDoneIds = refDoneIds('amigo')
   const bgByApp = new Map<string, { total: number; pendentes: number }>()
   for (const c of (checks ?? []) as Array<{ staff_application_id: string; status: string }>) {
     const s = bgByApp.get(c.staff_application_id) ?? { total: 0, pendentes: 0 }
@@ -144,6 +147,7 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
       stages: obreiroStagesFrom({
         formSubmitted: appRow ? hasFormData(appRow.form_data) : false,
         pastorDone: !!appRow && pastorDoneIds.has(appRow.id),
+        amigoDone: !!appRow && amigoDoneIds.has(appRow.id),
         bgDone: false,
         hospedagemDone: false,
         approved: false,
@@ -165,6 +169,7 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
       stages: obreiroStagesFrom({
         formSubmitted: true,
         pastorDone: pastorDoneIds.has(a.id) || !!a.pastor_reference_skip_reason || adv(a.id, 'Recomendação do pastor'),
+        amigoDone: amigoDoneIds.has(a.id) || adv(a.id, 'Recomendação do amigo'),
         bgDone: (!!bg && bg.total > 0 && bg.pendentes === 0) || adv(a.id, 'Verificação de antecedentes'),
         hospedagemDone: hospByApp.get(a.id) === 'resolvido' || !!a.hospedagem_skip_reason || adv(a.id, 'Hospedagem'),
         approved: false,

@@ -1,11 +1,14 @@
 import { createClient } from '@/lib/supabase/server'
 import { Header } from '@/components/layout/Header'
 import { WorkspaceTabBar } from '@/components/layout/WorkspaceTabBar'
+import { ActiveArea } from '@/components/layout/active-area-context'
 import { redirect, notFound } from 'next/navigation'
 import { isManagementRole } from '@/lib/auth/permissions'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 import { getSchoolLink } from '@/lib/auth/unit-access'
 import { participantNoun } from '@/lib/schools'
+import { eventTabs } from '@/lib/classTabs'
+import { latestEditionId } from '@/lib/events/eventArea'
 
 type Props = {
   children: React.ReactNode
@@ -46,7 +49,7 @@ export default async function EscolaWorkspaceLayout({ children, params }: Props)
   // tarefas) → pessoas → relatórios → configurações. Turma é coisa do dia a dia — tem aba própria, não fica dentro de
   // Configurações (antes o alsoMatches de turmas deixava "Configurações"
   // acesa dentro da turma e o menu nunca mudava).
-  const tabs = [
+  const schoolTabs = [
     { href: base, label: 'Geral', icon: 'geral' as const },
     { href: `${base}/turmas`, label: isEvent ? 'Edições' : 'Turmas', icon: 'turmas' as const },
     // Tarefas é da escola em si: só quem tem vínculo (líder/obreiro) — a
@@ -61,6 +64,20 @@ export default async function EscolaWorkspaceLayout({ children, params }: Props)
       { href: `${base}/configuracoes`, label: 'Configurações', icon: 'configuracoes' as const, alsoMatches: [`${base}/formulario`, `${base}/formulario-evento`] },
     ] : []),
   ]
+  // Evento é área própria: as telas que ainda moram aqui (contato e página
+  // pública, equipe, outras edições, Pix e textos do formulário) mostram as
+  // abas do evento — com "Configurar" aceso —, nunca as de escola.
+  const latestEdition = isEvent ? await latestEditionId(id) : null
+  const configHere = [`${base}/configuracoes`, `${base}/equipe`, `${base}/turmas`, `${base}/formulario`, `${base}/alunos`]
+  const tabs = !isEvent ? schoolTabs
+    : latestEdition
+      ? eventTabs(slug, latestEdition)
+        .filter(t => canConfigure || !t.href.endsWith('/formulario'))
+        .map(t => t.href.endsWith('/configurar') ? { ...t, alsoMatches: configHere } : t)
+      : [
+        { href: `${base}/turmas`, label: 'Edições', icon: 'turmas' as const },
+        ...(canConfigure ? [{ href: `${base}/configuracoes`, label: 'Configurações', icon: 'configuracoes' as const, alsoMatches: [`${base}/formulario`] }] : []),
+      ]
 
   return (
     <>
@@ -71,7 +88,10 @@ export default async function EscolaWorkspaceLayout({ children, params }: Props)
           : isManagement ? { label: 'Escolas', href: `/${slug}/escolas` }
           : { label: 'Início', href: `/${slug}/dashboard` },
       ]} />
-      <WorkspaceTabBar tabs={tabs} />
+      {/* Evento: o menu acende "Eventos" (não Escolas) e, dentro de uma edição,
+          ficam só as abas dela (Painel, Participantes, Check-in, Formulário, Configurar). */}
+      {isEvent && <ActiveArea href={`/${slug}/eventos`} />}
+      <WorkspaceTabBar tabs={tabs} hideUnder={isEvent ? `${base}/turmas/` : undefined} />
       {children}
     </>
   )

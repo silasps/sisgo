@@ -290,13 +290,14 @@ type SchoolStatsData = { classes: number; interests: number; applications: numbe
 // Membros ganha "N em inscrição" (todo mundo no processo = os próximos
 // membros); Pendências soma só as inscrições em que a próxima ação é do
 // líder — contato da pré-inscrição e, no fim, a hospedagem (FLUXO_INSCRICAO_
-// OBREIROS.md). Formulário com a pessoa, recomendação do pastor e
-// verificações do DH não são pendência do líder: ele só acompanha.
+// OBREIROS.md). Formulário com a pessoa, recomendações (pastor e
+// amigo) e verificações do DH não são pendência do líder: ele só acompanha.
 const CANDIDATE_BUCKETS = [
   { key: 'aguardando', label: 'Aguardando contato', mine: true },
   { key: 'contato', label: 'Em contato', mine: true },
   { key: 'formulario', label: 'Formulário com a pessoa', mine: false },
   { key: 'pastor', label: 'Recomendação do pastor', mine: false },
+  { key: 'amigo', label: 'Recomendação do amigo', mine: false },
   { key: 'verificacao', label: 'Verificação de antecedentes', mine: false },
   { key: 'hospedagem', label: 'Hospedagem', mine: true },
   { key: 'aprovacao', label: 'Aprovação final', mine: false },
@@ -310,6 +311,7 @@ function candidateBucket(c: UnitCandidate): CandidateBucketKey {
   switch (c.stages.find(st => st.status === 'current')?.label) {
     case 'Formulário enviado': return 'formulario'
     case 'Recomendação do pastor': return 'pastor'
+    case 'Recomendação do amigo': return 'amigo'
     case 'Verificação de antecedentes': return 'verificacao'
     case 'Hospedagem': return 'hospedagem'
     default: return 'aprovacao'

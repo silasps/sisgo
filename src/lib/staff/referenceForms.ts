@@ -25,13 +25,13 @@ export async function getOrCreateReferenceForm(
   if (existing) {
     // Já foi respondida — "gerar novo link" reabre a MESMA referência (não
     // cria uma segunda linha) e limpa a resposta anterior, já que o novo
-    // envio vai substituí-la.
+    // envio vai substituí-la. A conferência do DH valia para a resposta antiga.
     const { randomBytes } = await import('node:crypto')
     const token = randomBytes(32).toString('hex')
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
     const { data: updated } = await sb
       .from('reference_forms')
-      .update({ token, token_expires_at: expiresAt, status: 'pendente', form_data: null })
+      .update({ token, token_expires_at: expiresAt, status: 'pendente', form_data: null, reviewed_at: null, reviewed_by: null, review_notes: null })
       .eq('id', existing.id)
       .select('token, token_expires_at')
       .single()

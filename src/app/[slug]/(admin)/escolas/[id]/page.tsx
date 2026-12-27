@@ -2,7 +2,7 @@ import { MarkMuralRead } from '@/components/units/MarkMuralRead'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import Link from '@/components/ui/PrefetchLink'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { isOperationalManager } from '@/lib/auth/permissions'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 import { getSchoolLink } from '@/lib/auth/unit-access'
@@ -11,6 +11,8 @@ import { MuralClient } from '../../ministerios/[id]/mural/MuralClient'
 import { schoolDisplayType } from '@/lib/schools'
 import { getPendingStaffRequestsForSchool } from '@/lib/students/staffRequest'
 import { LeaderStaffRequestsPanel } from '@/components/students/LeaderStaffRequestsPanel'
+import { LinkedEventsCard } from '@/components/events/LinkedEventsCard'
+import { latestEditionId } from '@/lib/events/eventArea'
 
 type Props = {
   params: Promise<{ slug: string; id: string }>
@@ -42,6 +44,11 @@ export default async function EscolaOverviewPage({ params }: Props) {
     .eq('organization_id', orgId)
     .single()
   if (!escola) notFound()
+  // Evento é área própria: o "Geral" dele é o painel da edição mais recente.
+  if (escola.school_type === 'evento') {
+    const editionId = await latestEditionId(id)
+    redirect(editionId ? `/${slug}/eventos/${editionId}` : `/${slug}/escolas/${id}/turmas`)
+  }
 
   const { data: profile } = await sbAdmin
     .from('staff_profiles')
@@ -212,6 +219,9 @@ export default async function EscolaOverviewPage({ params }: Props) {
             <p className="text-[10px] text-gray-400 mt-1.5 uppercase tracking-wide">{schoolDisplayType(escola)}</p>
           )}
         </div>
+
+        {/* Eventos ligados a esta escola (quem lidera a escola gerencia o evento). */}
+        {canWrite && <LinkedEventsCard slug={slug} by="escola" unitId={id} createHref={`/${slug}/eventos/novo?escola=${id}`} />}
       </aside>
 
       {/* Coluna principal — Mural */}
