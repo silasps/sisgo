@@ -537,14 +537,14 @@ export default async function EscolaEquipePage({ params, searchParams }: Props) 
 
       {/* DH: requests pendentes */}
       {canWrite && pendingRequests.length > 0 && (
-        <div className="max-w-5xl mx-auto bg-white rounded-xl border border-gray-200 p-5">
+        <div id="solicitacoes" className="scroll-mt-20 max-w-5xl mx-auto bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="text-sm font-semibold text-gray-700 mb-3">
             Solicitações Pendentes
             <span className="ml-2 text-xs bg-yellow-100 text-yellow-700 px-1.5 py-0.5 rounded-full">{pendingRequests.length}</span>
           </h2>
           <ul className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
             {pendingRequests.map(req => (
-              <li key={req.id} className="border border-gray-100 rounded-lg p-3 space-y-2">
+              <li key={req.id} id={`item-${req.id}`} className="border border-gray-100 rounded-lg p-3 space-y-2 scroll-mt-20">
                 <p className="text-sm font-medium text-gray-800">{req.people?.full_name ?? '—'}</p>
                 {req.notes && <p className="text-xs text-gray-400 italic">&ldquo;{req.notes}&rdquo;</p>}
                 <div className="flex gap-2">

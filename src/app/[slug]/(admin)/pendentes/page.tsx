@@ -994,11 +994,11 @@ export default async function PendentesPage({ params, searchParams }: Props) {
               key={loan.id}
               className="group relative flex items-start gap-3 bg-gray-50 rounded-xl border border-gray-200 px-4 py-3 shadow-sm transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
             >
-              <Link href={origemHref} className="absolute inset-0 z-0 rounded-xl" aria-label="Abrir e validar" />
-              <span className={`relative z-10 flex-shrink-0 inline-flex items-center justify-center min-w-[2.5rem] px-2 py-0.5 rounded-full text-xs font-bold ${urg.color}`}>
+              <Link href={origemHref} className="absolute inset-0 z-10 rounded-xl" aria-label="Abrir e validar" />
+              <span className={`flex-shrink-0 inline-flex items-center justify-center min-w-[2.5rem] px-2 py-0.5 rounded-full text-xs font-bold ${urg.color}`}>
                 {urg.label}
               </span>
-              <div className="relative z-10 flex-1 min-w-0">
+              <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-gray-900 group-hover:text-brand-600 transition-colors">
                   {pName ?? '—'} → {loan.toName ?? '—'}
                 </p>
@@ -1008,7 +1008,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
                     : `Acúmulo de funções${loan.ends_on ? ` até ${new Date(`${loan.ends_on}T00:00:00`).toLocaleDateString('pt-BR')}` : ''}`}
                 </p>
               </div>
-              <span className="relative z-10 flex-shrink-0 text-xs font-semibold text-brand-500 group-hover:text-brand-700 transition-colors">
+              <span className="flex-shrink-0 text-xs font-semibold text-brand-500 group-hover:text-brand-700 transition-colors">
                 Validar →
               </span>
             </div>
@@ -1038,17 +1038,17 @@ export default async function PendentesPage({ params, searchParams }: Props) {
           return (
             <div key={t.id}
               className="group relative flex items-start gap-3 bg-gray-50 rounded-xl border border-gray-200 px-4 py-3 shadow-sm transition-all duration-150 hover:shadow-md hover:-translate-y-0.5">
-              <Link href={href} className="absolute inset-0 z-0 rounded-xl" aria-label="Abrir e responder" />
-              <span className={`relative z-10 flex-shrink-0 inline-flex items-center justify-center min-w-[2.5rem] px-2 py-0.5 rounded-full text-xs font-bold ${urg.color}`}>
+              <Link href={href} className="absolute inset-0 z-10 rounded-xl" aria-label="Abrir e responder" />
+              <span className={`flex-shrink-0 inline-flex items-center justify-center min-w-[2.5rem] px-2 py-0.5 rounded-full text-xs font-bold ${urg.color}`}>
                 {urg.label}
               </span>
-              <div className="relative z-10 flex-1 min-w-0">
+              <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-gray-900 group-hover:text-brand-600 transition-colors">
                   {t.people?.full_name ?? '—'} → {t.toName ?? '—'}
                 </p>
                 <p className="text-xs text-gray-400 mt-0.5">Vindo de: {t.fromName ?? '—'}</p>
               </div>
-              <span className="relative z-10 flex-shrink-0 text-xs font-semibold text-brand-500 group-hover:text-brand-700 transition-colors">
+              <span className="flex-shrink-0 text-xs font-semibold text-brand-500 group-hover:text-brand-700 transition-colors">
                 Responder →
               </span>
             </div>
@@ -1471,18 +1471,18 @@ export default async function PendentesPage({ params, searchParams }: Props) {
                       // WhatsAppButton renderiza um <a> de verdade — dentro de um <Link>
                       // isso é um <a> aninhado em outro <a> (inválido em HTML e dispara
                       // navegação + barra de progresso além de abrir o WhatsApp). Troca
-                      // pro padrão de "link esticado": o <Link> vira um overlay absoluto
-                      // (z-0) por trás de todo o conteúdo real, que fica com z-10 —
-                      // clicar em qualquer lugar navega, clicar no botão específico não.
+                      // pro padrão de "link esticado": o <Link> é um overlay absoluto (z-10)
+                      // POR CIMA do conteúdo, que não pode ter relative/z-index (senão
+                      // engole o clique). Só o botão de WhatsApp fica acima dele (z-20).
                       <div
                         key={req.id}
                         className="group relative flex items-start gap-3 bg-gray-50 rounded-xl border border-gray-200 px-4 py-3 shadow-sm transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
                       >
-                        <Link href={`/${slug}/ministerios/${req.ministry_id}`} className="absolute inset-0 z-0 rounded-xl" aria-label="Abrir ministério" />
-                        <span className={`relative z-10 flex-shrink-0 inline-flex items-center justify-center min-w-[2.5rem] px-2 py-0.5 rounded-full text-xs font-bold ${urg.color}`}>
+                        <Link href={`/${slug}/ministerios/${req.ministry_id}/equipe?highlight=${req.id}`} className="absolute inset-0 z-10 rounded-xl" aria-label="Abrir solicitação" />
+                        <span className={`flex-shrink-0 inline-flex items-center justify-center min-w-[2.5rem] px-2 py-0.5 rounded-full text-xs font-bold ${urg.color}`}>
                           {urg.label}
                         </span>
-                        <div className="relative z-10 flex-1 min-w-0">
+                        <div className="flex-1 min-w-0">
                           <p className="text-sm font-semibold text-gray-900 group-hover:text-brand-600 transition-colors">
                             {REQUEST_LABELS[req.request_type] ?? req.request_type}
                             {pName && ` — ${pName}`}
@@ -1492,10 +1492,10 @@ export default async function PendentesPage({ params, searchParams }: Props) {
                           {req.notes && <p className="text-xs text-gray-400 italic mt-0.5">&ldquo;{req.notes}&rdquo;</p>}
                           <div className="mt-1.5 flex flex-wrap items-center gap-2">
                             <span className="text-xs text-gray-500">{requester?.name ?? '—'}</span>
-                            <span className="relative z-10"><WhatsAppButton phone={requester?.phone} /></span>
+                            <span className="relative z-20"><WhatsAppButton phone={requester?.phone} /></span>
                           </div>
                         </div>
-                        <span className="relative z-10 flex-shrink-0 text-xs font-semibold text-brand-500 group-hover:text-brand-700 transition-colors">
+                        <span className="flex-shrink-0 text-xs font-semibold text-brand-500 group-hover:text-brand-700 transition-colors">
                           Abrir →
                         </span>
                       </div>
@@ -1528,11 +1528,11 @@ export default async function PendentesPage({ params, searchParams }: Props) {
                         key={req.id}
                         className="group relative flex items-start gap-3 bg-gray-50 rounded-xl border border-gray-200 px-4 py-3 shadow-sm transition-all duration-150 hover:shadow-md hover:-translate-y-0.5"
                       >
-                        <Link href={`/${slug}/escolas/${req.school_id}`} className="absolute inset-0 z-0 rounded-xl" aria-label="Abrir escola" />
-                        <span className={`relative z-10 flex-shrink-0 inline-flex items-center justify-center min-w-[2.5rem] px-2 py-0.5 rounded-full text-xs font-bold ${urg.color}`}>
+                        <Link href={`/${slug}/escolas/${req.school_id}/equipe?highlight=${req.id}`} className="absolute inset-0 z-10 rounded-xl" aria-label="Abrir solicitação" />
+                        <span className={`flex-shrink-0 inline-flex items-center justify-center min-w-[2.5rem] px-2 py-0.5 rounded-full text-xs font-bold ${urg.color}`}>
                           {urg.label}
                         </span>
-                        <div className="relative z-10 flex-1 min-w-0">
+                        <div className="flex-1 min-w-0">
                           <p className="text-sm font-semibold text-gray-900 group-hover:text-brand-600 transition-colors">
                             Adicionar obreiro
                             {pName && ` — ${pName}`}
@@ -1542,10 +1542,10 @@ export default async function PendentesPage({ params, searchParams }: Props) {
                           {req.notes && <p className="text-xs text-gray-400 italic mt-0.5">&ldquo;{req.notes}&rdquo;</p>}
                           <div className="mt-1.5 flex flex-wrap items-center gap-2">
                             <span className="text-xs text-gray-500">{requester?.name ?? '—'}</span>
-                            <span className="relative z-10"><WhatsAppButton phone={requester?.phone} /></span>
+                            <span className="relative z-20"><WhatsAppButton phone={requester?.phone} /></span>
                           </div>
                         </div>
-                        <span className="relative z-10 flex-shrink-0 text-xs font-semibold text-brand-500 group-hover:text-brand-700 transition-colors">
+                        <span className="flex-shrink-0 text-xs font-semibold text-brand-500 group-hover:text-brand-700 transition-colors">
                           Abrir →
                         </span>
                       </div>

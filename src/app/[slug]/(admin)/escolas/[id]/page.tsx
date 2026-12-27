@@ -195,7 +195,7 @@ export default async function EscolaOverviewPage({ params }: Props) {
               </div>
             </div>
           </Link>
-          <Link href={`${base}/equipe`} className="flex-1 group bg-white rounded-xl border border-gray-200 p-2.5 lg:p-3 transition-all hover:shadow-md hover:-translate-y-0.5">
+          <Link href={`${base}/equipe#solicitacoes`} className="flex-1 group bg-white rounded-xl border border-gray-200 p-2.5 lg:p-3 transition-all hover:shadow-md hover:-translate-y-0.5">
             <div className="flex lg:flex-col items-center gap-2 lg:gap-0 lg:text-center">
               <ClipboardList size={14} className="text-amber-600 lg:mb-1" />
               <div>
