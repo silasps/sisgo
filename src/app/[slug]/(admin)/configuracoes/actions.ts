@@ -263,14 +263,6 @@ export async function updateStudentCommunicationLanguages(orgId: string, slug: s
   revalidatePath(`/${slug}/configuracoes`)
 }
 
-export async function updateInstitutionRulesText(orgId: string, slug: string, formData: FormData) {
-  const admin = await verifyAccess(orgId)
-  if (!admin) return
-  const text = (formData.get('institution_rules_text') as string | null)?.trim() || null
-  await admin.from('organizations').update({ institution_rules_text: text }).eq('id', orgId)
-  revalidatePath(`/${slug}/configuracoes`)
-}
-
 // ── Chat institucional: política de quem pode iniciar com quem + bloqueios ──
 export async function updateChatPolicy(orgId: string, slug: string, formData: FormData) {
   const admin = await verifyAccess(orgId)

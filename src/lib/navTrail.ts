@@ -23,6 +23,8 @@ const LABELS: Record<string, { label: string; href?: string }> = {
   '/cozinha': { label: 'Cozinha' },
   '/manutencao': { label: 'Solicitações' },
   '/configuracoes': { label: 'Configurações' },
+  '/configuracoes/documentos': { label: 'Documentos e termos' },
+  '/meus-documentos': { label: 'Meus documentos' },
   '/chat': { label: 'Chat' },
 }
 

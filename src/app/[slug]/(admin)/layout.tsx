@@ -18,6 +18,8 @@ import { ScreenViewTracker } from '@/components/research/ScreenViewTracker'
 import { PushNotificationManager } from '@/components/PushNotificationManager'
 import { ChatDeliveryListener } from './chat/ChatDeliveryListener'
 import { CadastroIncompletoAlert } from '@/components/layout/CadastroIncompletoAlert'
+import { getAccountPersonIds } from '@/lib/org-documents/subject'
+import { getPersonAudiences, getSubjectDocuments, type SubjectDocument } from '@/lib/org-documents/pending'
 import type { BottomBarItem } from '@/components/layout/BottomNav'
 
 type RegularNavItem = { href: string; label: string; icon: string; alert?: boolean }
@@ -25,7 +27,7 @@ type DividerNavItem  = { divider: true; label: string }
 type NavItem = RegularNavItem | DividerNavItem
 
 const PESSOAL_DIVIDER: DividerNavItem = { divider: true, label: 'Pessoal' }
-const PESSOAL_ICONS   = new Set(['refeicoes', 'contas', 'carteirinha', 'minha-lavanderia'])
+const PESSOAL_ICONS   = new Set(['refeicoes', 'contas', 'carteirinha', 'minha-lavanderia', 'documentos'])
 
 function addPersonalSplit(items: RegularNavItem[], personalIcons = PESSOAL_ICONS): NavItem[] {
   const op   = items.filter(i => !personalIcons.has(i.icon))
@@ -123,7 +125,7 @@ function buildAreaSearchItems(slug: string, navItems: NavItem[], allRoles: strin
   return out
 }
 
-function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPending: boolean, hasReservationsPending: boolean, hasOwnCashScope: boolean, laundryEnabled: boolean, hasChatUnread: boolean, idCardEnabled: boolean, hasSchoolLinks = false, hasMinistryLinks = false, hasInscricoesScope = false, ministryCount = 0, hasMinistryMessages = false, hasSchoolMessages = false, hasProcessesAwaitingDh = false, hasCheckinAccess = false, schoolCount = 0): NavItem[] {
+function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPending: boolean, hasReservationsPending: boolean, hasOwnCashScope: boolean, laundryEnabled: boolean, hasChatUnread: boolean, idCardEnabled: boolean, hasSchoolLinks = false, hasMinistryLinks = false, hasInscricoesScope = false, ministryCount = 0, hasMinistryMessages = false, hasSchoolMessages = false, hasProcessesAwaitingDh = false, hasCheckinAccess = false, schoolCount = 0, hasOrgDocuments = false, hasUnsignedDocuments = false): NavItem[] {
   const allRoles = [role, ...accumulatedRoles]
   const is = (r: string) => allRoles.includes(r)
   const isManagement        = isManagementRole(role)
@@ -185,10 +187,11 @@ function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPen
     { href: `/${slug}/minhas-contas`, label: 'Minhas Contas',   icon: 'contas',        show: true },
     { href: `/${slug}/minha-lavanderia`, label: 'Minha Lavanderia', icon: 'minha-lavanderia', show: laundryEnabled },
     { href: `/${slug}/minha-carteirinha`, label: 'Minha Carteirinha', icon: 'carteirinha', show: idCardEnabled },
+    { href: `/${slug}/meus-documentos`, label: 'Meus documentos', icon: 'documentos', show: hasOrgDocuments, alert: hasUnsignedDocuments },
     { href: `/${slug}/configuracoes`, label: 'Configurações',   icon: 'configuracoes', show: isManagement },
   ]
 
-  const dropDisabledCard = (items: AllItem[]) => items.filter(i => i.icon !== 'carteirinha' || idCardEnabled)
+  const dropDisabledCard = (items: AllItem[]) => items.filter(i => (i.icon !== 'carteirinha' || idCardEnabled) && (i.icon !== 'documentos' || hasOrgDocuments))
 
   // Ramificações abaixo dão um menu restrito e fixo pro que o PAPEL PRINCIPAL
   // da pessoa (role) precisa — mas se ela também acumulou outras funções
@@ -206,41 +209,41 @@ function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPen
   }
 
   if (role === 'hospitalidade') {
-    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/presenca', '/pessoas', '/reservas', '/hospedagem', '/hospedagem/quartos', '/hospedagem/lavanderia', '/ministerios', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha'))
+    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/presenca', '/pessoas', '/reservas', '/hospedagem', '/hospedagem/quartos', '/hospedagem/lavanderia', '/ministerios', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha', '/meus-documentos'))
     return addPersonalSplit(dropDisabledCard(withAccumulatedExtras(narrow)).map(toItem))
   }
 
   if (role === 'cozinha') {
-    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/cozinha', '/ministerios', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha'))
+    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/cozinha', '/ministerios', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha', '/meus-documentos'))
     return addPersonalSplit(dropDisabledCard(withAccumulatedExtras(narrow)).map(toItem))
   }
 
   if (role === 'manutencao') {
-    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/manutencao', '/ministerios', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha'))
+    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/manutencao', '/ministerios', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha', '/meus-documentos'))
     return addPersonalSplit(dropDisabledCard(withAccumulatedExtras(narrow)).map(toItem))
   }
 
   if (role === 'obreiro_ministerio') {
-    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/presenca', '/ministerios', '/reservas', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha'))
+    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/presenca', '/ministerios', '/reservas', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha', '/meus-documentos'))
     return addPersonalSplit(
       dropDisabledCard(withAccumulatedExtras(narrow)).map(toItem),
-      new Set(['reservas', 'refeicoes', 'contas', 'carteirinha', 'minha-lavanderia']),
+      new Set(['reservas', 'refeicoes', 'contas', 'carteirinha', 'minha-lavanderia', 'documentos']),
     )
   }
 
   if (role === 'obreiro_eted') {
-    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/presenca', '/escolas', '/reservas', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha'))
+    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/presenca', '/escolas', '/reservas', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha', '/meus-documentos'))
     return addPersonalSplit(
       dropDisabledCard(withAccumulatedExtras(narrow)).map(toItem),
-      new Set(['reservas', 'refeicoes', 'contas', 'carteirinha', 'minha-lavanderia']),
+      new Set(['reservas', 'refeicoes', 'contas', 'carteirinha', 'minha-lavanderia', 'documentos']),
     )
   }
 
   if (role === 'aluno' || role === 'associado') {
-    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/reservas', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha'))
+    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/reservas', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha', '/meus-documentos'))
     return addPersonalSplit(
       dropDisabledCard(withAccumulatedExtras(narrow)).map(toItem),
-      new Set(['reservas', 'refeicoes', 'contas', 'carteirinha', 'minha-lavanderia']),
+      new Set(['reservas', 'refeicoes', 'contas', 'carteirinha', 'minha-lavanderia', 'documentos']),
     )
   }
 
@@ -314,7 +317,7 @@ export default async function SlugLayout({ children, params }: Props) {
       .single(),
     supabase
       .from('organization_users')
-      .select('organization_id, roles(name), extra_roles, organizations(slug, name)')
+      .select('organization_id, roles(name), extra_roles, document_reminder_skips, organizations(slug, name)')
       .eq('user_id', user.id)
       .eq('active', true),
   ])
@@ -325,6 +328,7 @@ export default async function SlugLayout({ children, params }: Props) {
     organization_id: string | null
     roles: { name: string } | null
     extra_roles?: string[] | null
+    document_reminder_skips?: number | null
     organizations: { slug: string; name: string } | null
   }>
 
@@ -532,6 +536,14 @@ export default async function SlugLayout({ children, params }: Props) {
     const { listHubEvents } = await import('@/lib/events/eventHub')
     return (await listHubEvents(sbAdmin, unitCtx, schools.map(sc => sc.id)).catch(() => [])).length > 0
   })
+
+  // Documentos da instituição que esta pessoa lê/assina. Falha aqui não pode
+  // derrubar o sistema inteiro: sem resposta, só não mostra o aviso.
+  const myDocumentsPromise: Promise<SubjectDocument[]> = (async () => {
+    const personIds = await getAccountPersonIds(sbAdmin, org.id, user.id, user.email ?? null)
+    const audiences = await getPersonAudiences(sbAdmin, org.id, personIds)
+    return getSubjectDocuments(sbAdmin, { organizationId: org.id, audiences, personIds })
+  })().catch(e => { console.error('[org-documents] layout:', e); return [] })
 
   // Cada aviso do menu é uma conta independente: vão todas juntas
   // (Promise.all) em vez de uma esperando a outra. Esse layout roda de novo a
@@ -841,9 +853,20 @@ export default async function SlugLayout({ children, params }: Props) {
   const idCardEnabled = (org as { id_card_enabled?: boolean }).id_card_enabled ?? false
   // Quem lidera/serve numa escola ou ministério por vínculo (não pelo papel
   // principal) também precisa do item no menu — ver lib/auth/unit-access.
-  const [[mySchoolLinks, myMinistryLinks, deptMinistryForLabel], [orgSchoolCount, orgMinistryCount], hasCheckinAccess] = await Promise.all([
-    unitLinksPromise, orgUnitCountsPromise, checkinAccessPromise,
+  const [[mySchoolLinks, myMinistryLinks, deptMinistryForLabel], [orgSchoolCount, orgMinistryCount], hasCheckinAccess, myDocuments] = await Promise.all([
+    unitLinksPromise, orgUnitCountsPromise, checkinAccessPromise, myDocumentsPromise,
   ])
+  // Quem pediu para conversar com o DH não fica recebendo o aviso.
+  const hasUnsignedDocuments = myDocuments.some(d => d.requiresSignature && d.status === 'pendente')
+  async function skipDocumentsReminder() {
+    'use server'
+    const { data: { user: me } } = await (await createClient()).auth.getUser()
+    if (!me) return
+    const db = createAdminClient()
+    const { data: current } = await db.from('organization_users').select('id, document_reminder_skips')
+      .eq('organization_id', org!.id).eq('user_id', me.id).eq('active', true).limit(1).maybeSingle()
+    if (current) await db.from('organization_users').update({ document_reminder_skips: (current.document_reminder_skips ?? 0) + 1 }).eq('id', current.id)
+  }
   // Evento é área própria: ser da equipe de um evento não põe "Escolas" no menu.
   const mySchoolOnlyLinks = mySchoolLinks.filter(s => !s.isEvent)
   const hasSchoolLinks = mySchoolOnlyLinks.length > 0
@@ -859,7 +882,7 @@ export default async function SlugLayout({ children, params }: Props) {
   // tem o item — decidido em 2026-12-18. A página /inscricoes continua
   // aberta pra ele pelos links de lá (detalhe do candidato, "Abrir Inscrições").
   const hasInscricoesScope = mySchoolLinks.length > 0
-  const navItems = buildNav(slug, role, [...accumulatedRoles, ...extraRoles, ...linkedRoles], hasPending, reservationsPending > 0, hasOwnCashScope, laundryEnabled, hasChatUnread, idCardEnabled, hasSchoolLinks, hasMinistryLinks, hasInscricoesScope, ministryCount, hasMinistryMessages, hasSchoolMessages, processesAwaitingDh > 0, hasCheckinAccess, schoolCount)
+  const navItems = buildNav(slug, role, [...accumulatedRoles, ...extraRoles, ...linkedRoles], hasPending, reservationsPending > 0, hasOwnCashScope, laundryEnabled, hasChatUnread, idCardEnabled, hasSchoolLinks, hasMinistryLinks, hasInscricoesScope, ministryCount, hasMinistryMessages, hasSchoolMessages, processesAwaitingDh > 0, hasCheckinAccess, schoolCount, myDocuments.length > 0, hasUnsignedDocuments)
   const bottomItems = pickBottomBarItems(navItems, role)
 
   // ── Menu de conta: tudo somado, sem alternância entre Pessoal/Administração ──
@@ -949,6 +972,15 @@ export default async function SlugLayout({ children, params }: Props) {
             : `/${slug}/formulario-obreiro/${pendingProfileCompletion.token}`}
           skipsUsed={pendingProfileCompletion.skipsUsed}
           onSkip={skipProfileCompletionReminder}
+        />
+      )}
+      {/* Um aviso por vez: com cadastro em rascunho, as assinaturas são a última etapa dele. */}
+      {!pendingProfileCompletion && !preview && currentOrgRow && hasUnsignedDocuments && (
+        <CadastroIncompletoAlert
+          variant="documentos"
+          href={`/${slug}/meus-documentos`}
+          skipsUsed={currentOrgRow.document_reminder_skips ?? 0}
+          onSkip={skipDocumentsReminder}
         />
       )}
     </div>

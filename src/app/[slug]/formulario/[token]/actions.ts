@@ -11,6 +11,9 @@ import { computeLodgingTotal } from '@/lib/school/lodgingPrice'
 import { resolveFormConfig, type FormConfig } from '@/lib/school/formConfig'
 import { isDirectEnrollmentType } from '@/lib/schools'
 import { priceForFormData, readEventData } from '@/lib/school/eventForm'
+import { getRequiredDocuments } from '@/lib/org-documents/pending'
+import { linkSchoolSignaturesToPerson, resolveDocSubject } from '@/lib/org-documents/subject'
+import { getOrgDocDict } from '@/lib/i18n/orgDocuments'
 import { loadEventFormContext } from '@/lib/school/eventFormServer'
 
 const EDITABLE_SECTIONS = new Set([1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
@@ -79,12 +82,25 @@ export async function atualizarSecaoAtual(slug: string, token: string, nextSecti
   return { success: true }
 }
 
+// Documentos da instituição ainda sem assinatura (evento não tem). Devolve a
+// mensagem de erro, ou null se está tudo respondido.
+async function pendingDocumentsError(slug: string, token: string, formData: unknown): Promise<string | null> {
+  const db = createAdminClient()
+  const subject = await resolveDocSubject(db, { tipo: 'aluno', slug, token })
+  if (!subject) return null
+  const documents = await getRequiredDocuments(db, subject)
+  if (documents.every(doc => doc.status !== 'pendente')) return null
+  return getOrgDocDict((formData as Record<string, Record<string, string>> | null)?.prefill?.idioma).missing_error
+}
+
 // Chamada ao terminar a última seção, ANTES da tela de pagamento — a pessoa
 // não pode pagar por uma vaga que já acabou (ver checkSubmissionCapacity).
 // enviarFormulario e anexarComprovante checam de novo.
 export async function conferirVagas(slug: string, token: string) {
   const result = await getEditableApplication(token, slug)
   if ('error' in result) return { error: result.error }
+  const docsError = await pendingDocumentsError(slug, token, result.app.form_data)
+  if (docsError) return { error: docsError, section: 17 }
   const capacityError = await checkSubmissionCapacity(result.sb, result.app)
   if (capacityError) return { error: capacityError }
   return { success: true }
@@ -95,6 +111,9 @@ export async function enviarFormulario(slug: string, token: string) {
   if ('error' in result) return { error: result.error }
 
   const { app, sb } = result
+
+  const docsError = await pendingDocumentsError(slug, token, app.form_data)
+  if (docsError) return { error: docsError, section: 17 }
 
   if (app.class_id) {
     const { data: turma } = await sb
@@ -153,6 +172,7 @@ export async function enviarFormulario(slug: string, token: string) {
       const formData = (appFull.form_data as Record<string, unknown>) ?? {}
       const person = await findOrCreatePersonFromApplication(sb, appFull.organization_id, formData)
       if (person) {
+        await linkSchoolSignaturesToPerson(sb, app.id, person.personId)
         const s5 = (formData.s5 as Record<string, string> | undefined) ?? {}
         const { data: interestForm } = await sb.from('school_interest_forms').insert({
           organization_id: appFull.organization_id,

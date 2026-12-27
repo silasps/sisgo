@@ -11,9 +11,16 @@ import { LangSwitcher } from '@/components/ui/LangSwitcher'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { PhotoFramingGuide } from '@/components/ui/PhotoFramingGuide'
 import { isDirectEnrollmentType } from '@/lib/schools'
+import { DocumentsToSign } from '@/components/org-documents/DocumentsToSign'
+import { DocumentsPrintList } from '@/components/org-documents/DocumentsPrintList'
+import type { SubjectDocument } from '@/lib/org-documents/pending'
+import { getOrgDocDict } from '@/lib/i18n/orgDocuments'
 import type { CategoriaHospedagem } from '@/lib/students/classCapacity'
 import type { PixInfo } from '@/lib/school/formConfig'
 import { computeLodgingTotal, formatBRL, type LodgingPricing } from '@/lib/school/lodgingPrice'
+
+// Última etapa: ler e assinar os documentos da instituição (só existe se houver).
+const DOCS_SECTION = 17
 
 // ── Contexts ────────────────────────────────────────────────────────────────
 
@@ -77,6 +84,8 @@ type Props = {
   eventInfoPdfUrl?: string | null
   initialLang?: string
   printMode?: boolean
+  /** Documentos da instituição que pedem assinatura. */
+  documents?: SubjectDocument[]
   documentUrls?: DocumentUrls
   /** Turma de matrícula direta com cota por categoria: mostra o campo
    * "Categoria de hospedagem" (true = categoria esgotada). Null/ausente = sem campo. */
@@ -1805,7 +1814,7 @@ function SubmittedScreen({ slug, applicationId, schoolName, hiddenSet, d, eventI
 type SectionDef = { id: number; component: React.ReactNode }
 
 export function FormularioInscricao({
-  slug, token, applicationId, schoolName, orgName, className, schoolType, prefill, initialSection = 1, initialData, hiddenFields, requiredOverrides, paymentInfo, eventInfo, eventInfoPdfUrl, initialLang, printMode, documentUrls,
+  slug, token, applicationId, schoolName, orgName, className, schoolType, prefill, initialSection = 1, initialData, hiddenFields, requiredOverrides, paymentInfo, eventInfo, eventInfoPdfUrl, initialLang, printMode, documentUrls, documents = [],
   lodgingCategories, pricing, pix, lodgingGuidelines, receiptOnly,
   canExit = true,
 }: Props) {
@@ -1824,10 +1833,14 @@ export function FormularioInscricao({
     router.replace(`${pathname}?${params.toString()}`, { scroll: false })
   }
 
-  const [current, setCurrent] = useState(initialSection)
+  const hasDocuments = documents.length > 0
+  const [docsComplete, setDocsComplete] = useState(documents.every(doc => doc.status !== 'pendente'))
+  const [current, setCurrent] = useState(initialSection === DOCS_SECTION && !hasDocuments ? 16 : initialSection)
   const [saving, setSaving] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState('')
+  // Assinou tudo: o aviso "falta assinar" não vale mais.
+  useEffect(() => { if (docsComplete) setError('') }, [docsComplete])
   const [validationAttempted, setValidationAttempted] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
 
@@ -1886,6 +1899,23 @@ export function FormularioInscricao({
         documentUrls={documentUrls}
       /> },
     { id: 16, component: <S16Aceite data={localData.s16} guidelines={lodgingGuidelines} /> },
+    ...(hasDocuments ? [{
+      id: DOCS_SECTION, component: (
+        <div className="space-y-4">
+          <SectionTitle number={d.s16.section.replace(/\d+/, n => String(Number(n) + 1))} title={getOrgDocDict(lang).section_title} />
+          {printMode ? <DocumentsPrintList documents={documents} /> : (
+            <>
+              <p className="text-sm text-gray-600">{getOrgDocDict(lang).intro}</p>
+              <DocumentsToSign source={{ tipo: 'aluno', slug, token }} documents={documents} lang={lang} tone="indigo"
+                defaultName={localData.s1?.nome ?? prefill?.nome} defaultCpf={localData.s5?.cpf}
+                foreigner={localData.s5?.is_brasileiro === 'nao'}
+                isMinor={(anosDesde(localData.s5?.data_nascimento ?? '') ?? 99) < 18}
+                onProgress={setDocsComplete} />
+            </>
+          )}
+        </div>
+      ),
+    }] : []),
   ]
 
   const visibleSections = sections.filter(s => !hiddenSet.has(`s${s.id}.oculto`))
@@ -1904,7 +1934,7 @@ export function FormularioInscricao({
   // precisa passar pela seção 4 de qualquer jeito.
   const [awaitingPayment, setAwaitingPayment] = useState(
     hasPaymentStep && !(initialData as Record<string, unknown> | undefined)?.payment_receipt
-      && !!lastSectionId && initialSection >= lastSectionId
+      && !!lastSectionId && initialSection >= lastSectionId && docsComplete
       && !(lodgingCategories && !localData.s4?.categoria_hospedagem)
   )
 
@@ -1987,7 +2017,9 @@ export function FormularioInscricao({
       // sem isso, quem escolhia os arquivos e clicava em "Voltar" (em vez de
       // avançar) via-los sumirem ao retornar pra seção 15, já que eles nunca
       // tinham de fato subido pro Storage.
-      if (visibleSections[currentIndex].id === 15) {
+      if (visibleSections[currentIndex].id === DOCS_SECTION) {
+        await atualizarSecaoAtual(slug, token, target).catch(() => {})
+      } else if (visibleSections[currentIndex].id === 15) {
         if (formRef.current) {
           const fd = new FormData(formRef.current)
           await anexarDocumentos(slug, token, fd, target).catch(() => {})
@@ -2009,9 +2041,64 @@ export function FormularioInscricao({
     }
   }
 
+  // Documento publicado enquanto a pessoa preenchia: recarrega para a etapa aparecer.
+  async function reloadOnDocuments() {
+    await atualizarSecaoAtual(slug, token, DOCS_SECTION)
+    window.location.reload()
+  }
+
+  async function finish() {
+    // Rascunho de antes do campo de categoria existir (ou que pulou a
+    // seção 4): volta pra lá em vez de deixar o envio falhar no fim.
+    if (lodgingCategories && !localData.s4?.categoria_hospedagem) {
+      setCurrent(4)
+      setError(d.s4.cat_required_error)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
+    // Vaga conferida ANTES da tela de pagamento — ninguém paga por uma
+    // vaga que já acabou (ver checkSubmissionCapacity).
+    const vagas = await conferirVagas(slug, token)
+    if ('error' in vagas) {
+      if (vagas.section === DOCS_SECTION) await reloadOnDocuments()
+      throw new Error(vagas.error)
+    }
+    // Se a escola configurou informações de pagamento, o envio de verdade
+    // só acontece depois que o comprovante for anexado (PaymentGateScreen)
+    // — sem isso não tem como tornar o comprovante obrigatório, já que a
+    // tela de pagamento hoje só aparece depois do formulário enviado.
+    // Comprovante já anexado numa tentativa anterior (o envio falhou
+    // depois, ex: vaga esgotou no meio): envia direto, sem pedir de novo.
+    if (hasPaymentStep && !(initialData as Record<string, unknown> | undefined)?.payment_receipt) {
+      setAwaitingPayment(true)
+    } else {
+      const submitResult = await enviarFormulario(slug, token)
+      if ('error' in submitResult) {
+        if (submitResult.section === DOCS_SECTION) await reloadOnDocuments()
+        throw new Error(submitResult.error)
+      }
+      setSubmitted(true)
+    }
+  }
+
   async function handleNext(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
+
+    // Etapa das assinaturas: nada a salvar aqui, cada assinatura já foi registrada.
+    if (visibleSections[currentIndex].id === DOCS_SECTION) {
+      if (!docsComplete) { setError(getOrgDocDict(lang).missing_error); return }
+      setSaving(true)
+      setError('')
+      try {
+        await finish()
+      } catch (err) {
+        setError(err instanceof Error ? err.message : d.nav.error_save)
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
 
     // Validação nativa (`required`) sem o balão do navegador — sem
     // tradução (segue o idioma do SO, não o do formulário) e sem indicar
@@ -2153,31 +2240,7 @@ export function FormularioInscricao({
       }
 
       if (isLast) {
-        // Rascunho de antes do campo de categoria existir (ou que pulou a
-        // seção 4): volta pra lá em vez de deixar o envio falhar no fim.
-        if (lodgingCategories && !localData.s4?.categoria_hospedagem) {
-          setCurrent(4)
-          setError(d.s4.cat_required_error)
-          window.scrollTo({ top: 0, behavior: 'smooth' })
-          return
-        }
-        // Vaga conferida ANTES da tela de pagamento — ninguém paga por uma
-        // vaga que já acabou (ver checkSubmissionCapacity).
-        const vagas = await conferirVagas(slug, token)
-        if ('error' in vagas) throw new Error(vagas.error)
-        // Se a escola configurou informações de pagamento, o envio de verdade
-        // só acontece depois que o comprovante for anexado (PaymentGateScreen)
-        // — sem isso não tem como tornar o comprovante obrigatório, já que a
-        // tela de pagamento hoje só aparece depois do formulário enviado.
-        // Comprovante já anexado numa tentativa anterior (o envio falhou
-        // depois, ex: vaga esgotou no meio): envia direto, sem pedir de novo.
-        if (hasPaymentStep && !(initialData as Record<string, unknown> | undefined)?.payment_receipt) {
-          setAwaitingPayment(true)
-        } else {
-          const submitResult = await enviarFormulario(slug, token)
-          if ('error' in submitResult) throw new Error(submitResult.error)
-          setSubmitted(true)
-        }
+        await finish()
       } else {
         setCurrent(visibleSections[currentIndex + 1].id)
         window.scrollTo({ top: 0, behavior: 'smooth' })

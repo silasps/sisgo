@@ -34,6 +34,8 @@ import { finalizarObreiroCore } from '@/lib/staff/finalizarObreiro'
 import { adicionarTelefonePessoa, marcarCredencialEnviada } from '../../../pessoas/[personId]/acesso/actions'
 import { AprovarObreiroButton } from './AprovarObreiroButton'
 import { computeObreiroPendencias, getReadmission } from '@/lib/staff/obreiroPendencias'
+import { getRequiredDocuments, hideConversations } from '@/lib/org-documents/pending'
+import { DocumentosStatusList } from '@/components/org-documents/DocumentosStatusList'
 import { isCheckOpen } from '@/lib/background-checks/documents'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import { CrossOrgHistoryCard } from '@/components/people/CrossOrgHistoryCard'
@@ -334,6 +336,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
     { data: hospRequest },
     { data: backgroundChecks },
     stageAdvances,
+    orgDocuments,
   ] = await Promise.all([
     // Passagens por outras instituições do SISGO + CPF duplicado aqui: só a
     // gestão (quem decide a entrada). Ver lib/people/crossOrgHistory.ts.
@@ -430,6 +433,9 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
       .eq('staff_application_id', id)
       .order('created_at', { ascending: true }),
     getStageAdvances(sb, 'obreiro', id),
+    getRequiredDocuments(sb, {
+      organizationId: app.organization_id, audiences: ['obreiro'], personIds: [app.person_id], staffApplicationId: app.id,
+    }).then(docs => canManageChecks ? docs : hideConversations(docs)),
   ])
 
   const wasStudentBefore = exAluno.wasStudentBefore
@@ -588,6 +594,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
     isMinor: isMinorCandidate,
     responsavelStatus: responsavelRef?.status,
     checks: backgroundChecks ?? [],
+    documents: orgDocuments,
     hospStatus: hospRequest?.status,
     hospSkipped: !!app.hospedagem_skip_reason,
     leaderValidationMissing: !!readmissao && !app.leader_accepted_at,
@@ -601,6 +608,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
     ...(showDocumentos ? [{ id: 'documentos', label: 'Documentos' }] : []),
     ...(showReferencias ? [{ id: 'referencias', label: 'Referências' }] : []),
     { id: 'antecedentes', label: 'Antecedentes' },
+    ...(orgDocuments.length > 0 ? [{ id: 'documentos-assinaturas', label: 'Assinaturas' }] : []),
     ...(showHospitalidade ? [{ id: 'hospitalidade', label: 'Hospitalidade' }] : []),
   ]
   const sectionNav = sectionNavBase.map(i => ({ ...i, alert: alertSections.has(i.id) }))
@@ -986,6 +994,19 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
             readOnly={!canManageChecks}
           />
         </SectionCard>
+
+        {orgDocuments.length > 0 && (
+          <SectionCard id="documentos-assinaturas" title="Documentos e assinaturas">
+            <DocumentosStatusList slug={slug} documents={orgDocuments} showReceipts={canManageChecks} />
+            {canManageChecks && ['enviado', 'em_analise'].includes(app.status) && orgDocuments.some(d => d.status !== 'assinado') && (
+              <IncompleteFormLinkCard
+                title="Falta assinar"
+                reason="O mesmo link da inscrição abre só os documentos que faltam. Copie e mande para a pessoa."
+                onGenerateLink={reenviarLinkFormularioObreiro.bind(null, { slug, organizationId: app.organization_id, applicationId: id })}
+              />
+            )}
+          </SectionCard>
+        )}
 
         {/* Hospitalidade — solicitação pode ser feita a qualquer momento, bloqueia a aprovação final */}
         {showHospitalidade && (

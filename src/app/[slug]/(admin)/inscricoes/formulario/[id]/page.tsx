@@ -12,6 +12,9 @@ import { EventTicketPanel } from './EventTicketPanel'
 import { OfferSpotButton, UnlinkFamilyButton } from './EventFamilyActions'
 import { ticketPageUrl } from '@/lib/events/tickets'
 import { ReferenceModal } from './ReferenceModal'
+import { getRequiredDocuments, hideConversations } from '@/lib/org-documents/pending'
+import { audienceForSchoolType } from '@/lib/org-documents/catalog'
+import { DocumentosStatusList } from '@/components/org-documents/DocumentosStatusList'
 import { IncompleteFormLinkCard } from '@/components/inscricoes/IncompleteFormLinkCard'
 import { DocumentPreviewGrid } from '@/components/inscricoes/DocumentPreviewGrid'
 import { FileText, ReceiptText, Paperclip } from 'lucide-react'
@@ -224,7 +227,7 @@ export default async function FormularioViewerPage({ params }: Props) {
       organization_id, school_id, class_id, person_id, interest_form_id, group_id, group_role,
       schools(name, form_config, school_type),
       school_classes(name, form_config),
-      school_interest_forms(full_name, email, phone, status)
+      school_interest_forms(full_name, email, phone, status, person_id)
     `)
     .eq('id', id)
     .eq('organization_id', org.id)
@@ -239,6 +242,8 @@ export default async function FormularioViewerPage({ params }: Props) {
   // Corrigir os dados (lápis das seções e tela de edição): DH sempre; líder
   // da escola só enquanto a inscrição está em andamento.
   const editAccess = await getSchoolApplicationEditAccess({ userId: user.id, orgId: org.id, role: userRole, preview }, app)
+
+  const isOrgManagement = ['superadmin', 'admin_base', 'lider_base', 'dh'].includes(userRole)
 
   // Passagens por outras instituições do SISGO + CPF duplicado aqui: só a
   // gestão (quem decide a entrada). Ver lib/people/crossOrgHistory.ts.
@@ -373,7 +378,7 @@ export default async function FormularioViewerPage({ params }: Props) {
     doc_passaporte: 'Passaporte',
   }
   const s15Docs = (formData.s15 as Record<string, { path?: string; name?: string; type?: string; uploaded_at?: string }> | undefined) ?? {}
-  const [paymentReceiptUrl, documentEntries, editedByName, [stageAdvances, advancerNames], { data: refs }, crossOrg] = await Promise.all([
+  const [paymentReceiptUrl, documentEntries, editedByName, [stageAdvances, advancerNames], { data: refs }, crossOrg, orgDocuments] = await Promise.all([
     paymentReceipt?.path
       ? sb.storage.from('payment-receipts').createSignedUrl(paymentReceipt.path, 60 * 60).then(r => r.data?.signedUrl ?? null)
       : Promise.resolve(null),
@@ -396,6 +401,16 @@ export default async function FormularioViewerPage({ params }: Props) {
       .eq('school_application_id', id)
       .order('created_at', { ascending: true }),
     crossOrgPromise,
+    (async () => {
+      const audience = audienceForSchoolType(escola?.school_type)
+      if (!audience) return []
+      const interest = app.school_interest_forms as unknown as { person_id: string | null } | null
+      const docs = await getRequiredDocuments(sb, {
+        organizationId: app.organization_id, audiences: [audience],
+        personIds: [app.person_id, interest?.person_id], schoolApplicationId: app.id,
+      })
+      return isOrgManagement ? docs : hideConversations(docs)
+    })(),
   ])
 
   const canAdvanceStage = ['superadmin', 'admin_base', 'dh'].includes(userRole)
@@ -650,6 +665,19 @@ export default async function FormularioViewerPage({ params }: Props) {
             </div>
           )}
         </div>
+
+        {orgDocuments.length > 0 && (
+          <SectionCard title="Documentos e assinaturas">
+            <DocumentosStatusList slug={slug} documents={orgDocuments} showReceipts={isOrgManagement} />
+            {!incompleteReason && ['enviado', 'em_analise'].includes(app.status) && orgDocuments.some(d => d.status !== 'assinado') && (
+              <IncompleteFormLinkCard
+                title="Falta assinar"
+                reason="O mesmo link da inscrição abre só os documentos que faltam. Copie e mande para a pessoa. Não impede a aprovação."
+                onGenerateLink={reenviarLinkFormulario.bind(null, { slug, organizationId: app.organization_id, applicationId: id })}
+              />
+            )}
+          </SectionCard>
+        )}
 
         {incompleteReason && (
           <IncompleteFormLinkCard

@@ -1517,6 +1517,37 @@ Código em `lib/annual-report/` (`data`, `consolidate`, `actions`, `notify`,
 
 ---
 
+## 5-nonies. Documentos da instituição e assinatura digital (migration 203)
+
+Cada instituição tem seus documentos (termo de voluntariado, manual, proteção
+à criança, convivência…), escritos por seções ou enviados em PDF. Obreiros e
+alunos (escola e seminário; evento não) leem até o fim e assinam.
+
+- **Tabelas:** `org_documents` (quem assina), `org_document_versions` (texto ou
+  PDF; publicada é imutável por gatilho) e `org_document_signatures` (nome,
+  CPF/passaporte, responsável do menor, declarações, IP, aparelho, data e
+  código; imutável, só o vínculo muda). PDFs no bucket privado `org-documents`.
+- **Regra única do que falta assinar:** `src/lib/org-documents/pending.ts`.
+  Vale a assinatura da versão atual ou de anteriores, até a última que pediu
+  nova assinatura (`requires_resign`). Não recalcular isso em outra tela.
+- **Situações:** `assinado`, `pendente` e `conversa` (não pôde declarar algo e
+  pediu para falar com o DH: a inscrição segue, mas continua pendência). O
+  pedido só aparece para a gestão; para os outros, `hideConversations`.
+- **Onde se assina** (`components/org-documents/DocumentsToSign`): última etapa
+  dos formulários (obreiro 11, aluno 17); o mesmo link, só com as assinaturas,
+  para quem já enviou (`SignOnlyPanel`); `/meus-documentos` para quem tem
+  login, com aviso ao entrar que pode ser adiado 5 vezes
+  (`organization_users.document_reminder_skips`). O servidor confere no envio.
+- **DH:** no obreiro é pendência que exige justificativa para aprovar
+  (`obreiroPendencias`, chave `documentos`); no aluno é só aviso.
+- **Configurações → Documentos e termos** (`/configuracoes/documentos`, gestão):
+  rascunho → publicar → nova versão. Texto com `[confirmar]` não publica.
+- **Comprovante:** `/meus-documentos/<assinatura>`, para a própria pessoa e a gestão.
+- Substitui o texto "Regras e valores" (`organizations.institution_rules_text`,
+  coluna sem uso).
+- **Carga inicial:** `scripts/seed-org-documents/run.mjs` (simulação; `--confirm`
+  grava). Passa a exigir assinatura na hora: rodar só com o sistema publicado.
+
 ## 6. Módulo de Hospedagem
 
 - **Hierarquia real** (migrations 110-112): `blocks` → `floors` (FK

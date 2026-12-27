@@ -6,10 +6,11 @@ import { getOrCreateReferenceForm, buildReferenceUrl } from '@/lib/staff/referen
 import { isFriendReferenceRequired } from '@/lib/staff/friendReference'
 import { basicImageSanity } from '@/lib/documents/basicImageSanity'
 import { classifyDocument, type DocumentKind } from '@/lib/documents/classifyDocument'
-import { sendInstitutionRulesEmail } from '@/lib/email/sendInstitutionRulesEmail'
 import { sendImportWelcomeEmail } from '@/lib/email/sendImportWelcomeEmail'
 import { generateDefaultPassword } from '@/lib/import-pessoas/password'
 import { resolveOrCreateRoleId } from '@/lib/import-pessoas/roles'
+import { getRequiredDocuments } from '@/lib/org-documents/pending'
+import { getOrgDocDict } from '@/lib/i18n/orgDocuments'
 
 const EDITABLE_SECTIONS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
 
@@ -67,6 +68,15 @@ export async function salvarSecaoObreiro(slug: string, token: string, section: n
   return { success: true }
 }
 
+// Etapa 11 (documentos para assinar): as assinaturas têm registro próprio
+// (lib/org-documents), então navegar nela só guarda onde a pessoa está.
+export async function irParaSecaoObreiro(slug: string, token: string, nextSection: number) {
+  const result = await getEditableApplication(token, slug)
+  if ('error' in result) return { error: result.error }
+  await result.sb.from('staff_applications').update({ current_section: nextSection }).eq('id', result.app.id)
+  return { success: true }
+}
+
 const DOCUMENT_TYPES: Record<string, string> = {
   'application/pdf': 'pdf',
   'image/jpeg': 'jpg',
@@ -86,33 +96,6 @@ const DOCUMENT_KIND_BY_KEY: Record<string, DocumentKind> = {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
-export async function enviarRegrasInstituicaoEmail(slug: string, token: string, email: string, lang?: string) {
-  if (!EMAIL_RE.test(email)) return { error: 'E-mail inválido.' }
-
-  const result = await getEditableApplication(token, slug)
-  if ('error' in result) return { error: result.error }
-  const { app, sb } = result
-
-  const { data: org } = await sb
-    .from('organizations')
-    .select('name, institution_rules_text')
-    .eq('id', app.organization_id)
-    .single()
-
-  const rulesText = (org as { institution_rules_text?: string | null } | null)?.institution_rules_text
-  if (!rulesText?.trim()) return { error: 'Nenhum texto de regras e valores configurado.' }
-
-  const sendResult = await sendInstitutionRulesEmail({
-    to: email,
-    orgName: org?.name ?? 'Organização',
-    rulesText,
-    organizationId: app.organization_id,
-    language: lang,
-  })
-  if (!sendResult.success) return { error: 'Não foi possível enviar o e-mail. Tente novamente.' }
-  return { success: true }
-}
 
 // Igual a salvarSecaoObreiro, mas pra seções que misturam campos de texto
 // com upload de arquivo (03 — Família, quando casado: certidão de
@@ -211,6 +194,16 @@ export async function enviarFormularioObreiro(slug: string, token: string): Prom
     .select('interest_form_id, ministry_id, school_id, organization_id, person_id, form_data')
     .eq('id', app.id)
     .single()
+
+  // Documentos da instituição: todos assinados (ou com conversa pedida ao DH)
+  // antes de qualquer caminho abaixo, inclusive o de quem já é obreiro.
+  const documents = await getRequiredDocuments(sb, {
+    organizationId: app.organization_id, audiences: ['obreiro'], personIds: [appFull?.person_id], staffApplicationId: app.id,
+  })
+  if (documents.some(doc => doc.status === 'pendente')) {
+    const lang = ((app.form_data as Record<string, Record<string, unknown>> | null)?.prefill?.idioma as string | undefined) ?? 'pt'
+    return { error: getOrgDocDict(lang).missing_error, section: 11 }
+  }
 
   // Obreiro importado sem email (staff_profiles já ativo desde o import,
   // só faltava esse dado): não é candidatura nova, então pula toda a esteira

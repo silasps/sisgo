@@ -4,8 +4,9 @@ import { useState } from 'react'
 import { AlertTriangle, Pencil, Mail } from 'lucide-react'
 
 export function IncompleteFormLinkCard({
-  reason, onGenerateLink, email, onResendEmail, onEditEmail,
+  title = 'Formulário incompleto', reason, onGenerateLink, email, onResendEmail, onEditEmail,
 }: {
+  title?: string
   reason: string
   onGenerateLink: () => Promise<{ url: string }>
   email?: string | null
@@ -73,7 +74,7 @@ export function IncompleteFormLinkCard({
       <div className="flex items-start gap-2.5">
         <AlertTriangle className="size-4 shrink-0 text-amber-600 mt-0.5" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-amber-900">Formulário incompleto</p>
+          <p className="text-sm font-semibold text-amber-900">{title}</p>
           <p className="text-xs text-amber-700 mt-0.5">{reason}</p>
 
           {onEditEmail && (

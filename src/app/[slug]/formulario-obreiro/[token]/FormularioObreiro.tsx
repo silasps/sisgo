@@ -4,20 +4,26 @@ import { useRef, useState, useEffect, useContext, createContext } from 'react'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { HeartHandshake, Camera, IdCard, FileText, KeyRound, Copy, Check, LogOut, ExternalLink } from 'lucide-react'
-import { salvarSecaoObreiro, salvarSecaoObreiroComArquivos, enviarFormularioObreiro, gerarLinkReferenciaObreiro, enviarRegrasInstituicaoEmail } from './actions'
+import { salvarSecaoObreiro, salvarSecaoObreiroComArquivos, enviarFormularioObreiro, gerarLinkReferenciaObreiro, irParaSecaoObreiro } from './actions'
 
 const SECTIONS_COM_ARQUIVO = new Set([3, 7, 10])
 import { InternationalPhoneField } from '@/components/ui/InternationalPhoneField'
 import { MaskedInput, useMask } from '@/components/ui/MaskedInput'
 import { FileInputField } from '@/components/ui/FileInputField'
 import { PhotoFramingGuide } from '@/components/ui/PhotoFramingGuide'
-import { useBodyScrollLock } from '@/lib/useBodyScrollLock'
 import { LangSwitcher } from '@/components/ui/LangSwitcher'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { SearchableSelectModal } from '@/components/ui/SearchableSelectModal'
 import { getStaffFormDict, normalizeStaffLang, tStaff, ptDict } from '@/lib/i18n/staff-forms'
 import type { StaffFormDict, StaffLang } from '@/lib/i18n/staff-forms'
 import { orgShortName } from '@/lib/orgShortName'
+import { DocumentsToSign } from '@/components/org-documents/DocumentsToSign'
+import { DocumentsPrintList } from '@/components/org-documents/DocumentsPrintList'
+import type { SubjectDocument } from '@/lib/org-documents/pending'
+import { getOrgDocDict } from '@/lib/i18n/orgDocuments'
+
+// Última etapa: ler e assinar os documentos da instituição (só existe se houver).
+const DOCS_SECTION = 11
 
 // ── Dictionary context — avoids prop drilling through all 10 sections ──────
 const DictCtx = createContext<StaffFormDict>(ptDict)
@@ -71,7 +77,8 @@ type Props = {
   initialData?: Record<string, unknown>
   initialLang?: string
   printMode?: boolean
-  institutionRulesText?: string | null
+  /** Documentos da instituição que pedem assinatura. */
+  documents?: SubjectDocument[]
   documentUrls?: DocumentUrls
   /** Falso quando a pessoa já adiou o cadastro vezes demais (ver
    * CadastroIncompletoAlert) — nesse ponto o formulário não pode mais ser
@@ -1128,78 +1135,9 @@ function S7Saude({ data, documentUrls }: { data?: Record<string, string>; docume
   )
 }
 
-function InstitutionRulesModal({ text, onClose, slug, token, lang, candidateEmail }: {
-  text: string; onClose: () => void; slug: string; token: string; lang: string; candidateEmail?: string
-}) {
-  const d = useContext(DictCtx)
-  const [email, setEmail] = useState(candidateEmail ?? '')
-  const [sending, setSending] = useState(false)
-  const [result, setResult] = useState<'ok' | 'erro' | null>(null)
-
-  useBodyScrollLock()
-
-  function handleDownload() {
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'regras-e-valores.txt'
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
-  async function handleSendEmail() {
-    if (!email.trim()) return
-    setSending(true)
-    setResult(null)
-    const res = await enviarRegrasInstituicaoEmail(slug, token, email.trim(), lang)
-    setSending(false)
-    setResult('error' in res ? 'erro' : 'ok')
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/40 overflow-y-auto flex items-start justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))]" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full max-h-[85dvh] flex flex-col" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 shrink-0">
-          <h3 className="font-semibold text-gray-900">{d.s8.regras_modal_title}</h3>
-          <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-700 text-xl leading-none px-1">×</button>
-        </div>
-        <div className="px-5 py-4 overflow-y-auto text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">
-          {text}
-        </div>
-        <div className="px-5 py-4 border-t border-gray-100 shrink-0 space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={handleDownload}
-              className="text-sm font-semibold px-4 py-2 rounded-xl bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors">
-              {d.s8.regras_baixar}
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-              placeholder={d.s8.regras_email_ph}
-              className="flex-1 min-w-[180px] px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 bg-gray-50" />
-            <button type="button" onClick={handleSendEmail} disabled={sending || !email.trim()}
-              className="text-sm font-semibold px-4 py-2 rounded-xl bg-amber-600 text-white hover:bg-amber-700 transition-colors disabled:opacity-60">
-              {sending ? d.s8.regras_email_enviando : d.s8.regras_enviar_email}
-            </button>
-          </div>
-          {result === 'ok' && <p className="text-xs text-green-600">{d.s8.regras_email_sucesso}</p>}
-          {result === 'erro' && <p className="text-xs text-red-600">{d.s8.regras_email_erro}</p>}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function S8Legal({ data, institutionRulesText, candidateEmail, slug, token, lang }: {
-  data?: Record<string, string>
-  institutionRulesText?: string | null
-  candidateEmail?: string
-  slug: string; token: string; lang: string
-}) {
+function S8Legal({ data }: { data?: Record<string, string> }) {
   const d = useContext(DictCtx)
   const [pendencia, setPendencia] = useState(data?.pendencia_judicial === 'sim')
-  const [showRules, setShowRules] = useState(false)
   const decls = [
     { name: 'decl_sem_condenacao_menor', text: d.s8.decl_sem_condenacao_menor },
     { name: 'decl_compromisso', text: d.s8.decl_respeito },
@@ -1227,20 +1165,10 @@ function S8Legal({ data, institutionRulesText, candidateEmail, slug, token, lang
                   required className="mt-0.5 accent-amber-600 flex-shrink-0" />
                 <span className="text-sm text-gray-700">{decl.text}</span>
               </label>
-              {decl.name === 'decl_compromisso' && institutionRulesText?.trim() && (
-                <button type="button" onClick={() => setShowRules(true)}
-                  className="print:hidden text-xs font-semibold text-amber-600 hover:text-amber-800 px-3 pb-3 -mt-1">
-                  {d.s8.ver_regras_link}
-                </button>
-              )}
             </div>
           ))}
         </div>
       </div>
-      {showRules && institutionRulesText?.trim() && (
-        <InstitutionRulesModal text={institutionRulesText} onClose={() => setShowRules(false)}
-          slug={slug} token={token} lang={lang} candidateEmail={candidateEmail} />
-      )}
     </div>
   )
 }
@@ -1702,7 +1630,7 @@ type SectionDef = { id: number; component: React.ReactNode }
 
 export function FormularioObreiro({
   slug, token, applicationId, orgName, ministryId, ministries,
-  prefill, initialSection = 1, initialData, initialLang, printMode, institutionRulesText, documentUrls,
+  prefill, initialSection = 1, initialData, initialLang, printMode, documents = [], documentUrls,
   canExit = true, isUpdatingExisting = false, readmission = null,
   friendRequired = false, friendMissing = false,
 }: Props) {
@@ -1719,11 +1647,15 @@ export function FormularioObreiro({
     router.replace(`${pathname}?${params.toString()}`, { scroll: false })
   }
 
-  const [current, setCurrent] = useState(initialSection)
+  const hasDocuments = documents.length > 0
+  const [docsComplete, setDocsComplete] = useState(documents.every(doc => doc.status !== 'pendente'))
+  const [current, setCurrent] = useState(initialSection === DOCS_SECTION && !hasDocuments ? 10 : initialSection)
   const [saving, setSaving] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null)
   const [error, setError] = useState(friendMissing ? d.s4.amigo_missing_error : '')
+  // Assinou tudo: o aviso "falta assinar" não vale mais.
+  useEffect(() => { if (docsComplete) setError('') }, [docsComplete])
   const [validationAttempted, setValidationAttempted] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
 
@@ -1765,12 +1697,7 @@ export function FormularioObreiro({
     { id: 5, component: <S5Experiencia data={localData.s5} isUpdatingExisting={isUpdatingExisting} /> },
     { id: 6, component: <S6ServirBase data={localData.s6} ministries={ministries} ministryId={ministryId} isUpdatingExisting={isUpdatingExisting} /> },
     { id: 7, component: <S7Saude data={localData.s7} documentUrls={documentUrls} /> },
-    {
-      id: 8, component: <S8Legal data={localData.s8}
-        institutionRulesText={institutionRulesText}
-        candidateEmail={localData.s1?.email ?? prefill?.email}
-        slug={slug} token={token} lang={lang} />,
-    },
+    { id: 8, component: <S8Legal data={localData.s8} /> },
     { id: 9, component: <S9Financeiro data={localData.s9} isUpdatingExisting={isUpdatingExisting} /> },
     {
       id: 10, component: <S10DocumentosAceite data={localData.s10}
@@ -1781,6 +1708,23 @@ export function FormularioObreiro({
         isMinor={(anosDesde(localData.s2?.data_nascimento ?? '') ?? 99) < 18}
         documentUrls={documentUrls} />,
     },
+    ...(hasDocuments ? [{
+      id: DOCS_SECTION, component: (
+        <div className="space-y-4">
+          <SectionTitle number={d.s10.section.replace('10', String(DOCS_SECTION))} title={getOrgDocDict(lang).section_title} />
+          {printMode ? <DocumentsPrintList documents={documents} /> : (
+            <>
+              <p className="text-sm text-gray-600">{getOrgDocDict(lang).intro}</p>
+              <DocumentsToSign source={{ tipo: 'obreiro', slug, token }} documents={documents} lang={lang} tone="amber"
+                defaultName={localData.s2?.nome ?? prefill?.nome} defaultCpf={localData.s2?.cpf}
+                foreigner={localData.s2?.is_brasileiro === 'nao'}
+                isMinor={(anosDesde(localData.s2?.data_nascimento ?? '') ?? 99) < 18}
+                onProgress={setDocsComplete} />
+            </>
+          )}
+        </div>
+      ),
+    }] : []),
   ]
 
   if (printMode) {
@@ -1817,7 +1761,9 @@ export function FormularioObreiro({
     const target = sections[currentIndex - 1].id
     setSaving(true)
     try {
-      if (formRef.current) {
+      if (sections[currentIndex].id === DOCS_SECTION) {
+        await irParaSecaoObreiro(slug, token, target).catch(() => {})
+      } else if (formRef.current) {
         const fd = new FormData(formRef.current)
         const dataRecord: Record<string, string> = {}
         fd.forEach((v, k) => { if (typeof v === 'string') dataRecord[k] = v })
@@ -1836,9 +1782,39 @@ export function FormularioObreiro({
     }
   }
 
+  async function submitForm() {
+    const submitResult = await enviarFormularioObreiro(slug, token)
+    if ('error' in submitResult) {
+      if (submitResult.section) setCurrent(submitResult.section)
+      // Documento publicado enquanto a pessoa preenchia: recarrega para a etapa aparecer.
+      if (submitResult.section === DOCS_SECTION) {
+        await irParaSecaoObreiro(slug, token, DOCS_SECTION)
+        window.location.reload()
+      }
+      throw new Error(submitResult.error)
+    }
+    if (submitResult.credentials) setCredentials(submitResult.credentials)
+    setSubmitted(true)
+  }
+
   async function handleNext(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
+
+    // Etapa das assinaturas: nada a salvar aqui, cada assinatura já foi registrada.
+    if (sections[currentIndex].id === DOCS_SECTION) {
+      if (!docsComplete) { setError(getOrgDocDict(lang).missing_error); return }
+      setSaving(true)
+      setError('')
+      try {
+        await submitForm()
+      } catch (err) {
+        setError(err instanceof Error ? err.message : d.nav.error_save)
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
 
     // Validação nativa (`required`) sem o balão do navegador — sem
     // tradução (segue o idioma do SO, não o do formulário) e sem indicar
@@ -1903,13 +1879,7 @@ export function FormularioObreiro({
       if ('error' in saveResult) throw new Error(saveResult.error)
 
       if (isLast) {
-        const submitResult = await enviarFormularioObreiro(slug, token)
-        if ('error' in submitResult) {
-          if (submitResult.section) setCurrent(submitResult.section)
-          throw new Error(submitResult.error)
-        }
-        if (submitResult.credentials) setCredentials(submitResult.credentials)
-        setSubmitted(true)
+        await submitForm()
       } else {
         setCurrent(sections[currentIndex + 1].id)
         window.scrollTo({ top: 0, behavior: 'smooth' })

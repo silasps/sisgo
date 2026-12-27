@@ -10,6 +10,8 @@ import { EditContactCard } from './EditContactCard'
 import { DocumentField } from './DocumentField'
 import { EditableFormField } from './EditableFormField'
 import { AntecedentesCard } from '@/components/people/AntecedentesCard'
+import { DocumentosStatusList } from '@/components/org-documents/DocumentosStatusList'
+import { getPersonAudiences, getRequiredDocuments } from '@/lib/org-documents/pending'
 import { loadChecksWithUrls, type AntecedenteCheck } from '@/lib/background-checks/loadWithUrls'
 
 type Props = { params: Promise<{ slug: string; personId: string }> }
@@ -63,7 +65,11 @@ export default async function DadosPessoaPage({ params }: Props) {
 
   // Antecedentes da inscrição mais recente, com as certidões assinadas para a
   // miniatura (esta aba já é só da gestão, que também gerencia antecedentes).
-  const antecedentes: AntecedenteCheck[] = application ? await loadChecksWithUrls(db, application.id) : []
+  // Documentos da instituição que a pessoa assinou ou ainda precisa assinar.
+  const [antecedentes, documentos] = await Promise.all([
+    application ? loadChecksWithUrls(db, application.id) : Promise.resolve([] as AntecedenteCheck[]),
+    getPersonAudiences(db, org.id, [personId]).then(audiences => getRequiredDocuments(db, { organizationId: org.id, audiences, personIds: [personId] })),
+  ])
 
   const currentEmail = (contacts ?? []).find(c => c.type === 'email')?.value ?? ''
   // Pode haver mais de um contato de telefone (ex.: "phone" de uma
@@ -100,6 +106,12 @@ export default async function DadosPessoaPage({ params }: Props) {
           verificacaoHref={`/${slug}/inscricoes/formulario-obreiro/${application.id}#antecedentes`}
           approved={application.status === 'aprovado'}
         />
+      )}
+      {documentos.length > 0 && (
+        <section id="documentos-assinaturas" className="scroll-mt-20 rounded-xl border border-gray-200 bg-white p-5">
+          <h2 className="font-semibold text-gray-900">Documentos e assinaturas</h2>
+          <DocumentosStatusList slug={slug} documents={documentos} showReceipts />
+        </section>
       )}
       <EditNameCard fullName={person.full_name} action={atualizarNomePessoa.bind(null, personId)} />
       <EditContactCard currentEmail={currentEmail} currentPhone={currentPhone} action={atualizarContatoPessoa.bind(null, personId)} />

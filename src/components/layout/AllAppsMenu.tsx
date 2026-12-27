@@ -52,6 +52,7 @@ const ICON_KEYWORDS: Record<string, string[]> = {
   quartos: ['camas', 'dormitorio', 'alojamento'],
   lavanderia: ['lavadora', 'lavadoura', 'maquina de lavar', 'roupa'],
   'minha-lavanderia': ['lavadora', 'lavadoura', 'maquina de lavar', 'roupa'],
+  documentos: ['termo', 'termos', 'contrato', 'assinatura', 'assinar', 'manual', 'politica', 'regras'],
   refeicoes: ['comida', 'almoco', 'jantar', 'cardapio', 'comer'],
   cozinha: ['comida', 'refeicao'],
   estoque: ['insumos', 'ingredientes'],

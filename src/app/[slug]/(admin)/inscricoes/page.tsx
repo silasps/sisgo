@@ -564,6 +564,10 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
           .eq('interest_form_id', id)
           .maybeSingle()
         candidateAppId = candidateApp?.id ?? null
+        if (candidateAppId) {
+          const { linkSchoolSignaturesToPerson } = await import('@/lib/org-documents/subject')
+          await linkSchoolSignaturesToPerson(db, candidateAppId, personId)
+        }
         // Na lista de espera não ocupa vaga: primeiro "Oferecer vaga" (que confere se cabe).
         if ((candidateApp?.form_data as { ev?: { lista_espera?: unknown } } | null)?.ev?.lista_espera) {
           redirect(`/${slug}/inscricoes?flash_error=${encodeURIComponent('Esta inscrição está na lista de espera. Abra a inscrição e use "Oferecer vaga" antes de aceitar.')}`)

@@ -7,6 +7,9 @@ import { FormularioObreiro } from './FormularioObreiro'
 import { CheckCircle2 } from 'lucide-react'
 import { getStaffFormDict, normalizeStaffLang } from '@/lib/i18n/staff-forms'
 import { PROFILE_COMPLETION_BLOCK_AFTER } from '@/lib/profile-completion'
+import { getRequiredDocuments } from '@/lib/org-documents/pending'
+import { SignOnlyPanel } from '@/components/org-documents/SignOnlyPanel'
+import { isMinorByBirthDate } from '@/lib/staff/obreiroPendencias'
 
 type Props = {
   params: Promise<{ slug: string; token: string }>
@@ -61,7 +64,7 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
 
   const { data: org } = await sb
     .from('organizations')
-    .select('slug, active, name, org_type, staff_communication_languages, institution_rules_text, staff_friend_reference_required')
+    .select('slug, active, name, org_type, staff_communication_languages, staff_friend_reference_required')
     .eq('id', app.organization_id)
     .single()
 
@@ -127,7 +130,19 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
     )
   }
 
+  const documents = await getRequiredDocuments(sb, {
+    organizationId: app.organization_id, audiences: ['obreiro'], personIds: [app.person_id], staffApplicationId: app.id,
+  })
+  const s2 = (formData.s2 as Record<string, string> | undefined) ?? {}
+
   if (app.status === 'enviado' || app.status === 'em_analise' || app.status === 'aprovado') {
+    // Já enviou antes de existir (ou de mudar) um documento: o mesmo link abre só as assinaturas.
+    if (documents.some(doc => doc.status !== 'assinado')) {
+      return (
+        <SignOnlyPanel orgName={org.name} lang={pageLang} tone="amber" source={{ tipo: 'obreiro', slug, token }} documents={documents}
+          defaultName={s2.nome ?? prefill.nome} defaultCpf={s2.cpf} foreigner={s2.is_brasileiro === 'nao'} isMinor={isMinorByBirthDate(s2.data_nascimento)} />
+      )
+    }
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6">
         <div className="bg-white rounded-2xl shadow p-10 max-w-md text-center">
@@ -199,7 +214,7 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
             initialData={formData}
             initialLang={pageLang}
             printMode={printMode}
-            institutionRulesText={(org as { institution_rules_text?: string | null }).institution_rules_text ?? null}
+            documents={documents}
             documentUrls={documentUrls}
             canExit={(app.reminder_skips ?? 0) < PROFILE_COMPLETION_BLOCK_AFTER}
             isUpdatingExisting={isUpdatingExisting}

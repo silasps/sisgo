@@ -7,6 +7,10 @@ import { FormularioInscricao } from './FormularioInscricao'
 import { CheckCircle2 } from 'lucide-react'
 import { getFormDict, normalizeLang } from '@/lib/i18n/forms'
 import { PROFILE_COMPLETION_BLOCK_AFTER } from '@/lib/profile-completion'
+import { getRequiredDocuments } from '@/lib/org-documents/pending'
+import { audienceForSchoolType } from '@/lib/org-documents/catalog'
+import { SignOnlyPanel } from '@/components/org-documents/SignOnlyPanel'
+import { isMinorByBirthDate } from '@/lib/staff/obreiroPendencias'
 import { resolveFormConfig, type FormConfig } from '@/lib/school/formConfig'
 import { fullCategories, getSubmittedOccupancy, hasCategoryQuota } from '@/lib/students/classCapacity'
 import { isDirectEnrollmentType } from '@/lib/schools'
@@ -57,7 +61,7 @@ export default async function FormularioPage({ params, searchParams }: Props) {
       organization_id, reminder_skips, person_id,
       schools(id, name, organization_id, school_type, form_config, hero_image_url, contact_email, contact_phone),
       school_classes(id, name, form_config, max_students, quota_homens, quota_mulheres, quota_casais, quota_familias, daily_rate, base_cost, starts_at, ends_at, location),
-      school_interest_forms(full_name, email, phone, language)
+      school_interest_forms(full_name, email, phone, language, person_id)
     `)
     .eq('token', token)
     .single()
@@ -91,7 +95,7 @@ export default async function FormularioPage({ params, searchParams }: Props) {
   const orgDefaultLang = orgStudentLanguages.includes('pt') ? 'pt' : (orgStudentLanguages[0] ?? 'pt')
 
   const preform = app.school_interest_forms as unknown as {
-    full_name?: string; email?: string; phone?: string; language?: string
+    full_name?: string; email?: string; phone?: string; language?: string; person_id?: string | null
   } | null
   const formData = (app.form_data as Record<string, unknown>) ?? {}
   const prefillFromForm = (formData.prefill as Record<string, string | undefined>) ?? {}
@@ -183,6 +187,22 @@ export default async function FormularioPage({ params, searchParams }: Props) {
   const receiptOnly = isSubmitted && (!!paymentInfo || !!pix) && hasAmountDue && !paidByGateway && !onWaitlist
     && !(formData.payment_receipt as { path?: string } | undefined)?.path
   const automaticPix = !!eventConfig && !isSubmitted && await automaticPaymentReady(sb, app.organization_id, eventConfig)
+  const docAudience = audienceForSchoolType(escola?.school_type)
+  const documents = docAudience
+    ? await getRequiredDocuments(sb, {
+      organizationId: app.organization_id, audiences: [docAudience],
+      personIds: [app.person_id, preform?.person_id], schoolApplicationId: app.id,
+    })
+    : []
+  // Já enviou antes de existir (ou de mudar) um documento: o mesmo link abre só as assinaturas.
+  if (isSubmitted && !receiptOnly && documents.some(doc => doc.status !== 'assinado')) {
+    const s1 = (formData.s1 as Record<string, string> | undefined) ?? {}
+    const s5 = (formData.s5 as Record<string, string> | undefined) ?? {}
+    return (
+      <SignOnlyPanel orgName={org.name} lang={pageLang} tone="indigo" source={{ tipo: 'aluno', slug, token }} documents={documents}
+        defaultName={s1.nome ?? s5.nome ?? prefill.nome} defaultCpf={s5.cpf} foreigner={s5.is_brasileiro === 'nao'} isMinor={isMinorByBirthDate(s5.data_nascimento)} />
+    )
+  }
   if (isSubmitted && !receiptOnly) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6">
@@ -296,6 +316,7 @@ export default async function FormularioPage({ params, searchParams }: Props) {
             initialLang={pageLang}
             printMode={printMode}
             documentUrls={documentUrls}
+            documents={documents}
             lodgingCategories={lodgingCategories}
             pricing={pricing}
             pix={pix}

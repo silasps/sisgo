@@ -23,6 +23,21 @@ precisar encaixar). Se o script parar dizendo que os objetos "já existem",
 alguém aplicou à mão: confira no banco e registre com
 `npm run db:migrate -- --mark-applied=<versão>`.
 
+### Nunca criar uma segunda FK entre duas tabelas já ligadas
+
+Com duas chaves estrangeiras entre as mesmas tabelas (em qualquer direção), a
+API do Supabase recusa **toda** consulta que busca uma dentro da outra
+(`school_classes` com `schools(...)`): "more than one relationship was found".
+O type-check não pega, e telas que ignoram o `error` só aparecem vazias.
+Aconteceu com a migration 199 (`schools.event_class_id`), corrigida na 204.
+
+- Antes de criar uma FK, veja se as tabelas já têm ligação:
+  `select conname, conrelid::regclass, confrelid::regclass from pg_constraint
+  where contype = 'f' and 'public.<tabela>'::regclass in (conrelid, confrelid);`
+- Se já têm: coluna `uuid` sem FK + gatilho de limpeza (modelo: migration 204).
+- Depois de todo `--apply` que crie FK, teste pela API (supabase-js) uma
+  consulta que junte as duas tabelas e confira o `error`, não só o `data`.
+
 ## Importar inscrições de formulários externos (Google Forms etc.)
 
 Se o usuário pedir para importar um `.xlsx`/`.csv` de respostas de um

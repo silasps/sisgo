@@ -113,6 +113,14 @@ públicos de pré-inscrição ("Links para servir / ministérios") são só da g
     JOCUM) — se sim, pede contato (e-mail e telefone) da **liderança
     daquela escola/período**.
 
+### Documentos e assinaturas (última etapa)
+
+A pessoa lê e assina os documentos da instituição (termo, manual, proteção à
+criança…). Quem já tinha enviado assina pelo mesmo link. Sem assinatura, o
+formulário não é enviado; quem pede para conversar com o DH envia, e a
+assinatura fica como pendência na aprovação. Detalhes no
+`SYSTEM_ARCHITECTURE.md`, seção 5-nonies.
+
 ## 4. Envio automático de recomendações
 
 - Assim que a pessoa **finaliza** o formulário:
