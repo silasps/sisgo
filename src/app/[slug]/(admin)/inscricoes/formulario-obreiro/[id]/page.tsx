@@ -630,6 +630,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   }).map(p => ({ ...p, prefill: stageAdvances.find(a => a.to_stage === p.stage)?.reason }))
   const alertSections = new Set(pendencias.map(p => p.sectionId))
   const sectionNavBase: SectionNavItem[] = [
+    ...(app.status === 'rascunho' ? [{ id: 'formulario-incompleto', label: 'Falta enviar', pinned: true }] : []),
     ...(readmissao ? [{ id: 'readmissao', label: 'Readmissão' }] : []),
     ...(studentRequest ? [{ id: 'pedido-aluno', label: 'Pedido do aluno' }] : []),
     ...(showExAlunoFinance ? [{ id: 'financeiro-ex-aluno', label: 'Financeiro (ex-aluno)' }] : []),
@@ -653,7 +654,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   return (
     <>
       <RefreshOnFocus />
-      <ScrollToHash />
+      <ScrollToHash priorityId={app.status === 'rascunho' ? 'formulario-incompleto' : undefined} />
       <StickyPageHeader header={
       <header className="bg-white border-b border-gray-100 px-4 sm:px-6 py-4">
         <div className="max-w-3xl mx-auto flex items-center justify-between">

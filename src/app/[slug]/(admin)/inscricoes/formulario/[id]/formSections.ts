@@ -243,3 +243,21 @@ export const SECTIONS: FormSection[] = [
     ],
   },
 ]
+
+// Nomes das seções e dos campos obrigatórios que não aparecem acima, para
+// dizer o que falta num rascunho.
+export const FORM_SECTION_TITLE: Record<string, string> = {
+  s3: 'Termo de compromisso', s11: 'Espiritual e emocional', s15: 'Documentos', s16: 'Aceite final',
+  ...Object.fromEntries(SECTIONS.map(s => [s.key, s.title])),
+}
+
+export const FORM_FIELD_LABEL: Record<string, string> = {
+  aceite_termos: 'Termos', documento: 'RG, CPF, CNH ou passaporte',
+  decl_verdadeiro: 'Declarações', decl_compromisso: 'Declarações', decl_referencias: 'Declarações',
+  doc_foto: 'Foto', doc_passaporte: 'Passaporte (arquivo)', doc_identificacao: 'RG (frente e verso), CNH ou outro documento',
+  maior_18: 'Aceites finais', final_verdadeiro: 'Aceites finais', final_ciente_avaliacao: 'Aceites finais',
+  final_sem_garantia: 'Aceites finais', final_autorizo_contato: 'Aceites finais', final_documentos_adicionais: 'Aceites finais',
+  aceite_historico_instituicoes: 'Aceites finais', aceite_orientacoes: 'Aceites finais',
+  ...Object.fromEntries(SECTIONS.flatMap(s => s.fields.map(f => [f.key, f.label]))),
+  pastor_email: 'E-mail ou telefone do pastor',
+}

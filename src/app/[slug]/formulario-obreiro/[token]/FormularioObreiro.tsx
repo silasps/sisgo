@@ -16,6 +16,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { SearchableSelectModal } from '@/components/ui/SearchableSelectModal'
 import { getStaffFormDict, normalizeStaffLang, tStaff, ptDict } from '@/lib/i18n/staff-forms'
 import type { StaffFormDict, StaffLang } from '@/lib/i18n/staff-forms'
+import { splitSchoolEntry, type InstitutionSchoolEntry } from '@/lib/staff/splitSchools'
 import { orgShortName } from '@/lib/orgShortName'
 import { DocumentsToSign } from '@/components/org-documents/DocumentsToSign'
 import { DocumentsPrintList } from '@/components/org-documents/DocumentsPrintList'
@@ -316,8 +317,6 @@ function ZipAddressFields({ data }: { data?: Record<string, string> }) {
 
 // ── Escolas/especializações — lista dinâmica (nome + mês/ano de conclusão) ──
 
-type InstitutionSchoolEntry = { escola: string; base: string; pais: string; mesAno: string }
-
 // Formata como MM/AAAA enquanto digita (só números, barra automática) —
 // guarda direto nesse formato, sem depender do datepicker nativo de
 // <input type="month"> (que ignora placeholder na maioria dos navegadores).
@@ -433,6 +432,7 @@ function LanguagesField({ data }: { data?: Record<string, string> }) {
 function InstitutionSchoolsField({ label, placeholder, data }: { label: string; placeholder: string; data?: string }) {
   const d = useContext(DictCtx)
   const [rows, setRows] = useState<InstitutionSchoolEntry[]>(() => parseInstitutionSchools(data))
+  const [splitDone, setSplitDone] = useState(false)
 
   function updateRow(i: number, patch: Partial<InstitutionSchoolEntry>) {
     setRows(prev => prev.map((r, idx) => idx === i ? { ...r, ...patch } : r))
@@ -444,6 +444,11 @@ function InstitutionSchoolsField({ label, placeholder, data }: { label: string; 
     setRows(prev => prev.filter((_, idx) => idx !== i))
   }
 
+  function splitRow(i: number, parts: InstitutionSchoolEntry[]) {
+    setRows(prev => prev.flatMap((r, idx) => idx === i ? parts : [r]))
+    setSplitDone(true)
+  }
+
   // Só serializa linhas com algum conteúdo — evita salvar um array cheio de
   // linhas vazias quando a pessoa clicou em "+" mas não preencheu.
   const serialized = JSON.stringify(rows.filter(r => r.escola.trim() || r.base.trim() || r.pais.trim() || r.mesAno.trim()))
@@ -451,8 +456,14 @@ function InstitutionSchoolsField({ label, placeholder, data }: { label: string; 
 
   return (
     <div className="sm:col-span-2 space-y-2">
-      <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
-      {rows.map((row, i) => (
+      <label className="block text-sm font-medium text-gray-700">{label}</label>
+      <p className="text-xs text-gray-500">{d.s2.escolas_instituicao_hint}</p>
+      {splitDone && (
+        <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{d.s2.escolas_instituicao_split_done}</p>
+      )}
+      {rows.map((row, i) => {
+        const parts = splitSchoolEntry(row)
+        return (
         <div key={i} className="relative rounded-xl border border-gray-200 bg-white p-3 space-y-2">
           {rows.length > 1 && (
             <button type="button" onClick={() => removeRow(i)} aria-label={d.s2.escolas_instituicao_remove}
@@ -478,8 +489,18 @@ function InstitutionSchoolsField({ label, placeholder, data }: { label: string; 
                 placeholder="10/2026" maxLength={7} className={inputClass} />
             </div>
           </div>
+          {parts && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2">
+              <p className="text-xs text-amber-900">{d.s2.escolas_instituicao_split_ask}</p>
+              <button type="button" onClick={() => splitRow(i, parts)}
+                className="min-h-6 rounded-lg border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100">
+                {tStaff(d.s2.escolas_instituicao_split, { count: String(parts.length) })}
+              </button>
+            </div>
+          )}
         </div>
-      ))}
+        )
+      })}
       <button type="button" onClick={addRow}
         className="text-xs font-semibold text-amber-600 hover:text-amber-800">
         {d.s2.escolas_instituicao_add}

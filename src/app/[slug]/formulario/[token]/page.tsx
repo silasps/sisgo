@@ -7,6 +7,7 @@ import { FormularioInscricao } from './FormularioInscricao'
 import { CheckCircle2 } from 'lucide-react'
 import { getFormDict, normalizeLang } from '@/lib/i18n/forms'
 import { PROFILE_COMPLETION_BLOCK_AFTER } from '@/lib/profile-completion'
+import { incompleteStudentSections, studentCompletionContext } from '@/lib/school/applicationCompletion'
 import { getRequiredDocuments } from '@/lib/org-documents/pending'
 import { audienceForSchoolType } from '@/lib/org-documents/catalog'
 import { SignOnlyPanel } from '@/components/org-documents/SignOnlyPanel'
@@ -237,6 +238,10 @@ export default async function FormularioPage({ params, searchParams }: Props) {
   const eventPackagesFull = eventConfig && turma && eventConfig.packages.some(p => p.capacity != null)
     ? packagesFull(eventConfig, await packageUsage(sb, turma.id, eventConfig, app.id))
     : {}
+  // Reabre na primeira seção incompleta, mesmo que a pessoa já tenha passado
+  // dela (o formulário de evento por blocos tem o próprio fluxo).
+  const [firstIncomplete] = eventConfig || isSubmitted ? [] : incompleteStudentSections(formData, studentCompletionContext(escola, turma))
+  const reopenAt = firstIncomplete && firstIncomplete.section < (app.current_section ?? 1) ? firstIncomplete.section : null
   const pricing = turma?.daily_rate != null
     ? { dailyRate: Number(turma.daily_rate), packageCap: turma.base_cost == null ? null : Number(turma.base_cost) }
     : null
@@ -309,7 +314,8 @@ export default async function FormularioPage({ params, searchParams }: Props) {
             className={turma?.name}
             schoolType={escola?.school_type}
             prefill={prefill}
-            initialSection={app.current_section ?? 1}
+            initialSection={reopenAt ?? app.current_section ?? 1}
+            sectionIncomplete={!!reopenAt}
             initialData={formData}
             hiddenFields={hiddenFields}
             requiredOverrides={requiredOverrides}

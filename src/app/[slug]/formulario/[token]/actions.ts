@@ -11,6 +11,7 @@ import { computeLodgingTotal } from '@/lib/school/lodgingPrice'
 import { resolveFormConfig, type FormConfig } from '@/lib/school/formConfig'
 import { isDirectEnrollmentType } from '@/lib/schools'
 import { priceForFormData, readEventData } from '@/lib/school/eventForm'
+import { incompleteStudentSections, missingStudentFields, studentCompletionContext } from '@/lib/school/applicationCompletion'
 import { getRequiredDocuments } from '@/lib/org-documents/pending'
 import { linkSchoolSignaturesToPerson, resolveDocSubject } from '@/lib/org-documents/subject'
 import { getOrgDocDict } from '@/lib/i18n/orgDocuments'
@@ -23,7 +24,7 @@ async function getEditableApplication(token: string, slug: string) {
 
   const { data: app } = await sb
     .from('school_applications')
-    .select('id, organization_id, status, form_data, current_section, token_expires_at, class_id')
+    .select('id, organization_id, status, form_data, current_section, token_expires_at, class_id, school_id')
     .eq('token', token)
     .single()
 
@@ -40,6 +41,30 @@ async function getEditableApplication(token: string, slug: string) {
   if (!org?.active || org.slug !== slug) return { error: 'Formulário não encontrado.' }
 
   return { app, sb }
+}
+
+type EditableApp = Extract<Awaited<ReturnType<typeof getEditableApplication>>, { app: unknown }>['app']
+
+async function getCompletionContext(sb: ReturnType<typeof createAdminClient>, app: EditableApp) {
+  const [{ data: school, error }, { data: turma, error: classError }] = await Promise.all([
+    sb.from('schools').select('school_type, form_config').eq('id', app.school_id).single(),
+    app.class_id
+      ? sb.from('school_classes').select('form_config, quota_homens, quota_mulheres, quota_casais, quota_familias').eq('id', app.class_id).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ])
+  // Sem a configuração, cobraria campos que a escola ocultou.
+  if (error || classError) throw new Error('Não foi possível conferir o formulário. Tente de novo.')
+  return studentCompletionContext(school as Parameters<typeof studentCompletionContext>[0], turma as Parameters<typeof studentCompletionContext>[1])
+}
+
+const MISSING_ERROR = 'Preencha os campos obrigatórios desta seção.'
+
+// Primeira seção por concluir. A pessoa volta para ela em vez de pagar ou enviar.
+async function incompleteSectionError(sb: ReturnType<typeof createAdminClient>, app: EditableApp) {
+  const [first] = incompleteStudentSections(app.form_data, await getCompletionContext(sb, app))
+  if (!first) return null
+  await sb.from('school_applications').update({ current_section: first.section }).eq('id', app.id)
+  return { error: 'Falta completar uma seção do formulário.', section: first.section, incomplete: true }
 }
 
 // `nextSection` é a seção pra onde o usuário está indo AGORA (a seguinte, se
@@ -61,6 +86,12 @@ export async function salvarSecao(slug: string, token: string, section: number, 
     ...existing,
     [`s${section}`]: data,
   }
+  // Para a frente (ou concluindo a última), só com a seção completa. O
+  // navegador já confere; aqui é a trava que vale. Voltar guarda o que houver.
+  if (nextSection >= section) {
+    const missing = missingStudentFields(section, updated, await getCompletionContext(sb, app))
+    if (missing.length > 0) return { error: MISSING_ERROR, missing }
+  }
 
   await sb.from('school_applications').update({
     form_data: updated,
@@ -70,7 +101,7 @@ export async function salvarSecao(slug: string, token: string, section: number, 
   return { success: true }
 }
 
-// Só pra navegar pra trás saindo da seção 15 (só arquivo — salvarSecao
+// Pra navegar sem salvar: pra trás saindo da seção 15 (só arquivo — salvarSecao
 // sobrescreveria os documentos já enviados com {} se fosse usada aqui).
 // Sem isso, current_section ficava parado na 15/16 e o reload não voltava
 // pra seção certa.
@@ -78,7 +109,10 @@ export async function atualizarSecaoAtual(slug: string, token: string, nextSecti
   const result = await getEditableApplication(token, slug)
   if ('error' in result) return { error: result.error }
   const { app, sb } = result
-  await sb.from('school_applications').update({ current_section: nextSection }).eq('id', app.id)
+  // Nunca passa da primeira seção por concluir.
+  const [first] = incompleteStudentSections(app.form_data, await getCompletionContext(sb, app))
+  await sb.from('school_applications')
+    .update({ current_section: first ? Math.min(nextSection, first.section) : nextSection }).eq('id', app.id)
   return { success: true }
 }
 
@@ -99,6 +133,8 @@ async function pendingDocumentsError(slug: string, token: string, formData: unkn
 export async function conferirVagas(slug: string, token: string) {
   const result = await getEditableApplication(token, slug)
   if ('error' in result) return { error: result.error }
+  const incomplete = await incompleteSectionError(result.sb, result.app)
+  if (incomplete) return incomplete
   const docsError = await pendingDocumentsError(slug, token, result.app.form_data)
   if (docsError) return { error: docsError, section: 17 }
   const capacityError = await checkSubmissionCapacity(result.sb, result.app)
@@ -111,6 +147,9 @@ export async function enviarFormulario(slug: string, token: string) {
   if ('error' in result) return { error: result.error }
 
   const { app, sb } = result
+
+  const incomplete = await incompleteSectionError(sb, app)
+  if (incomplete) return incomplete
 
   const docsError = await pendingDocumentsError(slug, token, app.form_data)
   if (docsError) return { error: docsError, section: 17 }
@@ -427,12 +466,17 @@ export async function anexarDocumentos(slug: string, token: string, formData: Fo
     if (previous?.path) toRemove.push(previous.path)
   }
 
+  const updated = { ...existing, s15: updatedS15 }
+  const missing = nextSection >= 15 ? missingStudentFields(15, updated, await getCompletionContext(sb, app)) : []
+
   await sb.from('school_applications').update({
-    form_data: { ...existing, s15: updatedS15 },
-    current_section: nextSection,
+    form_data: updated,
+    // Falta documento: guarda o que veio, mas não avança.
+    current_section: missing.length > 0 ? 15 : nextSection,
   }).eq('id', app.id)
 
   if (toRemove.length) await sb.storage.from('application-documents').remove(toRemove)
+  if (missing.length > 0) return { error: MISSING_ERROR, missing }
 
   return { success: true }
 }

@@ -18,7 +18,7 @@ import { audienceForSchoolType } from '@/lib/org-documents/catalog'
 import { DocumentosStatusList } from '@/components/org-documents/DocumentosStatusList'
 import { IncompleteFormLinkCard } from '@/components/inscricoes/IncompleteFormLinkCard'
 import { DocumentPreviewGrid } from '@/components/inscricoes/DocumentPreviewGrid'
-import { FileText, ReceiptText, Paperclip } from 'lucide-react'
+import { AlertTriangle, FileText, ReceiptText, Paperclip } from 'lucide-react'
 import { PipelineStepper } from '@/components/inscricoes/PipelineStepper'
 import { ContactButtons } from '@/components/inscricoes/ContactButtons'
 import { CrossOrgHistoryCard } from '@/components/people/CrossOrgHistoryCard'
@@ -29,10 +29,12 @@ import { getStageAdvances, resolveAdvancerNames } from '@/lib/pipelineStageAdvan
 import { avancarEtapaAluno, editarSecaoAluno, reenviarLinkFormulario } from './actions'
 import { resolveFormConfig, type FormConfig } from '@/lib/school/formConfig'
 import { formatBRL } from '@/lib/school/lodgingPrice'
-import { eventMembers, readEventData, type EventFormData } from '@/lib/school/eventForm'
+import { eventMembers, readEventData, resolveEventFormConfig, type EventFormData } from '@/lib/school/eventForm'
+import { ScrollToHash } from '@/components/ui/ScrollToHash'
 import { RefreshOnFocus } from '@/components/ui/RefreshOnFocus'
 import { answerLabel } from '@/lib/inscricoes/answerLabel'
-import { SECTIONS, type FormField } from './formSections'
+import { FORM_FIELD_LABEL, FORM_SECTION_TITLE, SECTIONS, type FormField } from './formSections'
+import { incompleteStudentSections, studentCompletionContext } from '@/lib/school/applicationCompletion'
 import { EditableFormSection } from '@/components/inscricoes/EditableFormSection'
 import { getSchoolApplicationEditAccess } from '@/lib/school/schoolApplicationEdit'
 
@@ -58,7 +60,7 @@ const AVAL_LABELS: Record<string, string> = {
 function SectionCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <details className="group bg-white rounded-xl border border-gray-200" open>
-      <summary className="flex items-center justify-between px-5 py-4 cursor-pointer select-none list-none hover:bg-gray-50 sticky top-16 z-[5] bg-white rounded-t-xl group-open:border-b group-open:border-gray-100">
+      <summary className="flex items-center justify-between px-5 py-4 cursor-pointer select-none list-none hover:bg-gray-50 md:sticky md:top-16 z-[5] bg-white rounded-t-xl group-open:border-b group-open:border-gray-100">
         <h3 className="font-semibold text-gray-900 text-sm">{title}</h3>
         <span className="text-gray-400 text-xs transition-transform group-open:rotate-180">▼</span>
       </summary>
@@ -227,7 +229,7 @@ export default async function FormularioViewerPage({ params }: Props) {
       id, status, form_data, created_at, edited_by, edited_at,
       organization_id, school_id, class_id, person_id, interest_form_id, group_id, group_role,
       schools(name, form_config, school_type),
-      school_classes(name, form_config),
+      school_classes(name, form_config, quota_homens, quota_mulheres, quota_casais, quota_familias),
       school_interest_forms(full_name, email, phone, status, person_id)
     `)
     .eq('id', id)
@@ -267,7 +269,10 @@ export default async function FormularioViewerPage({ params }: Props) {
     || (Object.keys(formData).every(k => ['source', 'prefill'].includes(k)))
   const escola = app.schools as unknown as { name: string; form_config: FormConfig | null; school_type: string | null } | null
   const isEventSchool = escola?.school_type === 'evento'
-  const turmaRow = app.school_classes as unknown as { name: string; form_config: FormConfig | null } | null
+  const turmaRow = app.school_classes as unknown as {
+    name: string; form_config: FormConfig | null
+    quota_homens: number | null; quota_mulheres: number | null; quota_casais: number | null; quota_familias: number | null
+  } | null
   const { hiddenFields, paymentInfo: schoolPaymentInfo, pix: schoolPix } = resolveFormConfig(escola?.form_config, turmaRow?.form_config)
   const hiddenFieldsSet = new Set(hiddenFields)
   // Formulário de evento por blocos (form_data.ev): sem referências nem
@@ -346,8 +351,16 @@ export default async function FormularioViewerPage({ params }: Props) {
   // a escola exige comprovante de pagamento e ele nunca foi anexado. Nos dois
   // casos o líder precisa poder reenviar o link pra pessoa terminar.
   let incompleteReason: string | null = null
+  // O que falta, por seção (evento por blocos tem outras etapas).
+  const isBlockEvent = isEventSchool && !!resolveEventFormConfig(escola?.form_config, turmaRow?.form_config)
+  const missingSections = app.status !== 'rascunho' || isBlockEvent ? []
+    : incompleteStudentSections(formData, studentCompletionContext(escola, turmaRow)).map(i => ({
+      title: FORM_SECTION_TITLE[`s${i.section}`] ?? `Seção ${i.section}`,
+      detail: !i.started || i.missing.length === 0 ? 'não preenchida'
+        : `falta: ${[...new Set(i.missing.map(f => f.startsWith('autoaval_') ? 'Autoavaliação' : /^termo_/.test(f) ? 'Termos' : FORM_FIELD_LABEL[f] ?? f))].join(', ')}`,
+    }))
   if (app.status === 'rascunho') {
-    incompleteReason = 'O formulário ainda não foi enviado — a pessoa parou em algum ponto do preenchimento.'
+    incompleteReason = 'A pessoa parou no meio e ainda não enviou. Mande o link: as respostas estão guardadas, e ela continua de onde falta. Se tiver dificuldade, abra o formulário e preencha junto com ela.'
   } else if ((schoolPaymentInfo || schoolPix) && !(formData.payment_receipt as { path?: string } | undefined)?.path
     // Evento: pago pelo Pix automático, familiar (paga o responsável) ou sem valor não tem comprovante.
     // Lista de espera: só paga quando a vaga for oferecida.
@@ -439,8 +452,9 @@ export default async function FormularioViewerPage({ params }: Props) {
   return (
     <>
       <RefreshOnFocus />
+      <ScrollToHash priorityId={app.status === 'rascunho' ? 'formulario-incompleto' : undefined} />
       {/* Header */}
-      <div className="h-16 shrink-0 sticky top-0 z-10 bg-white border-b border-gray-200 px-4 md:px-6 flex items-center">
+      <div className="min-h-16 shrink-0 sticky top-0 z-10 bg-white border-b border-gray-200 px-4 md:px-6 py-2 flex flex-wrap items-center gap-x-5">
         <div className="flex items-center gap-3 flex-wrap">
           <Link href={`/${slug}/inscricoes`}
             className="text-sm text-gray-500 hover:text-gray-800 flex items-center gap-1">
@@ -451,11 +465,17 @@ export default async function FormularioViewerPage({ params }: Props) {
           <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${STATUS_COLORS[app.status] ?? 'bg-gray-100 text-gray-500'}`}>
             {STATUS_LABELS[app.status] ?? app.status}
           </span>
+          {incompleteReason && (
+            <a href="#formulario-incompleto"
+              className="inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-full border border-amber-300 bg-amber-100 px-3 py-0.5 text-xs font-semibold text-amber-900 hover:bg-amber-200">
+              <AlertTriangle className="size-3.5" aria-hidden /> {app.status === 'rascunho' ? 'Falta enviar' : 'Falta comprovante'}
+            </a>
+          )}
           <ContactButtons name={nomeCandidato} email={preform?.email || (formData.email as string | undefined)}
             phone={preform?.phone || (formData.celular as string | undefined)}
             subject={`Sua inscrição - ${escola?.name ?? 'Escola'}`} />
         </div>
-        <div className="mt-2">
+        <div className="mt-2 md:mt-0">
           <PipelineStepper stages={stages} />
           {canAdvanceStage && (
             <AvancarEtapaControl
@@ -474,6 +494,17 @@ export default async function FormularioViewerPage({ params }: Props) {
       </div>
 
       <main className="p-4 md:p-6 space-y-5 max-w-4xl xl:max-w-6xl mx-auto">
+
+        {incompleteReason && (
+          <IncompleteFormLinkCard
+            id="formulario-incompleto"
+            title={app.status === 'rascunho' ? 'Formulário ainda não concluído' : undefined}
+            reason={incompleteReason}
+            missing={missingSections}
+            fillTogether={app.status === 'rascunho'}
+            onGenerateLink={reenviarLinkFormulario.bind(null, { slug, organizationId: app.organization_id, applicationId: id })}
+          />
+        )}
 
         {/* Info do candidato */}
         <div className="bg-indigo-600 text-white rounded-2xl p-5">
@@ -678,13 +709,6 @@ export default async function FormularioViewerPage({ params }: Props) {
               />
             )}
           </SectionCard>
-        )}
-
-        {incompleteReason && (
-          <IncompleteFormLinkCard
-            reason={incompleteReason}
-            onGenerateLink={reenviarLinkFormulario.bind(null, { slug, organizationId: app.organization_id, applicationId: id })}
-          />
         )}
 
       </main>

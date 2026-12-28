@@ -127,6 +127,10 @@ export interface StaffFormDict {
     escolas_instituicao_pais_ph: string
     escolas_instituicao_add: string
     escolas_instituicao_remove: string
+    escolas_instituicao_hint: string
+    escolas_instituicao_split_ask: string
+    escolas_instituicao_split: string
+    escolas_instituicao_split_done: string
     // Languages
     idiomas_section: string
     idioma_nativo: string

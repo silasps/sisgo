@@ -6,10 +6,16 @@ import { useEffect } from 'react'
 // card em /inscricoes) e destaca por um instante, pra pessoa já cair no lugar
 // da ação. O scroll nativo do Next pelo hash não acontece quando a tela passa
 // antes pelo skeleton (loading.tsx): a seção ainda não existia naquela hora.
-export function ScrollToHash() {
+//
+// priorityId: pendência principal da tela. Existindo, a tela sempre abre nela,
+// mesmo com outro "#" no link ou recarregando no meio da página.
+export function ScrollToHash({ priorityId }: { priorityId?: string } = {}) {
   useEffect(() => {
-    const id = decodeURIComponent(window.location.hash.slice(1))
+    const id = priorityId ?? decodeURIComponent(window.location.hash.slice(1))
     if (!id) return
+    // Sem isto o navegador devolve a rolagem de antes ao recarregar.
+    const previousRestoration = window.history.scrollRestoration
+    if (priorityId) window.history.scrollRestoration = 'manual'
     const frame = requestAnimationFrame(() => {
       const el = document.getElementById(id)
       if (!el) return
@@ -18,7 +24,10 @@ export function ScrollToHash() {
       el.classList.add('ring-2', 'ring-indigo-300', 'transition-shadow')
       window.setTimeout(() => el.classList.remove('ring-2', 'ring-indigo-300'), 1800)
     })
-    return () => cancelAnimationFrame(frame)
-  }, [])
+    return () => {
+      cancelAnimationFrame(frame)
+      window.history.scrollRestoration = previousRestoration
+    }
+  }, [priorityId])
   return null
 }

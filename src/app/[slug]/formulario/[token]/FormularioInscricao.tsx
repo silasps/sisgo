@@ -17,6 +17,7 @@ import type { SubjectDocument } from '@/lib/org-documents/pending'
 import { getOrgDocDict } from '@/lib/i18n/orgDocuments'
 import type { CategoriaHospedagem } from '@/lib/students/classCapacity'
 import type { PixInfo } from '@/lib/school/formConfig'
+import { AREAS_AUTOAVALIACAO_KEYS } from '@/lib/school/applicationCompletion'
 import { computeLodgingTotal, formatBRL, type LodgingPricing } from '@/lib/school/lodgingPrice'
 
 // Última etapa: ler e assinar os documentos da instituição (só existe se houver).
@@ -40,11 +41,20 @@ function H({ id, children }: { id: string; children: React.ReactNode }) {
 // src/lib/school/formConfig.ts). Ausência de chave = usa o `required`
 // literal já passado no componente (o default do próprio código).
 const RequiredCtx = createContext<Record<string, boolean>>({})
+// Campo oculto nunca é obrigatório: alguns só somem por CSS (HiddenStyles) e
+// continuariam travando o avanço sem a pessoa ver o motivo.
+function useRequired(configKey: string | undefined, required: boolean | undefined) {
+  const overrides = useContext(RequiredCtx)
+  const hidden = useContext(HiddenCtx)
+  if (!configKey) return required
+  return hidden.has(configKey) ? false : overrides[configKey] ?? required
+}
 // HiddenStyles: injeta CSS que oculta campos pelo atributo name (para campos sem wrapper H)
 function HiddenStyles() {
   const hidden = useContext(HiddenCtx)
   if (!hidden.size) return null
-  const selectors = [...hidden].map(f => {
+  // Nome do cônjuge fica com o <H>: na hospedagem de casal ele é pedido mesmo oculto.
+  const selectors = [...hidden].filter(f => f !== 's5.conjuge_nome').map(f => {
     const field = f.split('.').slice(1).join('.')
     return `[data-field="${field}"]`
   }).join(',')
@@ -103,6 +113,8 @@ type Props = {
    * CadastroIncompletoAlert) — nesse ponto o formulário não pode mais ser
    * abandonado, precisa ser concluído pra liberar o resto do sistema. */
   canExit?: boolean
+  /** Rascunho reaberto numa seção anterior que ficou incompleta. */
+  sectionIncomplete?: boolean
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -116,8 +128,7 @@ function Field({ label, name, defaultValue, placeholder, required, configKey, ty
   label: string; name: string; defaultValue?: string; placeholder?: string; configKey?: string
   required?: boolean; type?: string; maxLength?: number; min?: string; max?: string
 }) {
-  const reqOverrides = useContext(RequiredCtx)
-  const effectiveRequired = (configKey && reqOverrides[configKey] !== undefined) ? reqOverrides[configKey] : required
+  const effectiveRequired = useRequired(configKey, required)
   const isBirthDate = name === 'data_nascimento'
   return (
     <div data-field={name}>
@@ -136,8 +147,7 @@ function Field({ label, name, defaultValue, placeholder, required, configKey, ty
 function TextArea({ label, name, defaultValue, placeholder, required, configKey, rows = 4 }: {
   label: string; name: string; defaultValue?: string; placeholder?: string; required?: boolean; configKey?: string; rows?: number
 }) {
-  const reqOverrides = useContext(RequiredCtx)
-  const effectiveRequired = (configKey && reqOverrides[configKey] !== undefined) ? reqOverrides[configKey] : required
+  const effectiveRequired = useRequired(configKey, required)
   return (
     <div data-field={name}>
       <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -155,8 +165,7 @@ function Select({ label, name, defaultValue, required, configKey, options, onCha
   onChange?: (e: React.ChangeEvent<HTMLSelectElement>) => void
 }) {
   const d = useContext(DictCtx)
-  const reqOverrides = useContext(RequiredCtx)
-  const effectiveRequired = (configKey && reqOverrides[configKey] !== undefined) ? reqOverrides[configKey] : required
+  const effectiveRequired = useRequired(configKey, required)
   return (
     <div data-field={name}>
       <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -961,6 +970,7 @@ function S8Igreja({ data }: { data?: Record<string, string> }) {
 
 function S9Referencia({ data }: { data?: Record<string, string> }) {
   const d = useContext(DictCtx)
+  const phoneRequired = useRequired('s9.ref_telefone', true)
   return (
     <div className="space-y-4">
       <SectionTitle number={d.s9.section} title={d.s9.title} />
@@ -976,9 +986,9 @@ function S9Referencia({ data }: { data?: Record<string, string> }) {
           { value: 'sim', label: d.opts.yes }, { value: 'nao', label: d.opts.no },
         ]} />
         <Field label={d.s9.ref_email} name="ref_email" type="email" configKey="s9.ref_email" defaultValue={data?.ref_email} required />
-        <InternationalPhoneField phoneName="ref_telefone" countryName="ref_telefone_country"
+        <H id="s9.ref_telefone"><InternationalPhoneField phoneName="ref_telefone" countryName="ref_telefone_country"
           label={d.s9.ref_telefone} defaultCountryIso="BR"
-          defaultPhone={data?.ref_telefone} required />
+          defaultPhone={data?.ref_telefone} required={phoneRequired} /></H>
       </div>
     </div>
   )
@@ -1120,13 +1130,6 @@ function S10Historico({ data }: { data?: Record<string, string> }) {
     </div>
   )
 }
-
-const AREAS_AUTOAVALIACAO_KEYS = [
-  'liderança', 'obediência', 'vida_devocional', 'facilidade_de_aprender', 'maturidade_pessoal',
-  'trabalho_em_equipe', 'habilidade_para_falar_em_público', 'comunicação', 'organização',
-  'pontualidade', 'flexibilidade', 'relacionamento_com_autoridade',
-  'resolução_de_conflitos', 'capacidade_de_lidar_com_pressão', 'comportamento_em_situações_difíceis',
-]
 
 function S11Espiritual({ data }: { data?: Record<string, string> }) {
   const d = useContext(DictCtx)
@@ -1816,7 +1819,7 @@ type SectionDef = { id: number; component: React.ReactNode }
 export function FormularioInscricao({
   slug, token, applicationId, schoolName, orgName, className, schoolType, prefill, initialSection = 1, initialData, hiddenFields, requiredOverrides, paymentInfo, eventInfo, eventInfoPdfUrl, initialLang, printMode, documentUrls, documents = [],
   lodgingCategories, pricing, pix, lodgingGuidelines, receiptOnly,
-  canExit = true,
+  canExit = true, sectionIncomplete = false,
 }: Props) {
   const hiddenSet = useMemo(() => new Set(hiddenFields ?? []), [hiddenFields])
   const requiredMap = useMemo(() => requiredOverrides ?? {}, [requiredOverrides])
@@ -1838,7 +1841,7 @@ export function FormularioInscricao({
   const [current, setCurrent] = useState(initialSection === DOCS_SECTION && !hasDocuments ? 16 : initialSection)
   const [saving, setSaving] = useState(false)
   const [submitted, setSubmitted] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(sectionIncomplete ? d.nav.section_incomplete : '')
   // Assinou tudo: o aviso "falta assinar" não vale mais.
   useEffect(() => { if (docsComplete) setError('') }, [docsComplete])
   const [validationAttempted, setValidationAttempted] = useState(false)
@@ -2047,6 +2050,20 @@ export function FormularioInscricao({
     window.location.reload()
   }
 
+  // O servidor achou uma seção anterior por concluir: leva até ela.
+  function goToIncomplete(section: number) {
+    setCurrent(section)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    throw new Error(d.nav.section_incomplete)
+  }
+
+  // O servidor recusou por campo em branco: rola até o primeiro.
+  function failOnMissing(form: HTMLFormElement, missing: string[]) {
+    form.querySelector<HTMLElement>(`[data-field="${missing[0]}"], [name="${missing[0]}"]`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    throw new Error(d.nav.section_incomplete)
+  }
+
   async function finish() {
     // Rascunho de antes do campo de categoria existir (ou que pulou a
     // seção 4): volta pra lá em vez de deixar o envio falhar no fim.
@@ -2060,6 +2077,7 @@ export function FormularioInscricao({
     // vaga que já acabou (ver checkSubmissionCapacity).
     const vagas = await conferirVagas(slug, token)
     if ('error' in vagas) {
+      if ('incomplete' in vagas) goToIncomplete(vagas.section)
       if (vagas.section === DOCS_SECTION) await reloadOnDocuments()
       throw new Error(vagas.error)
     }
@@ -2074,6 +2092,7 @@ export function FormularioInscricao({
     } else {
       const submitResult = await enviarFormulario(slug, token)
       if ('error' in submitResult) {
+        if ('incomplete' in submitResult) goToIncomplete(submitResult.section)
         if (submitResult.section === DOCS_SECTION) await reloadOnDocuments()
         throw new Error(submitResult.error)
       }
@@ -2228,6 +2247,7 @@ export function FormularioInscricao({
       // que sobe os arquivos pro Storage de verdade.
       if (visibleSections[currentIndex].id === 15) {
         const uploadResult = await anexarDocumentos(slug, token, fd, target)
+        if ('missing' in uploadResult && uploadResult.missing) failOnMissing(form, uploadResult.missing)
         if ('error' in uploadResult) throw new Error(uploadResult.error)
       } else {
         const data: Record<string, unknown> = {}
@@ -2236,6 +2256,7 @@ export function FormularioInscricao({
         if (!('error' in saveResult)) {
           setLocalData(prev => ({ ...prev, [`s${visibleSections[currentIndex].id}`]: dataRecord }))
         }
+        if ('missing' in saveResult && saveResult.missing) failOnMissing(form, saveResult.missing)
         if ('error' in saveResult) throw new Error(saveResult.error)
       }
 

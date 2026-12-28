@@ -1622,6 +1622,10 @@ própria**: não aparece em Escolas nem nos resumos de escola do Início.
   aparecia zerada sem dizer por quê.
 
 ### Formulário de evento por blocos (migrations 189 a 191 e 193)
+- O formulário de escola confere os campos obrigatórios também no servidor
+  (`lib/school/applicationCompletion.ts`, respeita campos ocultos/opcionais): não
+  avança, paga nem envia com seção incompleta, e o link reabre onde falta. Mudou
+  um `required` em `FormularioInscricao.tsx`, mude lá também.
 - É separado do formulário de escola de 16 seções. A configuração fica em
   `form_config.event_form`; evento sem `event_form` continua no formulário
   antigo.

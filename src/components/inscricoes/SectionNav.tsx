@@ -1,9 +1,10 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { AlertTriangle } from 'lucide-react'
 import { useStickyHeaderHeight } from './StickyPageHeader'
 
-export type SectionNavItem = { id: string; label: string; /** Pendência nessa seção (bolinha de alerta). */ alert?: boolean }
+export type SectionNavItem = { id: string; label: string; /** Pendência nessa seção (bolinha de alerta). */ alert?: boolean; /** Pendência principal: etiqueta destacada, sempre visível fora da faixa que desliza. */ pinned?: boolean }
 
 // Atalho para as seções da candidatura, no cabeçalho fixo: o formulário é
 // longo e muitas vezes só se quer ver uma parte (ex. Finanças). Tocar leva
@@ -30,6 +31,7 @@ export function SectionNav({ items }: { items: SectionNavItem[] }) {
         return
       }
       const els = ids.map(id => document.getElementById(id)).filter((el): el is HTMLElement => !!el)
+        .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
       if (els.length === 0) return
       let current = els[0].id
       for (const el of els) if (el.getBoundingClientRect().top - headerHeight <= 24) current = el.id
@@ -68,10 +70,19 @@ export function SectionNav({ items }: { items: SectionNavItem[] }) {
 
   if (items.length < 2) return null
 
+  const pinned = items.filter(i => i.pinned)
   return (
+    <div className="-mx-4 sm:-mx-6 mt-3 flex items-center">
+    {pinned.map(i => (
+      <button key={i.id} type="button" onClick={() => go(i.id)}
+        className="ml-4 sm:ml-6 inline-flex min-h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber-300 bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-200">
+        <AlertTriangle className="size-3.5" aria-hidden />
+        {i.label}
+      </button>
+    ))}
     <nav ref={rowRef} aria-label="Seções da candidatura"
-      className="relative -mx-4 sm:-mx-6 mt-3 flex gap-1.5 overflow-x-auto px-4 sm:px-6 scrollbar-none">
-      {items.map(i => (
+      className={`relative flex min-w-0 flex-1 gap-1.5 overflow-x-auto pr-4 sm:pr-6 scrollbar-none ${pinned.length > 0 ? 'pl-1.5' : 'pl-4 sm:pl-6'}`}>
+      {items.filter(i => !i.pinned).map(i => (
         <button key={i.id} data-id={i.id} type="button" onClick={() => go(i.id)}
           className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
             active === i.id
@@ -84,5 +95,6 @@ export function SectionNav({ items }: { items: SectionNavItem[] }) {
         </button>
       ))}
     </nav>
+    </div>
   )
 }

@@ -12,6 +12,7 @@ export interface FormDict {
     saving: string            // "Salvando…"
     error_save: string
     error_required_field: string
+    section_incomplete: string
     select_placeholder: string // "Selecione…"
     loading_cep: string
     choose_file: string

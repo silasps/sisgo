@@ -158,6 +158,11 @@ assinatura fica como pendência na aprovação. Detalhes no
   ligado); desligada, não há campo, etapa nem pendência. O link também sai do
   fim do formulário do candidato ou do botão
   "Copiar link" na seção Referências. Quem já estava aprovado não muda.
+- **Escolas num quadro só (2026-12-28):** se a pessoa escreve várias escolas no
+  mesmo quadro ("ETED, EMF e EACV"), a tela oferece separar em um quadro para
+  cada (`lib/staff/splitSchools.ts`). O mês/ano fica só na última, para conferir.
+- **Falta enviar (2026-12-28):** em rascunho, a tela do DH abre no aviso do que
+  falta e mantém a etiqueta "Falta enviar" no cabeçalho fixo.
 - **Nenhuma seção é pulada (2026-12-28):** o servidor confere os campos
   obrigatórios ao avançar e ao enviar (`lib/staff/staffFormCompletion.ts`, mesma
   regra dos campos com * da tela), e o link reabre na primeira seção
