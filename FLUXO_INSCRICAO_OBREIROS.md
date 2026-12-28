@@ -158,6 +158,11 @@ assinatura fica como pendência na aprovação. Detalhes no
   ligado); desligada, não há campo, etapa nem pendência. O link também sai do
   fim do formulário do candidato ou do botão
   "Copiar link" na seção Referências. Quem já estava aprovado não muda.
+- **Hospedagem no formulário (2026-12-28):** a seção 6 pergunta se a pessoa vai
+  precisar de hospedagem na base (sim, não ou ainda não sei). Com "não", o envio
+  já marca a etapa de hospedagem como "não vai se hospedar"
+  (`hospedagem_skip_reason`, sem autor), e o DH pode reverter. Não mexe se o DH
+  já decidiu ou se já há pedido à hospitalidade (`lib/staff/lodgingAnswer.ts`).
 - **Pular o amigo com justificativa (2026-12-28):** o DH pode avançar
   a recomendação do amigo sem resposta, registrando o motivo (igual à do
   pastor). Serve para quem enviou o formulário antes de o amigo ser

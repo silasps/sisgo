@@ -293,6 +293,12 @@ export const enDict: StaffFormDict = {
     projeto: 'What is your project for this community?',
     projeto_ph: 'Describe what you intend to develop, contribute, or accomplish here…',
     sem_projeto_label: "I don't have a specific project yet",
+    hospedagem_base: 'Will you need housing at the base?',
+    hospedagem_sim: 'Yes, I will need housing',
+    hospedagem_nao: 'No, I will live somewhere else',
+    hospedagem_nao_sei: "I don't know yet",
+    hospedagem_onde: 'Where will you live?',
+    hospedagem_onde_ph: 'E.g.: my home in Curitiba, with relatives',
   },
 
   // ── S7: Health ─────────────────────────────────────────────────────────

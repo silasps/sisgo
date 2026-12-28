@@ -17,6 +17,8 @@ import BackgroundChecksSection from './BackgroundChecksSection'
 import { PularReferencia } from './PularReferencia'
 import { answerLabel } from '@/lib/inscricoes/answerLabel'
 import { ConferirReferencia } from './ConferirReferencia'
+import { LODGING_ANSWERS } from '@/lib/staff/lodgingAnswer'
+import { birthDateLabel, dateFieldLabel } from '@/lib/age'
 import { QuemResponde } from './QuemResponde'
 import { RespostasAnteriores } from './RespostasAnteriores'
 import { getRecentLeader, getReferenceContact, REFERENCE_OPEN_STATUSES, type ReferenceContact } from '@/lib/staff/referenceContact'
@@ -154,7 +156,7 @@ function FieldRow({ label, value, type }: { label: string; value: unknown; type?
         <div className="text-sm text-gray-800 space-y-0.5">
           {rows.map((r, i) => {
             const sexoLabel = r.sexo === 'M' ? 'Masculino' : r.sexo === 'F' ? 'Feminino' : ''
-            const nascimento = r.data_nascimento ? new Date(r.data_nascimento + 'T00:00:00').toLocaleDateString('pt-BR') : ''
+            const nascimento = birthDateLabel(r.data_nascimento)
             const details = [sexoLabel, nascimento].filter(Boolean).join(' · ')
             return <p key={i}>{r.nome}{details ? ` — ${details}` : ''}</p>
           })}
@@ -536,9 +538,10 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   // confirmou na solicitação tem prioridade; na ausência disso, usa o que o
   // próprio candidato informou no formulário — evita pedir de novo uma
   // informação que já existe.
-  const candidateArrivalDate = allFields.data_chegada || null
+  const candidateArrivalDate = allFields.data_chegada || allFields.data_inicio || null
   const defaultArrivalDate = hospRequest?.requested_arrival_date ?? candidateArrivalDate
-  const defaultDepartureDate = hospRequest?.requested_departure_date ?? null
+  const defaultDepartureDate = hospRequest?.requested_departure_date ?? (allFields.modalidade_servico === 'temporario' && allFields.data_fim ? allFields.data_fim : null)
+  const lodgingAnswer = LODGING_ANSWERS.find(o => o.value === allFields.hospedagem_base)?.label ?? null
 
   // Certidões anexadas: miniatura e arquivo por URL assinada, só para quem
   // gerencia os antecedentes (dado sensível; os outros veem só "anexada").
@@ -841,7 +844,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
               {sectionHasData(section, sKey) || section.fields.some(f => f.key === 'ministerio_escolhido' && ministry?.name)
                 ? section.fields.map(f => (
                   <FieldRow key={f.key} label={f.label}
-                    value={f.key === 'ministerio_escolhido' ? (ministry?.name ?? sData[f.key]) : answerLabel(sData[f.key] ?? allFields[f.key], f.options)}
+                    value={f.key === 'ministerio_escolhido' ? (ministry?.name ?? sData[f.key]) : f.input === 'date' && !f.type ? dateFieldLabel(f.key, sData[f.key] ?? allFields[f.key]) : answerLabel(sData[f.key] ?? allFields[f.key], f.options)}
                     type={f.type} />
                 ))
                 : <p className="pt-3 text-sm text-gray-400">Nada preenchido nesta seção.</p>}
@@ -1056,6 +1059,12 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
         {showHospitalidade && (
           <SectionCard id="hospitalidade" title="Hospitalidade">
             <div className="space-y-3">
+              {lodgingAnswer && !app.hospedagem_skip_reason && (
+                <p className="text-sm text-gray-700">
+                  <span className="font-medium">Resposta no formulário:</span> {lodgingAnswer}
+                  {allFields.hospedagem_base === 'nao' && allFields.hospedagem_onde ? ` (${allFields.hospedagem_onde})` : ''}
+                </p>
+              )}
               {canRequestHospedagem && (
                 <HospedagemSolicitacaoCard
                   slug={slug}

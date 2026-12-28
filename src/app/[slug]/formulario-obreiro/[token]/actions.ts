@@ -2,6 +2,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { seedDefaultBackgroundChecks } from '@/lib/background-checks/defaults'
+import { lodgingSkipReason } from '@/lib/staff/lodgingAnswer'
 import { getReferenceContact } from '@/lib/staff/referenceContact'
 import { getOrCreateReferenceForm, getPendingReferenceForm, buildReferenceUrl, getReferenceEmailContext } from '@/lib/staff/referenceForms'
 import { isFriendReferenceRequired } from '@/lib/staff/friendReference'
@@ -192,7 +193,7 @@ export async function enviarFormularioObreiro(slug: string, token: string): Prom
 
   const { data: appFull } = await sb
     .from('staff_applications')
-    .select('interest_form_id, ministry_id, school_id, organization_id, person_id, form_data, pastor_reference_skip_reason, amigo_reference_skip_reason')
+    .select('interest_form_id, ministry_id, school_id, organization_id, person_id, form_data, pastor_reference_skip_reason, amigo_reference_skip_reason, hospedagem_skip_reason')
     .eq('id', app.id)
     .single()
 
@@ -256,8 +257,20 @@ export async function enviarFormularioObreiro(slug: string, token: string): Prom
   // Vai direto para 'em_analise' — a partir do envio do formulário definitivo,
   // o acompanhamento é do DH (o líder passa a só visualizar), conforme
   // FLUXO_INSCRICAO_OBREIROS.md fase 3. Não precisa de um "enviar ao DH" manual.
+  // Não vai se hospedar na base: a etapa de hospedagem já chega resolvida, a
+  // menos que o DH tenha decidido antes ou já pedido quarto à hospitalidade.
+  const now = new Date().toISOString()
+  let lodgingSkip = appFull && !appFull.hospedagem_skip_reason ? lodgingSkipReason(submitted.s6) : null
+  if (lodgingSkip) {
+    const { data: requests, error } = await sb.from('service_requests').select('id')
+      .eq('staff_application_id', app.id).eq('request_type', 'hospedagem_obreiro').limit(1)
+    if (error || requests.length > 0) lodgingSkip = null
+  }
   await sb.from('staff_applications')
-    .update({ status: 'em_analise', reviewed_at: new Date().toISOString() })
+    .update({
+      status: 'em_analise', reviewed_at: now,
+      ...(lodgingSkip ? { hospedagem_skip_reason: lodgingSkip, hospedagem_skipped_at: now } : {}),
+    })
     .eq('id', app.id)
 
   if (appFull?.interest_form_id) {

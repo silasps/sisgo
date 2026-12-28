@@ -1,5 +1,6 @@
 'use client'
 
+import { ageLabel } from '@/lib/age'
 import { useState } from 'react'
 
 // Editor de campo que o formulário grava como lista JSON dentro de um texto
@@ -35,18 +36,6 @@ function parse(raw: string, columns: ListColumn[], mainKey: string): Row[] {
   } catch { /* texto livre de antes da lista existir */ }
   // Valor antigo em texto livre vai pra coluna principal, pra não sumir.
   return [{ ...Object.fromEntries(columns.map(c => [c.key, ''])), [mainKey]: raw.trim() }]
-}
-
-function idade(dataNascimento: string): string {
-  const nasc = new Date(`${dataNascimento}T00:00:00`)
-  if (Number.isNaN(nasc.getTime())) return ''
-  const hoje = new Date()
-  let meses = (hoje.getFullYear() - nasc.getFullYear()) * 12 + (hoje.getMonth() - nasc.getMonth())
-  if (hoje.getDate() < nasc.getDate()) meses--
-  if (meses < 0) return ''
-  if (meses < 12) return meses === 1 ? '1 mês' : `${meses} meses`
-  const anos = Math.floor(meses / 12)
-  return anos === 1 ? '1 ano' : `${anos} anos`
 }
 
 export function ListFieldEditor({ name, defaultValue, inputClassName, columns, itemLabel, addLabel, emptyText }: {
@@ -86,7 +75,7 @@ export function ListFieldEditor({ name, defaultValue, inputClassName, columns, i
           <div className="flex flex-wrap gap-2">
             {columns.map(col => {
               const value = row[col.key] ?? ''
-              const age = col.showAge && value ? idade(value) : ''
+              const age = col.showAge && value ? ageLabel(value) : ''
               return (
                 <div key={col.key} style={{ flex: `${col.grow ?? 1} 1 ${col.basis ?? '9rem'}` }} className="min-w-0">
                   <label className="block text-[11px] text-gray-500 mb-0.5">

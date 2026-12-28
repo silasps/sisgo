@@ -1,3 +1,5 @@
+import { LODGING_ANSWERS } from '@/lib/staff/lodgingAnswer'
+
 // Seções do formulário de obreiro como aparecem na tela da candidatura.
 // A posição define a chave no form_data (1ª = s1, 2ª = s2…). Também diz o
 // que o lápis de cada seção deixa editar: campos com readOnly ficam de fora,
@@ -132,6 +134,8 @@ export const SECTIONS: FormSection[] = [
       { label: 'Modalidade de serviço', key: 'modalidade_servico', options: [{ value: 'integral', label: 'Integral' }, { value: 'parcial', label: 'Parcial' }, { value: 'temporario', label: 'Temporário' }] },
       { label: 'Tempo pretendido', key: 'tempo_servico' },
       { label: 'Data prevista de chegada', key: 'data_chegada', input: 'date' },
+      { label: 'Vai precisar de hospedagem na base?', key: 'hospedagem_base', options: LODGING_ANSWERS },
+      { label: 'Onde vai morar', key: 'hospedagem_onde' },
       { label: 'Ministério escolhido', key: 'ministerio_escolhido', readOnly: true },
       { label: 'Motivação', key: 'motivacao', type: 'textarea' },
     ],

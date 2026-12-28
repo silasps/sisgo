@@ -306,6 +306,12 @@ export interface StaffFormDict {
     projeto: string
     projeto_ph: string
     sem_projeto_label: string
+    hospedagem_base: string
+    hospedagem_sim: string
+    hospedagem_nao: string
+    hospedagem_nao_sei: string
+    hospedagem_onde: string
+    hospedagem_onde_ph: string
   }
 
   // ── S7: Saúde ──────────────────────────────────────────────────────────

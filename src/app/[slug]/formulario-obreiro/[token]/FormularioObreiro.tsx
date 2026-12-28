@@ -972,6 +972,7 @@ function S6ServirBase({ data, ministries, ministryId, isUpdatingExisting }: {
   const [modalidade, setModalidade] = useState(data?.modalidade_servico ?? '')
   const [semProjeto, setSemProjeto] = useState(data?.sem_projeto === 'sim')
   const [dataInicio, setDataInicio] = useState(data?.data_inicio ?? data?.data_chegada ?? '')
+  const [hospedagem, setHospedagem] = useState(data?.hospedagem_base ?? '')
   const temporario = modalidade === 'temporario'
   return (
     <div className="space-y-4">
@@ -1011,6 +1012,21 @@ function S6ServirBase({ data, ministries, ministryId, isUpdatingExisting }: {
                 defaultValue={data?.data_chegada} min={DATE_MAX} max="2100-12-31" />
             )}
           </>
+        )}
+        {!isUpdatingExisting && (
+          <div className={hospedagem === 'nao' ? undefined : 'sm:col-span-2'}>
+            <Select label={d.s6.hospedagem_base} name="hospedagem_base" required
+              defaultValue={data?.hospedagem_base}
+              options={[
+                { value: 'sim', label: d.s6.hospedagem_sim },
+                { value: 'nao', label: d.s6.hospedagem_nao },
+                { value: 'nao_sei', label: d.s6.hospedagem_nao_sei },
+              ]} onChange={e => setHospedagem(e.target.value)} />
+          </div>
+        )}
+        {!isUpdatingExisting && hospedagem === 'nao' && (
+          <Field label={d.s6.hospedagem_onde} name="hospedagem_onde" maxLength={200}
+            defaultValue={data?.hospedagem_onde} placeholder={d.s6.hospedagem_onde_ph} />
         )}
         {ministries.length > 0 && (
           <div className="sm:col-span-2">

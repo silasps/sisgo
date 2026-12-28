@@ -293,6 +293,12 @@ export const esDict: StaffFormDict = {
     projeto: '¿Cuál es su proyecto para esta comunidad?',
     projeto_ph: 'Describa lo que pretende desarrollar, aportar o realizar aquí…',
     sem_projeto_label: 'Todavía no tengo un proyecto específico',
+    hospedagem_base: '¿Vas a necesitar alojamiento en la base?',
+    hospedagem_sim: 'Sí, voy a necesitar alojamiento',
+    hospedagem_nao: 'No, voy a vivir en otro lugar',
+    hospedagem_nao_sei: 'Todavía no lo sé',
+    hospedagem_onde: '¿Dónde vas a vivir?',
+    hospedagem_onde_ph: 'Ej.: mi casa en Curitiba, casa de familiares',
   },
 
   // ── S7: Salud ──────────────────────────────────────────────────────────

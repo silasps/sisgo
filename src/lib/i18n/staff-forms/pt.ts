@@ -293,6 +293,12 @@ export const ptDict: StaffFormDict = {
     projeto: 'Qual o seu projeto para esta comunidade?',
     projeto_ph: 'Descreva o que você pretende desenvolver, contribuir ou realizar aqui…',
     sem_projeto_label: 'Ainda não tenho um projeto específico',
+    hospedagem_base: 'Você vai precisar de hospedagem na base?',
+    hospedagem_sim: 'Sim, vou precisar de hospedagem',
+    hospedagem_nao: 'Não, vou morar em outro lugar',
+    hospedagem_nao_sei: 'Ainda não sei',
+    hospedagem_onde: 'Onde você vai morar?',
+    hospedagem_onde_ph: 'Ex: minha casa em Curitiba, casa de parentes',
   },
 
   // ── S7: Saúde ──────────────────────────────────────────────────────────

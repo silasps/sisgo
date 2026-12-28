@@ -1,3 +1,4 @@
+import { birthDateLabel, dateFieldLabel } from '@/lib/age'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { notFound } from 'next/navigation'
@@ -143,7 +144,7 @@ function FieldRow({ label, value, type }: { label: string; value: unknown; type?
         <div className="text-sm text-gray-800 space-y-0.5">
           {rows.map((r, i) => {
             const sexoLabel = r.sexo === 'M' ? 'Masculino' : r.sexo === 'F' ? 'Feminino' : ''
-            const nascimento = r.data_nascimento ? new Date(r.data_nascimento + 'T00:00:00').toLocaleDateString('pt-BR') : ''
+            const nascimento = birthDateLabel(r.data_nascimento)
             const details = [sexoLabel, nascimento].filter(Boolean).join(' · ')
             return <p key={i}>{r.nome}{details ? ` — ${details}` : ''}</p>
           })}
@@ -632,7 +633,7 @@ export default async function FormularioViewerPage({ params }: Props) {
                   save={editarSecaoAluno.bind(null, { slug, organizationId: app.organization_id, applicationId: id, sectionKey })}>
                   <div className="mt-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6">
                     {shownFields.map(f => (
-                      <FieldRow key={f.key} label={f.label} value={f.valueLabels?.[data[f.key]] ?? answerLabel(data[f.key], f.options)} type={f.type} />
+                      <FieldRow key={f.key} label={f.label} value={f.valueLabels?.[data[f.key]] ?? (f.input === 'date' && !f.type ? dateFieldLabel(f.key, data[f.key]) : answerLabel(data[f.key], f.options))} type={f.type} />
                     ))}
                   </div>
                 </EditableFormSection>
@@ -776,7 +777,7 @@ function EventApplicationCard({ slug, eventData, formData, family, organizationI
             <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Familiares informados — saúde</p>
             {members.map(m => (
               <div key={m.key} className="rounded-lg bg-gray-50 px-3 py-2">
-                <p className="font-medium text-gray-900">{m.nome} <span className="text-xs text-gray-500">· {FAMILY_ROLE_LABEL[m.parentesco]} · {m.data_nascimento ? new Date(`${m.data_nascimento}T12:00:00`).toLocaleDateString('pt-BR') : ''}</span></p>
+                <p className="font-medium text-gray-900">{m.nome} <span className="text-xs text-gray-500">· {FAMILY_ROLE_LABEL[m.parentesco]} · {birthDateLabel(m.data_nascimento)}</span></p>
                 {[['Alergias', m.alergias], ['Restrição alimentar', m.restricao_alimentar], ['Medicamento', m.medicamento], ['Condição de saúde', m.condicao]]
                   .filter(([, v]) => v).map(([label, v]) => <p key={label} className="text-xs text-gray-700">{label}: {v}</p>)}
               </div>
