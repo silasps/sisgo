@@ -232,7 +232,8 @@ function obreiroStages(item: InscricaoItem, amigoRequired: boolean) {
   const adv = new Set(item.advancedStages ?? [])
   return obreiroStagesFrom({
     amigoRequired,
-    formSubmitted: item.tipo === 'obreiro' || !!item.hasFormData,
+    // Rascunho aparece como pré-inscrição: ter respostas não é ter enviado.
+    formSubmitted: item.tipo === 'obreiro',
     // Recomendação só conclui depois da conferência do DH.
     pastorDone: (item.refSummary?.pastor?.status === 'enviado' && !!item.refSummary.pastor.reviewed) || !!item.pastorSkipped || adv.has('Recomendação do pastor'),
     amigoDone: (item.refSummary?.amigo?.status === 'enviado' && !!item.refSummary.amigo.reviewed) || !!item.amigoSkipped || adv.has('Recomendação do amigo'),

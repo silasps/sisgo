@@ -158,6 +158,15 @@ assinatura fica como pendência na aprovação. Detalhes no
   ligado); desligada, não há campo, etapa nem pendência. O link também sai do
   fim do formulário do candidato ou do botão
   "Copiar link" na seção Referências. Quem já estava aprovado não muda.
+- **Nenhuma seção é pulada (2026-12-28):** o servidor confere os campos
+  obrigatórios ao avançar e ao enviar (`lib/staff/staffFormCompletion.ts`, mesma
+  regra dos campos com * da tela), e o link reabre na primeira seção
+  incompleta. "Formulário enviado" só fica verde com o envio de verdade; antes,
+  bastava haver respostas. A trava é para quem preenche: a análise do DH começa
+  com o formulário concluído, mas ele pode entrar antes, ver o que falta,
+  reenviar o link, "Preencher junto com a pessoa" (abre o mesmo formulário) e
+  avançar etapas com justificativa. Aprovar em rascunho exige justificar. Se o DH trocou ou pulou o
+  pastor ou o amigo, os dados deles deixam de ser cobrados no formulário.
 - **Hospedagem no formulário (2026-12-28):** a seção 6 pergunta se a pessoa vai
   precisar de hospedagem na base (sim, não ou ainda não sei). Com "não", o envio
   já marca a etapa de hospedagem como "não vai se hospedar"

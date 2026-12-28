@@ -2,6 +2,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { seedDefaultBackgroundChecks } from '@/lib/background-checks/defaults'
+import { completionContext, incompleteSections, missingFields } from '@/lib/staff/staffFormCompletion'
 import { lodgingSkipReason } from '@/lib/staff/lodgingAnswer'
 import { getReferenceContact } from '@/lib/staff/referenceContact'
 import { getOrCreateReferenceForm, getPendingReferenceForm, buildReferenceUrl, getReferenceEmailContext } from '@/lib/staff/referenceForms'
@@ -21,7 +22,7 @@ async function getEditableApplication(token: string, slug: string) {
 
   const { data: app } = await sb
     .from('staff_applications')
-    .select('id, organization_id, status, form_data, current_section, token_expires_at')
+    .select('id, organization_id, person_id, status, form_data, current_section, token_expires_at, pastor_reference_skip_reason, amigo_reference_skip_reason')
     .eq('token', token)
     .single()
 
@@ -38,6 +39,21 @@ async function getEditableApplication(token: string, slug: string) {
   if (!org?.active || org.slug !== slug) return { error: 'Formulário não encontrado.' }
 
   return { app, sb }
+}
+
+type EditableApp = Extract<Awaited<ReturnType<typeof getEditableApplication>>, { app: unknown }>['app']
+
+async function getCompletionContext(sb: ReturnType<typeof createAdminClient>, app: EditableApp) {
+  const [{ data: profile }, orgRequiresFriend] = await Promise.all([
+    app.person_id
+      ? sb.from('staff_profiles').select('id').eq('person_id', app.person_id).eq('active', true).limit(1).maybeSingle()
+      : Promise.resolve({ data: null }),
+    isFriendReferenceRequired(sb, app.organization_id),
+  ])
+  return completionContext({
+    isUpdatingExisting: !!profile, orgRequiresFriend, formData: app.form_data,
+    pastorSkipped: !!app.pastor_reference_skip_reason, amigoSkipped: !!app.amigo_reference_skip_reason,
+  })
 }
 
 // `nextSection` é a seção pra onde o usuário está indo AGORA (a seguinte, se
@@ -61,6 +77,12 @@ export async function salvarSecaoObreiro(slug: string, token: string, section: n
     ...existing,
     [`s${section}`]: data,
   }
+  // Para a frente, só com a seção completa. O navegador já confere; aqui é a
+  // trava que vale. Voltar guarda o que houver, sem cobrar.
+  if (nextSection > section) {
+    const missing = missingFields(section, updated, await getCompletionContext(sb, app))
+    if (missing.length > 0) return { error: 'Preencha os campos obrigatórios desta seção.', missing }
+  }
 
   await sb.from('staff_applications').update({
     form_data: updated,
@@ -75,7 +97,10 @@ export async function salvarSecaoObreiro(slug: string, token: string, section: n
 export async function irParaSecaoObreiro(slug: string, token: string, nextSection: number) {
   const result = await getEditableApplication(token, slug)
   if ('error' in result) return { error: result.error }
-  await result.sb.from('staff_applications').update({ current_section: nextSection }).eq('id', result.app.id)
+  const { app, sb } = result
+  const [firstIncomplete] = incompleteSections(app.form_data, await getCompletionContext(sb, app))
+  await sb.from('staff_applications')
+    .update({ current_section: firstIncomplete ? Math.min(nextSection, firstIncomplete.section) : nextSection }).eq('id', app.id)
   return { success: true }
 }
 
@@ -173,18 +198,22 @@ export async function salvarSecaoObreiroComArquivos(slug: string, token: string,
     delete updatedSection[key]
   }
 
+  const updated = { ...existing, [`s${section}`]: updatedSection }
+  const missing = nextSection > section ? missingFields(section, updated, await getCompletionContext(sb, app)) : []
   await sb.from('staff_applications').update({
-    form_data: { ...existing, [`s${section}`]: updatedSection },
-    current_section: nextSection,
+    form_data: updated,
+    // Seção incompleta: guarda o que veio (inclusive arquivos), mas não avança.
+    current_section: missing.length > 0 ? section : nextSection,
   }).eq('id', app.id)
 
   if (toRemove.length) await sb.storage.from('staff-application-documents').remove(toRemove)
+  if (missing.length > 0) return { error: 'Preencha os campos obrigatórios desta seção.', missing }
 
   return { success: true }
 }
 
 export async function enviarFormularioObreiro(slug: string, token: string): Promise<
-  { error: string; section?: number } | { success: true; credentials?: { email: string; password: string } }
+  { error: string; section?: number; incomplete?: boolean } | { success: true; credentials?: { email: string; password: string } }
 > {
   const result = await getEditableApplication(token, slug)
   if ('error' in result) return { error: result.error ?? 'Erro desconhecido.' }
@@ -196,6 +225,14 @@ export async function enviarFormularioObreiro(slug: string, token: string): Prom
     .select('interest_form_id, ministry_id, school_id, organization_id, person_id, form_data, pastor_reference_skip_reason, amigo_reference_skip_reason, hospedagem_skip_reason')
     .eq('id', app.id)
     .single()
+
+  // Nenhum caminho abaixo aceita formulário com seção por concluir: a pessoa
+  // volta para a primeira que falta.
+  const [firstIncomplete] = incompleteSections(app.form_data, await getCompletionContext(sb, app))
+  if (firstIncomplete) {
+    await sb.from('staff_applications').update({ current_section: firstIncomplete.section }).eq('id', app.id)
+    return { error: 'Falta completar uma seção do formulário.', section: firstIncomplete.section, incomplete: true }
+  }
 
   // Documentos da instituição: todos assinados (ou com conversa pedida ao DH)
   // antes de qualquer caminho abaixo, inclusive o de quem já é obreiro.
@@ -248,7 +285,7 @@ export async function enviarFormularioObreiro(slug: string, token: string): Prom
   // Amigo obrigatório (se a instituição pede): cobre rascunho que passou da
   // seção 4 antes de o campo existir.
   const friendRequired = await isFriendReferenceRequired(sb, app.organization_id)
-  if (friendRequired && !(String(submitted.s4?.amigo_nome ?? '').trim() && EMAIL_RE.test(String(submitted.s4?.amigo_email ?? '').trim()))) {
+  if (friendRequired && !appFull?.amigo_reference_skip_reason && !getReferenceContact(submitted, 'amigo').swap && !(String(submitted.s4?.amigo_nome ?? '').trim() && EMAIL_RE.test(String(submitted.s4?.amigo_email ?? '').trim()))) {
     const { getStaffFormDict, normalizeStaffLang } = await import('@/lib/i18n/staff-forms')
     const lang = normalizeStaffLang((submitted.prefill?.idioma as string | undefined) ?? 'pt')
     return { error: getStaffFormDict(lang).s4.amigo_missing_error, section: 4 }

@@ -38,7 +38,6 @@ export type UnitCandidate = {
 }
 
 const daysAgo = (d: string) => Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000)
-const hasFormData = (fd: Record<string, unknown> | null) => fd !== null && Object.keys(fd).length > 1
 
 export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string, unit: UnitRef): Promise<UnitCandidate[]> {
   const db = createAdminClient()
@@ -148,7 +147,8 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
       statusLabel: r.status === 'pendente' ? 'Aguardando contato' : r.status === 'em_contato' ? 'Em contato' : null,
       stages: obreiroStagesFrom({
         amigoRequired,
-        formSubmitted: appRow ? hasFormData(appRow.form_data) : false,
+        // Rascunho com respostas ainda não foi enviado.
+        formSubmitted: false,
         pastorDone: !!appRow && pastorDoneIds.has(appRow.id),
         amigoDone: !!appRow && amigoDoneIds.has(appRow.id),
         bgDone: false,

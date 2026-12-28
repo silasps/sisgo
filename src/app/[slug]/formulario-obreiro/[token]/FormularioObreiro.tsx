@@ -65,6 +65,10 @@ type Props = {
   friendRequired?: boolean
   /** Rascunho reaberto na seção 4 porque falta informar o amigo. */
   friendMissing?: boolean
+  /** Rascunho reaberto numa seção anterior que ficou incompleta. */
+  sectionIncomplete?: boolean
+  /** Falso se o DH já resolveu a recomendação do pastor com outra pessoa. */
+  pastorEmailRequired?: boolean
   slug: string
   token: string
   applicationId: string
@@ -813,7 +817,7 @@ function S3Familia({ data, estadoCivilS2, isUpdatingExisting }: { data?: Record<
   )
 }
 
-function S4Igreja({ data, isUpdatingExisting, friendRequired }: { data?: Record<string, string>; isUpdatingExisting?: boolean; friendRequired?: boolean }) {
+function S4Igreja({ data, isUpdatingExisting, friendRequired, pastorEmailRequired }: { data?: Record<string, string>; isUpdatingExisting?: boolean; friendRequired?: boolean; pastorEmailRequired?: boolean }) {
   const d = useContext(DictCtx)
   const [conversou, setConversou] = useState(data?.conversou_pastor === 'sim')
   const [participa, setParticipa] = useState(data?.tem_ministerio === 'sim')
@@ -844,7 +848,7 @@ function S4Igreja({ data, isUpdatingExisting, friendRequired }: { data?: Record<
         <SubSection title={d.s4.pastor_section} />
         <Field label={d.s4.pastor_nome} name="pastor_nome" defaultValue={data?.pastor_nome} required />
         <Field label={d.s4.pastor_cargo} name="pastor_cargo" defaultValue={data?.pastor_cargo} />
-        <Field label={d.s4.pastor_email} name="pastor_email" type="email" defaultValue={data?.pastor_email} required={!isUpdatingExisting} />
+        <Field label={d.s4.pastor_email} name="pastor_email" type="email" defaultValue={data?.pastor_email} required={!isUpdatingExisting && pastorEmailRequired} />
         <InternationalPhoneField phoneName="pastor_telefone" countryName="pastor_telefone_country"
           label={d.s4.pastor_telefone} defaultCountryIso="BR"
           defaultPhone={data?.pastor_telefone} />
@@ -1191,7 +1195,7 @@ function S8Legal({ data }: { data?: Record<string, string> }) {
 
 function S9Financeiro({ data, isUpdatingExisting }: { data?: Record<string, string>; isUpdatingExisting?: boolean }) {
   const d = useContext(DictCtx)
-  const [temApoio, setTemApoio] = useState(data?.tem_apoio_financeiro === 'sim')
+  const [temApoio, setTemApoio] = useState(data?.tem_apoio_financeiro === 'sim' || data?.tem_apoio_financeiro === 'parcialmente')
   return (
     <div className="space-y-4">
       <SectionTitle number={d.s9.section} title={d.s9.title} />
@@ -1648,7 +1652,7 @@ export function FormularioObreiro({
   slug, token, applicationId, orgName, ministryId, ministries,
   prefill, initialSection = 1, initialData, initialLang, printMode, documents = [], documentUrls,
   canExit = true, isUpdatingExisting = false, readmission = null,
-  friendRequired = false, friendMissing = false,
+  friendRequired = false, friendMissing = false, sectionIncomplete = false, pastorEmailRequired = true,
 }: Props) {
   const router = useRouter()
   const pathname = usePathname()
@@ -1669,7 +1673,7 @@ export function FormularioObreiro({
   const [saving, setSaving] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null)
-  const [error, setError] = useState(friendMissing ? d.s4.amigo_missing_error : '')
+  const [error, setError] = useState(friendMissing ? d.s4.amigo_missing_error : sectionIncomplete ? d.nav.section_incomplete : '')
   // Assinou tudo: o aviso "falta assinar" não vale mais.
   useEffect(() => { if (docsComplete) setError('') }, [docsComplete])
   const [validationAttempted, setValidationAttempted] = useState(false)
@@ -1709,7 +1713,7 @@ export function FormularioObreiro({
     { id: 1, component: <S1Email prefill={prefill} data={localData.s1} /> },
     { id: 2, component: <S2Dados prefill={prefill} data={localData.s2} onNationalityChange={setIsBrazilian} orgName={orgName} /> },
     { id: 3, component: <S3Familia data={localData.s3} estadoCivilS2={localData.s2?.estado_civil} isUpdatingExisting={isUpdatingExisting} /> },
-    { id: 4, component: <S4Igreja data={localData.s4} isUpdatingExisting={isUpdatingExisting} friendRequired={friendRequired} /> },
+    { id: 4, component: <S4Igreja data={localData.s4} isUpdatingExisting={isUpdatingExisting} friendRequired={friendRequired} pastorEmailRequired={pastorEmailRequired} /> },
     { id: 5, component: <S5Experiencia data={localData.s5} isUpdatingExisting={isUpdatingExisting} /> },
     { id: 6, component: <S6ServirBase data={localData.s6} ministries={ministries} ministryId={ministryId} isUpdatingExisting={isUpdatingExisting} /> },
     { id: 7, component: <S7Saude data={localData.s7} documentUrls={documentUrls} /> },
@@ -1807,6 +1811,10 @@ export function FormularioObreiro({
         await irParaSecaoObreiro(slug, token, DOCS_SECTION)
         window.location.reload()
       }
+      if (submitResult.incomplete) {
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+        throw new Error(d.nav.section_incomplete)
+      }
       throw new Error(submitResult.error)
     }
     if (submitResult.credentials) setCredentials(submitResult.credentials)
@@ -1891,6 +1899,11 @@ export function FormularioObreiro({
         : await salvarSecaoObreiro(slug, token, sections[currentIndex].id, dataRecord, target)
       if (!('error' in saveResult)) {
         setLocalData(prev => ({ ...prev, [`s${sections[currentIndex].id}`]: dataRecord }))
+      }
+      if ('missing' in saveResult && saveResult.missing) {
+        const first = form.querySelector<HTMLElement>(`[data-field="${saveResult.missing[0]}"], [name="${saveResult.missing[0]}"]`)
+        first?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        throw new Error(d.nav.error_required_field)
       }
       if ('error' in saveResult) throw new Error(saveResult.error)
 

@@ -11,6 +11,7 @@ export const esDict: StaffFormDict = {
     saving: 'Guardando…',
     error_save: 'No se pudo guardar. Inténtalo de nuevo.',
     error_required_field: 'Completa los campos resaltados en rojo antes de continuar.',
+    section_incomplete: 'Esta sección quedó incompleta. Lo que ya respondiste está guardado: completa los campos con * que faltan y sigue hasta el final para enviar.',
     select_placeholder: 'Selecciona…',
     loading_cep: 'Buscando dirección…',
     choose_file: 'Elegir archivo',

@@ -12,6 +12,7 @@ export interface StaffFormDict {
     saving: string
     error_save: string
     error_required_field: string
+    section_incomplete: string
     select_placeholder: string
     loading_cep: string
     choose_file: string

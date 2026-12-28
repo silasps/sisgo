@@ -19,6 +19,7 @@ import { answerLabel } from '@/lib/inscricoes/answerLabel'
 import { ConferirReferencia } from './ConferirReferencia'
 import { LODGING_ANSWERS } from '@/lib/staff/lodgingAnswer'
 import { birthDateLabel, dateFieldLabel } from '@/lib/age'
+import { completionContext, incompleteSections } from '@/lib/staff/staffFormCompletion'
 import { QuemResponde } from './QuemResponde'
 import { RespostasAnteriores } from './RespostasAnteriores'
 import { getRecentLeader, getReferenceContact, REFERENCE_OPEN_STATUSES, type ReferenceContact } from '@/lib/staff/referenceContact'
@@ -45,7 +46,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton'
 import { CrossOrgHistoryCard } from '@/components/people/CrossOrgHistoryCard'
 import { getStaffRequestsByIds, destinationLabels, OPINION_LABELS, OPINION_COLORS } from '@/lib/students/staffRequest'
 import { loadCrossOrgForApplication } from '@/lib/people/crossOrgHistory'
-import { SECTIONS, type FormField } from './formSections'
+import { FORM_FIELD_LABEL, SECTIONS, type FormField } from './formSections'
 import { EditableFormSection } from '@/components/inscricoes/EditableFormSection'
 import { canEditStaffApplicationData } from '@/lib/auth/permissions'
 import { REF_FIELD_ORDER, orderedRefEntries, formatRefFieldLabel, hasMinorsConductAlert, formatRefFieldValue } from '@/lib/staff/referenceDisplay'
@@ -541,6 +542,10 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const candidateArrivalDate = allFields.data_chegada || allFields.data_inicio || null
   const defaultArrivalDate = hospRequest?.requested_arrival_date ?? candidateArrivalDate
   const defaultDepartureDate = hospRequest?.requested_departure_date ?? (allFields.modalidade_servico === 'temporario' && allFields.data_fim ? allFields.data_fim : null)
+  const { data: activeStaff } = app.status === 'rascunho' && app.person_id
+    ? await sb.from('staff_profiles').select('id').eq('person_id', app.person_id).eq('active', true).limit(1).maybeSingle()
+    : { data: null }
+  const isActiveStaff = !!activeStaff
   const lodgingAnswer = LODGING_ANSWERS.find(o => o.value === allFields.hospedagem_base)?.label ?? null
 
   // Certidões anexadas: miniatura e arquivo por URL assinada, só para quem
@@ -572,7 +577,8 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const amigoRequired = (org as { staff_friend_reference_required?: boolean }).staff_friend_reference_required !== false
   const naturalFlags = [
     true,
-    Object.keys(formData).length > 1,
+    // Rascunho tem respostas, mas a pessoa ainda não concluiu nem enviou.
+    app.status !== 'rascunho',
     // Recomendação conclui com a resposta conferida pelo DH; quem foi
     // aprovado antes dessa regra não fica parado aqui.
     (pastorRef?.status === 'enviado' && !!pastorRef.reviewed_at) || !!app.pastor_reference_skip_reason || app.status === 'aprovado',
@@ -606,6 +612,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const showExAlunoFinance = !!(wasStudentBefore && exAlunoFinanceSummary)
   const isFinal = ['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
   const pendencias = isFinal ? [] : computeObreiroPendencias({
+    formSubmitted: app.status !== 'rascunho',
     pastorStatus: pastorRef?.status,
     pastorReviewed: !!pastorRef?.reviewed_at,
     pastorSkipped: !!app.pastor_reference_skip_reason,
@@ -823,7 +830,16 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
           }
           return (
             <IncompleteFormLinkCard
-              reason="O formulário ainda não foi enviado — a pessoa parou em algum ponto do preenchimento."
+              id="formulario-incompleto" fillTogether
+              title="Formulário ainda não concluído"
+              reason="A pessoa parou no meio e ainda não enviou. A análise do DH começa quando ela concluir. Reenvie o e-mail ou mande o link: as respostas estão guardadas, e ela continua de onde falta. Se tiver dificuldade, abra o formulário e preencha junto com ela."
+              missing={incompleteSections(formData, completionContext({
+                isUpdatingExisting: isActiveStaff, orgRequiresFriend: amigoRequired, formData,
+                pastorSkipped: !!app.pastor_reference_skip_reason, amigoSkipped: !!app.amigo_reference_skip_reason,
+              })).map(({ section, started, missing }) => ({
+                title: SECTIONS[section - 1]?.title ?? 'Documentos e aceite final',
+                detail: !started ? 'não preenchida' : `falta: ${missing.map(k => FORM_FIELD_LABEL[k] ?? 'campo obrigatório').filter((l, i, all) => all.indexOf(l) === i).join(', ')}`,
+              }))}
               onGenerateLink={reenviarLinkFormularioObreiro.bind(null, { slug, organizationId, applicationId: id })}
               email={preform?.email}
               onResendEmail={preform?.email ? handleResendEmail : undefined}

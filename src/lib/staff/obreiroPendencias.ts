@@ -16,7 +16,7 @@ import { isCheckOpen, type CheckLike } from '@/lib/background-checks/documents'
 // manual vem pré-preenchida no modal.
 
 export type ObreiroPendencia = {
-  key: 'lideranca' | 'pastor' | 'amigo' | 'responsavel' | 'antecedentes' | 'documentos' | 'hospedagem'
+  key: 'formulario' | 'lideranca' | 'pastor' | 'amigo' | 'responsavel' | 'antecedentes' | 'documentos' | 'hospedagem'
   /** Rótulo da etapa — vai como to_stage no registro. */
   stage: string
   /** id da seção na tela da candidatura (menu de seções / rolagem). */
@@ -36,6 +36,8 @@ export function isMinorByBirthDate(dateStr: string | null | undefined) {
 }
 
 export function computeObreiroPendencias(input: {
+  /** A pessoa concluiu e enviou o formulário (não é mais rascunho). */
+  formSubmitted: boolean
   pastorStatus: string | null | undefined
   pastorReviewed: boolean
   pastorSkipped: boolean
@@ -55,6 +57,12 @@ export function computeObreiroPendencias(input: {
   leaderValidationMissing?: boolean
 }): ObreiroPendencia[] {
   const out: ObreiroPendencia[] = []
+  if (!input.formSubmitted) {
+    out.push({
+      key: 'formulario', stage: 'Formulário enviado', sectionId: 'formulario-incompleto',
+      title: 'Formulário da pessoa', detail: 'ainda não foi concluído',
+    })
+  }
   if (input.leaderValidationMissing) {
     out.push({
       key: 'lideranca', stage: 'Validação da liderança', sectionId: 'readmissao',
@@ -116,7 +124,7 @@ export function computeObreiroPendencias(input: {
 /** Versão que busca tudo no banco — usada pelo servidor na aprovação. */
 export async function loadObreiroPendencias(db: SupabaseClient, applicationId: string): Promise<ObreiroPendencia[]> {
   const [{ data: app }, { data: refs }, { data: checks }, { data: hosp }] = await Promise.all([
-    db.from('staff_applications').select('organization_id, pastor_reference_skip_reason, amigo_reference_skip_reason, hospedagem_skip_reason, form_data, leader_accepted_at, person_id').eq('id', applicationId).maybeSingle(),
+    db.from('staff_applications').select('status, organization_id, pastor_reference_skip_reason, amigo_reference_skip_reason, hospedagem_skip_reason, form_data, leader_accepted_at, person_id').eq('id', applicationId).maybeSingle(),
     db.from('reference_forms').select('type, status, reviewed_at').eq('staff_application_id', applicationId).in('type', ['pastor', 'amigo', 'responsavel']),
     db.from('background_checks').select('check_type, status, flagged_concern, document_path').eq('staff_application_id', applicationId),
     db.from('service_requests').select('status').eq('staff_application_id', applicationId).eq('request_type', 'hospedagem_obreiro')
@@ -131,6 +139,7 @@ export async function loadObreiroPendencias(db: SupabaseClient, applicationId: s
   const refRows = (refs ?? []) as { type: string; status: string; reviewed_at: string | null }[]
   const s2 = (app?.form_data as Record<string, Record<string, string>> | null)?.s2
   return computeObreiroPendencias({
+    formSubmitted: app?.status !== 'rascunho',
     pastorStatus: refRows.find(r => r.type === 'pastor')?.status,
     pastorReviewed: !!refRows.find(r => r.type === 'pastor')?.reviewed_at,
     pastorSkipped: !!app?.pastor_reference_skip_reason,

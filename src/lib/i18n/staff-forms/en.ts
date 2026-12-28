@@ -11,6 +11,7 @@ export const enDict: StaffFormDict = {
     saving: 'Saving…',
     error_save: 'Could not save. Please try again.',
     error_required_field: 'Fill in the fields highlighted in red before continuing.',
+    section_incomplete: 'This section is incomplete. Your answers so far are saved: fill in the missing fields marked with * and continue to the end to submit.',
     select_placeholder: 'Select…',
     loading_cep: 'Looking up address…',
     choose_file: 'Choose file',

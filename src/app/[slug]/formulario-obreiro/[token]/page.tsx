@@ -1,3 +1,4 @@
+import { completionContext, incompleteSections } from '@/lib/staff/staffFormCompletion'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { shareMetadata, getShareOrg, FORM_SHARE_HINT } from '@/lib/shareMetadata'
 import type { Metadata } from 'next'
@@ -39,7 +40,7 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
   const { data: app } = await sb
     .from('staff_applications')
     .select(`
-      id, status, current_section, form_data, token_expires_at,
+      id, status, current_section, form_data, token_expires_at, pastor_reference_skip_reason, amigo_reference_skip_reason,
       organization_id, ministry_id, reminder_skips, person_id,
       staff_interest_forms(full_name, email, phone, language),
       ministries(name)
@@ -160,9 +161,17 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
 
   // Obreiro que já serve só atualiza o cadastro: não pede amigo. Rascunho que
   // passou da seção 4 sem informar o amigo volta para ela.
-  const friendRequired = !isUpdatingExisting && (org as { staff_friend_reference_required?: boolean }).staff_friend_reference_required !== false
-  const friendMissing = friendRequired && (app.current_section ?? 1) > 4
-    && !(formData.s4 as Record<string, string> | undefined)?.amigo_email?.trim()
+  const completion = completionContext({
+    isUpdatingExisting,
+    orgRequiresFriend: (org as { staff_friend_reference_required?: boolean }).staff_friend_reference_required !== false,
+    formData: app.form_data,
+    pastorSkipped: !!app.pastor_reference_skip_reason, amigoSkipped: !!app.amigo_reference_skip_reason,
+  })
+  const friendRequired = completion.friendRequired
+  // Reabre na primeira seção incompleta, mesmo que a pessoa já tenha passado dela.
+  const [firstIncomplete] = incompleteSections(formData, completion)
+  const reopenAt = firstIncomplete && firstIncomplete.section < (app.current_section ?? 1) ? firstIncomplete : null
+  const friendMissing = reopenAt?.section === 4 && reopenAt.started && reopenAt.missing.every(f => f.startsWith('amigo_'))
 
   const { data: ministriesRaw } = await sb
     .from('ministries')
@@ -210,7 +219,9 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
             ministryId={app.ministry_id}
             ministries={ministries}
             prefill={prefill}
-            initialSection={friendMissing ? 4 : app.current_section ?? 1}
+            initialSection={reopenAt?.section ?? app.current_section ?? 1}
+            sectionIncomplete={!!reopenAt}
+            pastorEmailRequired={completion.pastorEmailRequired}
             friendRequired={friendRequired}
             friendMissing={friendMissing}
             initialData={formData}

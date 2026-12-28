@@ -170,3 +170,16 @@ export const SECTIONS: FormSection[] = [
     ],
   },
 ]
+
+// Nome dos campos obrigatórios que não têm linha própria nas seções acima.
+export const FORM_FIELD_LABEL: Record<string, string> = {
+  data_inicio: 'Data de início', data_fim: 'Data de término', projeto_comunidade: 'Projeto para a comunidade',
+  readm_endereco_revisado: 'Conferir o endereço', readm_documentos_revisados: 'Conferir os documentos',
+  decl_sem_condenacao_menor: 'Declarações', decl_compromisso: 'Declarações', decl_verdadeiro: 'Declarações',
+  aceite_lgpd: 'Aceites finais', aceite_historico_instituicoes: 'Aceites finais', maior_18: 'Aceites finais', decl_ciencia_verificacao: 'Aceites finais',
+  responsavel_nome: 'Nome do responsável', responsavel_email: 'E-mail do responsável', responsavel_telefone: 'Telefone do responsável',
+  doc_foto: 'Foto', doc_rg_frente: 'RG (frente e verso) ou CNH', doc_passaporte: 'Passaporte (arquivo)',
+  doc_antecedentes_pf: 'Atestado da Polícia Federal', antecedentes_pf_ajuda_motivo: 'Motivo do pedido de ajuda com o atestado',
+  doc_certidao_casamento: 'Certidão de casamento',
+  ...Object.fromEntries(SECTIONS.flatMap(s => s.fields.map(f => [f.key, f.label]))),
+}

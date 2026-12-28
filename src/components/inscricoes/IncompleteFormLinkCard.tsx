@@ -4,10 +4,15 @@ import { useState } from 'react'
 import { AlertTriangle, Pencil, Mail } from 'lucide-react'
 
 export function IncompleteFormLinkCard({
-  title = 'Formulário incompleto', reason, onGenerateLink, email, onResendEmail, onEditEmail,
+  id, fillTogether = false, title = 'Formulário incompleto', reason, missing, onGenerateLink, email, onResendEmail, onEditEmail,
 }: {
+  id?: string
+  /** Mostra "Preencher junto": abre o formulário da pessoa em outra aba. */
+  fillTogether?: boolean
   title?: string
   reason: string
+  /** O que falta, por seção. */
+  missing?: { title: string; detail: string }[]
   onGenerateLink: () => Promise<{ url: string }>
   email?: string | null
   onResendEmail?: () => Promise<void>
@@ -16,6 +21,7 @@ export function IncompleteFormLinkCard({
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle')
   const [link, setLink] = useState('')
   const [copied, setCopied] = useState(false)
+  const [opening, setOpening] = useState(false)
 
   const [resendStatus, setResendStatus] = useState<'idle' | 'loading' | 'sent' | 'error'>('idle')
   const [resendError, setResendError] = useState('')
@@ -57,6 +63,24 @@ export function IncompleteFormLinkCard({
     setTimeout(() => setCopied(false), 3000)
   }
 
+  // A aba abre no clique (depois da espera o navegador bloquearia) e recebe o
+  // endereço quando o link chega.
+  async function handleFillTogether() {
+    const tab = window.open('', '_blank')
+    setOpening(true)
+    try {
+      const { url } = await onGenerateLink()
+      if (tab) tab.location.href = url
+      else setLink(url)
+      setStatus('idle')
+    } catch {
+      tab?.close()
+      setStatus('error')
+    } finally {
+      setOpening(false)
+    }
+  }
+
   async function handleGenerate() {
     setStatus('loading')
     try {
@@ -70,12 +94,17 @@ export function IncompleteFormLinkCard({
   }
 
   return (
-    <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+    <div id={id} className="scroll-mt-64 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
       <div className="flex items-start gap-2.5">
         <AlertTriangle className="size-4 shrink-0 text-amber-600 mt-0.5" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold text-amber-900">{title}</p>
           <p className="text-xs text-amber-700 mt-0.5">{reason}</p>
+          {!!missing?.length && (
+            <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-amber-900">
+              {missing.map(m => <li key={m.title}><span className="font-semibold">{m.title}</span>: {m.detail}</li>)}
+            </ul>
+          )}
 
           {onEditEmail && (
             <div className="mt-2 flex items-center gap-1.5">
@@ -134,6 +163,12 @@ export function IncompleteFormLinkCard({
             <button type="button" onClick={handleGenerate} disabled={status === 'loading'}
               className="mt-2.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60 transition-colors">
               {status === 'loading' ? 'Gerando link…' : 'Gerar link para reenviar'}
+            </button>
+          )}
+          {fillTogether && (
+            <button type="button" onClick={handleFillTogether} disabled={opening}
+              className="mt-2.5 block text-xs font-semibold px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-800 hover:bg-amber-100 disabled:opacity-60 transition-colors">
+              {opening ? 'Abrindo…' : 'Preencher junto com a pessoa'}
             </button>
           )}
           {status === 'error' && <p className="mt-1.5 text-xs text-red-600">Não foi possível gerar o link. Tente novamente.</p>}
