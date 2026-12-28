@@ -280,7 +280,10 @@ export async function trocarQuemResponde(params: ReferenceParams & { nome: strin
   return { url: await buildReferenceUrl(params.slug, link.token), emailSent: sent ? sent.success : null }
 }
 
-export async function pularReferenciaPastor(params: {
+// Recomendação que não vai ser respondida: a etapa avança com o motivo
+// registrado. A do amigo só na análise (no rascunho o candidato ainda indica).
+export async function pularReferencia(params: {
+  tipo: StaffReferenceType
   staffApplicationId: string
   organizationId: string
   slug: string
@@ -289,11 +292,16 @@ export async function pularReferenciaPastor(params: {
   if (!params.reason.trim()) throw new Error('Justificativa obrigatória')
   const userId = await assertDh(params.organizationId)
   const sb = createAdminClient()
-  await sb.from('staff_applications').update({
-    pastor_reference_skip_reason: params.reason.trim(),
-    pastor_reference_skipped_by: userId,
-    pastor_reference_skipped_at: new Date().toISOString(),
-  }).eq('id', params.staffApplicationId)
+  const reason = params.reason.trim()
+  const at = new Date().toISOString()
+  const amigo = params.tipo === 'amigo'
+  const { data, error } = await sb.from('staff_applications').update(amigo
+    ? { amigo_reference_skip_reason: reason, amigo_reference_skipped_by: userId, amigo_reference_skipped_at: at }
+    : { pastor_reference_skip_reason: reason, pastor_reference_skipped_by: userId, pastor_reference_skipped_at: at },
+  ).eq('id', params.staffApplicationId).eq('organization_id', params.organizationId)
+    .in('status', amigo ? REFERENCE_OPEN_STATUSES.filter(s => s !== 'rascunho') : REFERENCE_OPEN_STATUSES)
+    .select('id').maybeSingle()
+  if (error || !data) throw new Error('Não foi possível registrar a justificativa')
   revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${params.staffApplicationId}`)
 }
 

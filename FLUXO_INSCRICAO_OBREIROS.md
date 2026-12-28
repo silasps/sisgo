@@ -158,6 +158,10 @@ assinatura fica como pendência na aprovação. Detalhes no
   ligado); desligada, não há campo, etapa nem pendência. O link também sai do
   fim do formulário do candidato ou do botão
   "Copiar link" na seção Referências. Quem já estava aprovado não muda.
+- **Pular o amigo com justificativa (2026-12-28):** na análise, o DH pode avançar
+  a recomendação do amigo sem resposta, registrando o motivo (igual à do
+  pastor). Serve para quem enviou o formulário antes de o amigo ser
+  obrigatório. Fica em `staff_applications.amigo_reference_skip_*`.
 - **Trocar quem responde (2026-12-27):** do rascunho até a decisão final, o DH
   pode, na seção Referências, trocar a pessoa do pastor ou do amigo (com atalho
   para a liderança da última escola), reenviar o e-mail ou copiar o link. A

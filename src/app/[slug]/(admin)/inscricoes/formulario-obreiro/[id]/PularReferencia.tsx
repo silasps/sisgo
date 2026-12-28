@@ -1,9 +1,11 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { pularReferenciaPastor } from './actions'
+import type { StaffReferenceType } from '@/lib/staff/referenceContact'
+import { pularReferencia } from './actions'
 
 type Props = {
+  tipo: StaffReferenceType
   staffApplicationId: string
   organizationId: string
   slug: string
@@ -14,9 +16,16 @@ type Props = {
   readOnly: boolean
 }
 
-export function PastorReferenceGate({ staffApplicationId, organizationId, slug, status, skipReason, skippedByName, skippedAt, readOnly }: Props) {
+const EXEMPLO: Record<StaffReferenceType, string> = {
+  pastor: 'candidato sem igreja vinculada, pastor inalcançável...',
+  amigo: 'formulário enviado antes de a recomendação do amigo ser obrigatória...',
+}
+
+// Etapa de recomendação (pastor ou amigo) que avança sem resposta, com motivo.
+export function PularReferencia({ tipo, staffApplicationId, organizationId, slug, status, skipReason, skippedByName, skippedAt, readOnly }: Props) {
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
+  const [error, setError] = useState('')
   const [isPending, startTransition] = useTransition()
   const [localSkipReason, setLocalSkipReason] = useState(skipReason)
 
@@ -40,7 +49,8 @@ export function PastorReferenceGate({ staffApplicationId, organizationId, slug, 
         <div className="space-y-2">
           <textarea
             value={reason} onChange={e => setReason(e.target.value)}
-            placeholder="Justificativa obrigatória (ex.: candidato sem igreja vinculada, pastor inalcançável...)"
+            aria-label="Justificativa"
+            placeholder={`Justificativa obrigatória (ex.: ${EXEMPLO[tipo]})`}
             rows={3}
             className="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-xs text-gray-700"
           />
@@ -48,18 +58,24 @@ export function PastorReferenceGate({ staffApplicationId, organizationId, slug, 
             <button
               type="button" disabled={isPending || !reason.trim()}
               onClick={() => startTransition(async () => {
-                await pularReferenciaPastor({ staffApplicationId, organizationId, slug, reason })
-                setLocalSkipReason(reason)
-                setOpen(false)
+                setError('')
+                try {
+                  await pularReferencia({ tipo, staffApplicationId, organizationId, slug, reason })
+                  setLocalSkipReason(reason)
+                  setOpen(false)
+                } catch {
+                  setError('Não foi possível salvar. Atualize a página e tente de novo.')
+                }
               })}
               className="text-xs px-3 py-1.5 rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50"
             >
-              {isPending ? 'Salvando…' : 'Confirmar skip'}
+              {isPending ? 'Salvando…' : 'Pular etapa'}
             </button>
-            <button type="button" onClick={() => setOpen(false)} className="text-xs px-3 py-1.5 rounded-lg text-gray-500 hover:bg-gray-50">
+            <button type="button" disabled={isPending} onClick={() => setOpen(false)} className="text-xs px-3 py-1.5 rounded-lg text-gray-500 hover:bg-gray-50">
               Cancelar
             </button>
           </div>
+          {error && <p role="alert" className="text-xs font-medium text-red-700">{error}</p>}
         </div>
       ) : (
         <button type="button" onClick={() => setOpen(true)} className="text-xs text-amber-700 hover:text-amber-900 underline">

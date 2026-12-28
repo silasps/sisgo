@@ -9,7 +9,7 @@ import { isCheckOpen, type CheckLike } from '@/lib/background-checks/documents'
 // aprovou sem respeitar a etapa e por quê. Mesma regra na tela (alerta +
 // modal) e no servidor (finalizarObreiroCore recusa sem as justificativas).
 //
-// "Pulei a etapa" formal (pastor_reference_skip_reason/hospedagem_skip_reason)
+// "Pulei a etapa" formal (pastor_/amigo_reference_skip_reason, hospedagem_skip_reason)
 // resolve a pendência; avanço manual NÃO — ele só destrava a barra de etapas,
 // a verificação/resposta continua faltando de fato. A justificativa do avanço
 // manual vem pré-preenchida no modal.
@@ -42,6 +42,7 @@ export function computeObreiroPendencias(input: {
   amigoRequired: boolean
   amigoStatus: string | null | undefined
   amigoReviewed: boolean
+  amigoSkipped: boolean
   isMinor: boolean
   responsavelStatus: string | null | undefined
   checks: CheckLike[]
@@ -67,7 +68,7 @@ export function computeObreiroPendencias(input: {
       detail: input.pastorStatus === 'enviado' ? 'respondida, falta a conferência do DH' : input.pastorStatus ? 'o pastor ainda não respondeu' : 'não foi solicitada',
     })
   }
-  if (input.amigoRequired && !(input.amigoStatus === 'enviado' && input.amigoReviewed)) {
+  if (input.amigoRequired && !(input.amigoStatus === 'enviado' && input.amigoReviewed) && !input.amigoSkipped) {
     out.push({
       key: 'amigo', stage: 'Recomendação do amigo', sectionId: 'referencias',
       title: 'Recomendação do amigo',
@@ -114,7 +115,7 @@ export function computeObreiroPendencias(input: {
 /** Versão que busca tudo no banco — usada pelo servidor na aprovação. */
 export async function loadObreiroPendencias(db: SupabaseClient, applicationId: string): Promise<ObreiroPendencia[]> {
   const [{ data: app }, { data: refs }, { data: checks }, { data: hosp }] = await Promise.all([
-    db.from('staff_applications').select('organization_id, pastor_reference_skip_reason, hospedagem_skip_reason, form_data, leader_accepted_at, person_id').eq('id', applicationId).maybeSingle(),
+    db.from('staff_applications').select('organization_id, pastor_reference_skip_reason, amigo_reference_skip_reason, hospedagem_skip_reason, form_data, leader_accepted_at, person_id').eq('id', applicationId).maybeSingle(),
     db.from('reference_forms').select('type, status, reviewed_at').eq('staff_application_id', applicationId).in('type', ['pastor', 'amigo', 'responsavel']),
     db.from('background_checks').select('check_type, status, flagged_concern, document_path').eq('staff_application_id', applicationId),
     db.from('service_requests').select('status').eq('staff_application_id', applicationId).eq('request_type', 'hospedagem_obreiro')
@@ -135,6 +136,7 @@ export async function loadObreiroPendencias(db: SupabaseClient, applicationId: s
     amigoRequired,
     amigoStatus: refRows.find(r => r.type === 'amigo')?.status,
     amigoReviewed: !!refRows.find(r => r.type === 'amigo')?.reviewed_at,
+    amigoSkipped: !!app?.amigo_reference_skip_reason,
     isMinor: isMinorByBirthDate(s2?.data_nascimento),
     responsavelStatus: refRows.find(r => r.type === 'responsavel')?.status,
     checks: (checks ?? []) as CheckLike[],

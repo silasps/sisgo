@@ -63,7 +63,7 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
   }
   type AppRaw = {
     id: string; interest_form_id: string | null; status: string; applied_at: string
-    pastor_reference_skip_reason: string | null; hospedagem_skip_reason: string | null
+    pastor_reference_skip_reason: string | null; amigo_reference_skip_reason: string | null; hospedagem_skip_reason: string | null
     people: { full_name: string } | null
   }
 
@@ -75,7 +75,7 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
       .or(unitFilter)
       .not('status', 'in', FINAL_FILTER),
     db.from('staff_applications')
-      .select('id, interest_form_id, status, applied_at, pastor_reference_skip_reason, hospedagem_skip_reason, people(full_name)')
+      .select('id, interest_form_id, status, applied_at, pastor_reference_skip_reason, amigo_reference_skip_reason, hospedagem_skip_reason, people(full_name)')
       .eq('organization_id', orgId)
       .or(unitFilter)
       .not('status', 'in', FINAL_FILTER),
@@ -173,7 +173,7 @@ export async function getOpenStaffCandidatesForUnit(orgId: string, slug: string,
         amigoRequired,
         formSubmitted: true,
         pastorDone: pastorDoneIds.has(a.id) || !!a.pastor_reference_skip_reason || adv(a.id, 'Recomendação do pastor'),
-        amigoDone: amigoDoneIds.has(a.id) || adv(a.id, 'Recomendação do amigo'),
+        amigoDone: amigoDoneIds.has(a.id) || !!a.amigo_reference_skip_reason || adv(a.id, 'Recomendação do amigo'),
         bgDone: (!!bg && bg.total > 0 && bg.pendentes === 0) || adv(a.id, 'Verificação de antecedentes'),
         hospedagemDone: hospByApp.get(a.id) === 'resolvido' || !!a.hospedagem_skip_reason || adv(a.id, 'Hospedagem'),
         approved: false,

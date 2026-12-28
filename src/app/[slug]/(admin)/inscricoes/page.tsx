@@ -76,6 +76,7 @@ type InscricaoItem = {
   viaInviteLink?: boolean
   refSummary?: RefSummary | null
   pastorSkipped?: boolean
+  amigoSkipped?: boolean
   hospedagemSkipped?: boolean
   /** Etapas avançadas manualmente pelo DH (pipeline_stage_advances). */
   advancedStages?: string[]
@@ -1552,14 +1553,14 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
     // Candidatos a Obreiro (staff_applications sem interest_form ou com formulário preenchido)
     type StaffRaw = {
       id: string; ministry_id: string | null; school_id: string | null; interest_form_id: string | null; status: string; applied_at: string; reviewed_at: string | null; reviewed_by: string | null; refusal_reason: string | null; notes: string | null; form_data: Record<string, unknown> | null
-      pastor_reference_skip_reason: string | null; hospedagem_skip_reason: string | null; leader_accepted_at: string | null
+      pastor_reference_skip_reason: string | null; amigo_reference_skip_reason: string | null; hospedagem_skip_reason: string | null; leader_accepted_at: string | null
       people: { id: string; full_name: string } | null
       ministries: { name: string } | null
       schools: { name: string } | null
     }
     const result = await sb
       .from('staff_applications')
-      .select('id, ministry_id, school_id, interest_form_id, status, applied_at, reviewed_at, reviewed_by, refusal_reason, notes, form_data, pastor_reference_skip_reason, hospedagem_skip_reason, leader_accepted_at, people(id, full_name), ministries(name), schools(name)')
+      .select('id, ministry_id, school_id, interest_form_id, status, applied_at, reviewed_at, reviewed_by, refusal_reason, notes, form_data, pastor_reference_skip_reason, amigo_reference_skip_reason, hospedagem_skip_reason, leader_accepted_at, people(id, full_name), ministries(name), schools(name)')
       .eq('organization_id', orgId)
       .order('applied_at', { ascending: false })
 
@@ -1646,6 +1647,7 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
           staffApplicationId: r.id,
           hasFormData: r.form_data !== null && Object.keys(r.form_data as object).length > 1,
           pastorSkipped: !!r.pastor_reference_skip_reason,
+          amigoSkipped: !!r.amigo_reference_skip_reason,
           hospedagemSkipped: !!r.hospedagem_skip_reason,
           candidateArrivalDate: (r.form_data as Record<string, Record<string, string>> | null)?.s6?.data_chegada || null,
           financeSummary: pessoa?.id ? staffFinanceMap.get(pessoa.id) ?? null : null,

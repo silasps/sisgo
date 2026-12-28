@@ -64,6 +64,7 @@ type InscricaoItem = {
   viaInviteLink?: boolean
   refSummary?: { pastor: RefEntry | null; amigo: RefEntry | null } | null
   pastorSkipped?: boolean
+  amigoSkipped?: boolean
   hospedagemSkipped?: boolean
   advancedStages?: string[]
   hospedagemResolved?: boolean
@@ -234,7 +235,7 @@ function obreiroStages(item: InscricaoItem, amigoRequired: boolean) {
     formSubmitted: item.tipo === 'obreiro' || !!item.hasFormData,
     // Recomendação só conclui depois da conferência do DH.
     pastorDone: (item.refSummary?.pastor?.status === 'enviado' && !!item.refSummary.pastor.reviewed) || !!item.pastorSkipped || adv.has('Recomendação do pastor'),
-    amigoDone: (item.refSummary?.amigo?.status === 'enviado' && !!item.refSummary.amigo.reviewed) || adv.has('Recomendação do amigo'),
+    amigoDone: (item.refSummary?.amigo?.status === 'enviado' && !!item.refSummary.amigo.reviewed) || !!item.amigoSkipped || adv.has('Recomendação do amigo'),
     bgDone: (!!bg && bg.total > 0 && bg.pendentes === 0) || (!bg && item.tipo === 'obreiro' && item.status === 'aprovado') || adv.has('Verificação de antecedentes'),
     hospedagemDone: !!item.hospedagemResolved || !!item.hospedagemSkipped || adv.has('Hospedagem'),
     approved: item.status === 'aprovado',
@@ -244,7 +245,7 @@ function obreiroStages(item: InscricaoItem, amigoRequired: boolean) {
 function refFaltaConferir(item: InscricaoItem, tipo: 'pastor' | 'amigo', amigoRequired: boolean) {
   if (tipo === 'amigo' && !amigoRequired) return false
   const ref = item.refSummary?.[tipo]
-  if (tipo === 'pastor' && item.pastorSkipped) return false
+  if (tipo === 'pastor' ? item.pastorSkipped : item.amigoSkipped) return false
   return ref?.status === 'enviado' && !ref.reviewed && !item.advancedStages?.includes(`Recomendação do ${tipo}`)
 }
 

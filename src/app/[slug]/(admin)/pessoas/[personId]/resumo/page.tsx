@@ -145,7 +145,7 @@ export default async function PessoaResumoPage({ params }: Props) {
   const [{ data: person }, { data: application }, { data: profile }, moves, timeline, places, staffUnits] = await Promise.all([
     db.from('people').select('id, full_name').eq('id', personId).eq('organization_id', org.id).single(),
     db.from('staff_applications')
-      .select('id, status, form_data, applied_at, leader_accepted_at, dh_finalized_at, leader_word, refusal_reason, pastor_reference_skip_reason, hospedagem_skip_reason')
+      .select('id, status, form_data, applied_at, leader_accepted_at, dh_finalized_at, leader_word, refusal_reason, pastor_reference_skip_reason, amigo_reference_skip_reason, hospedagem_skip_reason')
       .eq('organization_id', org.id).eq('person_id', personId)
       .order('applied_at', { ascending: false }).limit(1).maybeSingle(),
     db.from('staff_profiles').select('user_id, area, role_title, joined_at, left_at, active, sent_as_missionary, sent_to')
@@ -356,7 +356,8 @@ export default async function PessoaResumoPage({ params }: Props) {
     ),
   })
 
-  const pastorSkipped = !!application?.pastor_reference_skip_reason
+  const skipReason = (type: string): string | null =>
+    (type === 'pastor' ? application?.pastor_reference_skip_reason : type === 'amigo' ? application?.amigo_reference_skip_reason : null) ?? null
   sections.push({
     id: 'referencias', label: 'Referências',
     content: (
@@ -367,7 +368,8 @@ export default async function PessoaResumoPage({ params }: Props) {
           <div className="space-y-3">
             {REF_TYPES.map(rt => {
               const ref = refs.find(r => r.type === rt.type)
-              if (!ref && !(rt.type === 'pastor' && pastorSkipped)) return null
+              const skipped = ref?.status === 'enviado' ? null : skipReason(rt.type)
+              if (!ref && !skipped) return null
               const answers = ref?.status === 'enviado' && ref.form_data ? orderedRefEntries(ref.form_data, REF_FIELD_ORDER[rt.order]) : []
               const get = (k: string) => {
                 const v = ref?.form_data?.[k]
@@ -383,10 +385,10 @@ export default async function PessoaResumoPage({ params }: Props) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-medium text-gray-900">{rt.label}</p>
                     <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${ref?.status === 'enviado' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-600'}`}>
-                      {ref?.status === 'enviado' ? 'Respondida' : rt.type === 'pastor' && pastorSkipped ? 'Etapa pulada' : 'Sem resposta'}
+                      {ref?.status === 'enviado' ? 'Respondida' : skipped ? 'Etapa pulada' : 'Sem resposta'}
                     </span>
                   </div>
-                  {rt.type === 'pastor' && pastorSkipped && <p className="mt-1 text-xs text-gray-600">Motivo: {application.pastor_reference_skip_reason}</p>}
+                  {skipped && <p className="mt-1 text-xs text-gray-600">Motivo: {skipped}</p>}
                   {ref?.status === 'enviado' && ref.reviewed_at && (
                     <p className="mt-1 whitespace-pre-wrap text-xs text-gray-700">
                       <span className="font-medium text-emerald-700">Conferida pelo DH em {fmtDate(ref.reviewed_at)}</span>{ref.review_notes ? `: ${ref.review_notes}` : ''}
@@ -412,7 +414,7 @@ export default async function PessoaResumoPage({ params }: Props) {
                 </div>
               )
             })}
-            {refs.length === 0 && !pastorSkipped && <p className="text-sm text-gray-500">Nenhuma referência pedida ainda.</p>}
+            {refs.length === 0 && !skipReason('pastor') && !skipReason('amigo') && <p className="text-sm text-gray-500">Nenhuma referência pedida ainda.</p>}
           </div>
         )}
       </Card>

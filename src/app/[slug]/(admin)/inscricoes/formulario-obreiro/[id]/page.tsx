@@ -14,7 +14,7 @@ import { IncompleteFormLinkCard } from '@/components/inscricoes/IncompleteFormLi
 import { getStageAdvances, resolveAdvancerNames } from '@/lib/pipelineStageAdvance'
 import { fillMissingPfCodes } from '@/lib/background-checks/certidaoCode'
 import BackgroundChecksSection from './BackgroundChecksSection'
-import { PastorReferenceGate } from './PastorReferenceGate'
+import { PularReferencia } from './PularReferencia'
 import { answerLabel } from '@/lib/inscricoes/answerLabel'
 import { ConferirReferencia } from './ConferirReferencia'
 import { QuemResponde } from './QuemResponde'
@@ -286,6 +286,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
       id, status, form_data, applied_at,
       organization_id, school_id, ministry_id, person_id, interest_form_id,
       pastor_reference_skip_reason, pastor_reference_skipped_by, pastor_reference_skipped_at,
+      amigo_reference_skip_reason, amigo_reference_skipped_by, amigo_reference_skipped_at,
       hospedagem_skip_reason, hospedagem_skipped_by, hospedagem_skipped_at,
       edited_by, edited_at, leader_accepted_at, leader_accepted_by,
       people(full_name),
@@ -340,7 +341,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const [
     crossOrg,
     exAluno,
-    [skippedByName, editedByName, hospedagemSkippedByName],
+    [skippedByName, editedByName, hospedagemSkippedByName, amigoSkippedByName],
     studentReq,
     readm,
     documentEntries,
@@ -377,6 +378,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
       userDisplayName(app.pastor_reference_skipped_by),
       userDisplayName(app.edited_by),
       userDisplayName(app.hospedagem_skipped_by),
+      userDisplayName(app.amigo_reference_skipped_by),
     ]),
     // Veio do pedido de um aluno da ETED (migration 178): mostra o parecer do
     // líder da escola, que foi dado antes de chegar aqui.
@@ -571,7 +573,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
     // Recomendação conclui com a resposta conferida pelo DH; quem foi
     // aprovado antes dessa regra não fica parado aqui.
     (pastorRef?.status === 'enviado' && !!pastorRef.reviewed_at) || !!app.pastor_reference_skip_reason || app.status === 'aprovado',
-    (amigoRef?.status === 'enviado' && !!amigoRef.reviewed_at) || app.status === 'aprovado',
+    (amigoRef?.status === 'enviado' && !!amigoRef.reviewed_at) || !!app.amigo_reference_skip_reason || app.status === 'aprovado',
     backgroundChecks !== null && backgroundChecks.length > 0 && !backgroundChecks.some(isCheckOpen),
     hospedagemResolved || !!app.hospedagem_skip_reason,
     app.status === 'aprovado',
@@ -592,11 +594,11 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const showDocumentos = documentEntries.length > 0 || canEditForm
   // Pastor pendente (mesmo nunca solicitado) também mostra a seção: é lá que o DH registra o "pular etapa".
   const pastorPendente = pastorRef?.status !== 'enviado' && !app.pastor_reference_skip_reason && !['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
-  const amigoPendente = amigoRequired && amigoRef?.status !== 'enviado' && !['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
+  const amigoPendente = amigoRequired && amigoRef?.status !== 'enviado' && !app.amigo_reference_skip_reason && !['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
   const canAskReference = REFERENCE_OPEN_STATUSES.includes(app.status)
   const pastorContact = getReferenceContact(formData, 'pastor')
   const amigoContact = getReferenceContact(formData, 'amigo')
-  const showReferencias = !!(amigoPendente || pastorRef || amigoRef || liderancaRef || app.pastor_reference_skip_reason || responsavelRef || isMinorCandidate || pastorPendente)
+  const showReferencias = !!(amigoPendente || app.amigo_reference_skip_reason || pastorRef || amigoRef || liderancaRef || app.pastor_reference_skip_reason || responsavelRef || isMinorCandidate || pastorPendente)
   const showHospitalidade = !!(canRequestHospedagem || app.hospedagem_skip_reason)
   const showExAlunoFinance = !!(wasStudentBefore && exAlunoFinanceSummary)
   const isFinal = ['aprovado', 'reprovado', 'cancelado', 'excluido'].includes(app.status)
@@ -607,6 +609,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
     amigoRequired,
     amigoStatus: amigoRef?.status,
     amigoReviewed: !!amigoRef?.reviewed_at,
+    amigoSkipped: !!app.amigo_reference_skip_reason,
     isMinor: isMinorCandidate,
     responsavelStatus: responsavelRef?.status,
     checks: backgroundChecks ?? [],
@@ -870,7 +873,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
             <div className="py-2">
               <p className="text-xs font-semibold text-gray-500 mb-1">Pastor / Líder (obrigatória)</p>
               <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${pastorRef?.status === 'enviado' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
-                {pastorRef?.status === 'enviado' ? 'Enviado' : 'Pendente'}
+                {pastorRef?.status === 'enviado' ? 'Enviado' : app.pastor_reference_skip_reason ? 'Etapa pulada' : 'Pendente'}
               </span>
               <TrocaInfo contact={pastorContact} />
               {canAskReference && (pastorPendente || pastorRef?.status === 'enviado') && (
@@ -899,7 +902,8 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                 />
               )}
               <RespostasAnteriores tipo="pastor" answers={pastorRef?.previous_answers} />
-              <PastorReferenceGate
+              <PularReferencia
+                tipo="pastor"
                 staffApplicationId={id}
                 organizationId={app.organization_id}
                 slug={slug}
@@ -930,11 +934,11 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                 )}
               </div>
             )}
-            {(amigoRef || amigoPendente) && (
+            {(amigoRef || amigoPendente || app.amigo_reference_skip_reason) && (
               <div className="py-2 border-t border-gray-50">
                 <p className="text-xs font-semibold text-gray-500 mb-1">Amigo{amigoRequired ? ' (obrigatória)' : ''}</p>
                 <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${amigoRef?.status === 'enviado' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
-                  {amigoRef?.status === 'enviado' ? 'Enviado' : 'Pendente'}
+                  {amigoRef?.status === 'enviado' ? 'Enviado' : app.amigo_reference_skip_reason ? 'Etapa pulada' : 'Pendente'}
                 </span>
                 <TrocaInfo contact={amigoContact} />
                 {canAskReference && (amigoPendente || amigoRef?.status === 'enviado') && (
@@ -963,6 +967,17 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                   />
                 )}
                 <RespostasAnteriores tipo="amigo" answers={amigoRef?.previous_answers} />
+                <PularReferencia
+                  tipo="amigo"
+                  staffApplicationId={id}
+                  organizationId={app.organization_id}
+                  slug={slug}
+                  status={amigoRef?.status === 'enviado' ? 'enviado' : 'pendente'}
+                  skipReason={app.amigo_reference_skip_reason}
+                  skippedByName={amigoSkippedByName}
+                  skippedAt={app.amigo_reference_skipped_at}
+                  readOnly={!canManagePastorSkip || !amigoPendente || app.status === 'rascunho'}
+                />
               </div>
             )}
             {(responsavelRef || isMinorCandidate) && (
