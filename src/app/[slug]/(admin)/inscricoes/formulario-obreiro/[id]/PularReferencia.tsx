@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from 'react'
 import type { StaffReferenceType } from '@/lib/staff/referenceContact'
-import { pularReferencia } from './actions'
+import { ConfirmModal } from '@/components/ui/ConfirmModal'
+import { desfazerPularReferencia, pularReferencia } from './actions'
 
 type Props = {
   tipo: StaffReferenceType
@@ -14,6 +15,8 @@ type Props = {
   skippedByName: string | null
   skippedAt: string | null
   readOnly: boolean
+  /** DH, com a inscrição ainda em andamento. */
+  canUndo: boolean
 }
 
 const EXEMPLO: Record<StaffReferenceType, string> = {
@@ -22,8 +25,9 @@ const EXEMPLO: Record<StaffReferenceType, string> = {
 }
 
 // Etapa de recomendação (pastor ou amigo) que avança sem resposta, com motivo.
-export function PularReferencia({ tipo, staffApplicationId, organizationId, slug, status, skipReason, skippedByName, skippedAt, readOnly }: Props) {
+export function PularReferencia({ tipo, staffApplicationId, organizationId, slug, status, skipReason, skippedByName, skippedAt, readOnly, canUndo }: Props) {
   const [open, setOpen] = useState(false)
+  const [confirmUndo, setConfirmUndo] = useState(false)
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
   const [isPending, startTransition] = useTransition()
@@ -37,6 +41,32 @@ export function PularReferencia({ tipo, staffApplicationId, organizationId, slug
         <p className="font-semibold text-amber-800">Etapa pulada pelo DH{skippedByName ? ` — ${skippedByName}` : ''}</p>
         {skippedAt && <p className="text-amber-600">{new Date(skippedAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })}</p>}
         <p className="text-amber-700 mt-1 whitespace-pre-wrap">{localSkipReason}</p>
+        {canUndo && (
+          <button type="button" onClick={() => { setError(''); setConfirmUndo(true) }}
+            className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-800 hover:bg-amber-100 sm:min-h-8">
+            Desfazer
+          </button>
+        )}
+        <ConfirmModal
+          open={confirmUndo}
+          title="Desfazer etapa pulada?"
+          message={`A recomendação do ${tipo} volta a ficar pendente, e a justificativa registrada é apagada.`}
+          confirmLabel="Desfazer" loadingLabel="Desfazendo…" variant="warning" loading={isPending}
+          onCancel={() => setConfirmUndo(false)}
+          onConfirm={() => startTransition(async () => {
+            setError('')
+            try {
+              await desfazerPularReferencia({ tipo, staffApplicationId, organizationId, slug })
+              setLocalSkipReason(null)
+              setReason('')
+              setConfirmUndo(false)
+            } catch {
+              setError('Não foi possível desfazer. Atualize a página e tente de novo.')
+            }
+          })}
+        >
+          {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
+        </ConfirmModal>
       </div>
     )
   }

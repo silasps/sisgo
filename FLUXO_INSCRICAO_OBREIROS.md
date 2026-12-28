@@ -162,6 +162,8 @@ assinatura fica como pendência na aprovação. Detalhes no
   a recomendação do amigo sem resposta, registrando o motivo (igual à do
   pastor). Serve para quem enviou o formulário antes de o amigo ser
   obrigatório. Fica em `staff_applications.amigo_reference_skip_*`.
+  Pastor e amigo têm "Desfazer" até a decisão final: a etapa volta a ficar
+  pendente e a justificativa é apagada.
 - **Trocar quem responde (2026-12-27):** do rascunho até a decisão final, o DH
   pode, na seção Referências, trocar a pessoa do pastor ou do amigo (com atalho
   para a liderança da última escola), reenviar o e-mail ou copiar o link. A

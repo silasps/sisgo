@@ -912,6 +912,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                 skippedByName={skippedByName}
                 skippedAt={app.pastor_reference_skipped_at}
                 readOnly={!canManagePastorSkip}
+                canUndo={canManagePastorSkip && canAskReference}
               />
             </div>
             {liderancaRef && (
@@ -977,6 +978,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                   skippedByName={amigoSkippedByName}
                   skippedAt={app.amigo_reference_skipped_at}
                   readOnly={!canManagePastorSkip || !amigoPendente || app.status === 'rascunho'}
+                  canUndo={canManagePastorSkip && canAskReference}
                 />
               </div>
             )}

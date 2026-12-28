@@ -305,6 +305,23 @@ export async function pularReferencia(params: {
   revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${params.staffApplicationId}`)
 }
 
+// Volta a cobrar uma recomendação pulada (engano, ou o candidato conseguiu alguém).
+export async function desfazerPularReferencia(params: {
+  tipo: StaffReferenceType
+  staffApplicationId: string
+  organizationId: string
+  slug: string
+}) {
+  await assertDh(params.organizationId)
+  const { data, error } = await createAdminClient().from('staff_applications').update(params.tipo === 'amigo'
+    ? { amigo_reference_skip_reason: null, amigo_reference_skipped_by: null, amigo_reference_skipped_at: null }
+    : { pastor_reference_skip_reason: null, pastor_reference_skipped_by: null, pastor_reference_skipped_at: null },
+  ).eq('id', params.staffApplicationId).eq('organization_id', params.organizationId)
+    .in('status', REFERENCE_OPEN_STATUSES).select('id').maybeSingle()
+  if (error || !data) throw new Error('Não foi possível desfazer')
+  revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${params.staffApplicationId}`)
+}
+
 // DH resolve a autorização do responsável (candidato menor de idade) sem
 // depender do e-mail — cobre o caso de ter falado com o responsável por
 // telefone, por exemplo. Reaproveita a mesma linha de reference_forms que o
