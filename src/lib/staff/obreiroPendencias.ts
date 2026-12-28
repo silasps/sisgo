@@ -10,7 +10,8 @@ import { isCheckOpen, type CheckLike } from '@/lib/background-checks/documents'
 // modal) e no servidor (finalizarObreiroCore recusa sem as justificativas).
 //
 // "Pulei a etapa" formal (pastor_/amigo_reference_skip_reason, hospedagem_skip_reason)
-// resolve a pendência; avanço manual NÃO — ele só destrava a barra de etapas,
+// resolve a pendência, e o avanço manual de uma recomendação SEM resposta grava
+// esse mesmo pulo. Nas demais etapas, avanço manual NÃO resolve: só destrava a barra,
 // a verificação/resposta continua faltando de fato. A justificativa do avanço
 // manual vem pré-preenchida no modal.
 

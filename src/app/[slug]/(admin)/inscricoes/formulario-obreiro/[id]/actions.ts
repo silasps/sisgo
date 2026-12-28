@@ -280,8 +280,24 @@ export async function trocarQuemResponde(params: ReferenceParams & { nome: strin
   return { url: await buildReferenceUrl(params.slug, link.token), emailSent: sent ? sent.success : null }
 }
 
-// Recomendação que não vai ser respondida: a etapa avança com o motivo
-// registrado. A do amigo só na análise (no rascunho o candidato ainda indica).
+const REFERENCE_STAGE: Record<StaffReferenceType, string> = {
+  pastor: 'Recomendação do pastor',
+  amigo: 'Recomendação do amigo',
+}
+
+async function markReferenceSkipped(
+  params: { staffApplicationId: string; organizationId: string }, tipo: StaffReferenceType, reason: string, userId: string,
+) {
+  const at = new Date().toISOString()
+  const { data, error } = await createAdminClient().from('staff_applications').update(tipo === 'amigo'
+    ? { amigo_reference_skip_reason: reason, amigo_reference_skipped_by: userId, amigo_reference_skipped_at: at }
+    : { pastor_reference_skip_reason: reason, pastor_reference_skipped_by: userId, pastor_reference_skipped_at: at },
+  ).eq('id', params.staffApplicationId).eq('organization_id', params.organizationId)
+    .in('status', REFERENCE_OPEN_STATUSES).select('id').maybeSingle()
+  if (error || !data) throw new Error('Não foi possível registrar a justificativa')
+}
+
+// Recomendação que não vai ser respondida: a etapa avança com o motivo registrado.
 export async function pularReferencia(params: {
   tipo: StaffReferenceType
   staffApplicationId: string
@@ -291,17 +307,7 @@ export async function pularReferencia(params: {
 }) {
   if (!params.reason.trim()) throw new Error('Justificativa obrigatória')
   const userId = await assertDh(params.organizationId)
-  const sb = createAdminClient()
-  const reason = params.reason.trim()
-  const at = new Date().toISOString()
-  const amigo = params.tipo === 'amigo'
-  const { data, error } = await sb.from('staff_applications').update(amigo
-    ? { amigo_reference_skip_reason: reason, amigo_reference_skipped_by: userId, amigo_reference_skipped_at: at }
-    : { pastor_reference_skip_reason: reason, pastor_reference_skipped_by: userId, pastor_reference_skipped_at: at },
-  ).eq('id', params.staffApplicationId).eq('organization_id', params.organizationId)
-    .in('status', amigo ? REFERENCE_OPEN_STATUSES.filter(s => s !== 'rascunho') : REFERENCE_OPEN_STATUSES)
-    .select('id').maybeSingle()
-  if (error || !data) throw new Error('Não foi possível registrar a justificativa')
+  await markReferenceSkipped(params, params.tipo, params.reason.trim(), userId)
   revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${params.staffApplicationId}`)
 }
 
@@ -313,12 +319,18 @@ export async function desfazerPularReferencia(params: {
   slug: string
 }) {
   await assertDh(params.organizationId)
-  const { data, error } = await createAdminClient().from('staff_applications').update(params.tipo === 'amigo'
+  const sb = createAdminClient()
+  const { data, error } = await sb.from('staff_applications').update(params.tipo === 'amigo'
     ? { amigo_reference_skip_reason: null, amigo_reference_skipped_by: null, amigo_reference_skipped_at: null }
     : { pastor_reference_skip_reason: null, pastor_reference_skipped_by: null, pastor_reference_skipped_at: null },
   ).eq('id', params.staffApplicationId).eq('organization_id', params.organizationId)
     .in('status', REFERENCE_OPEN_STATUSES).select('id').maybeSingle()
   if (error || !data) throw new Error('Não foi possível desfazer')
+  // Se veio de "Avançar etapa manualmente", o avanço também sai, senão a barra
+  // continuaria adiante com a recomendação pendente.
+  const { error: advanceError } = await sb.from('pipeline_stage_advances').delete()
+    .eq('application_type', 'obreiro').eq('application_id', params.staffApplicationId).eq('to_stage', REFERENCE_STAGE[params.tipo])
+  if (advanceError) throw new Error('Não foi possível desfazer')
   revalidatePath(`/${params.slug}/inscricoes/formulario-obreiro/${params.staffApplicationId}`)
 }
 
@@ -368,7 +380,19 @@ export async function avancarEtapaObreiro(params: {
 }) {
   if (!params.reason.trim()) throw new Error('Justificativa obrigatória')
   const userId = await assertDh(params.organizationId)
-  await insertStageAdvance(createAdminClient(), {
+  const sb = createAdminClient()
+  // Avançar uma recomendação sem resposta é o mesmo que pulá-la: a pendência
+  // sai junto. Se já foi respondida, continua faltando a conferência do DH.
+  const tipo = (['pastor', 'amigo'] as const).find(t => REFERENCE_STAGE[t] === params.toStage)
+  if (tipo) {
+    const { data: ref, error } = await sb.from('reference_forms').select('status')
+      .eq('staff_application_id', params.applicationId).eq('type', tipo).maybeSingle()
+    if (error) throw new Error('Não foi possível consultar a recomendação')
+    if (ref?.status !== 'enviado') {
+      await markReferenceSkipped({ staffApplicationId: params.applicationId, organizationId: params.organizationId }, tipo, params.reason.trim(), userId)
+    }
+  }
+  await insertStageAdvance(sb, {
     organizationId: params.organizationId,
     applicationType: 'obreiro',
     applicationId: params.applicationId,

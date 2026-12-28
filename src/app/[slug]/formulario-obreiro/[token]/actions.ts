@@ -192,7 +192,7 @@ export async function enviarFormularioObreiro(slug: string, token: string): Prom
 
   const { data: appFull } = await sb
     .from('staff_applications')
-    .select('interest_form_id, ministry_id, school_id, organization_id, person_id, form_data')
+    .select('interest_form_id, ministry_id, school_id, organization_id, person_id, form_data, pastor_reference_skip_reason, amigo_reference_skip_reason')
     .eq('id', app.id)
     .single()
 
@@ -371,7 +371,10 @@ async function enviarPedidosDeReferencia(
   slug: string,
   staffApplicationId: string,
   organizationId: string,
-  appFull: { ministry_id: string | null; school_id: string | null } | null,
+  appFull: {
+    ministry_id: string | null; school_id: string | null
+    pastor_reference_skip_reason: string | null; amigo_reference_skip_reason: string | null
+  } | null,
   formData: Record<string, Record<string, string>>,
   friendRequired: boolean,
 ) {
@@ -382,7 +385,8 @@ async function enviarPedidosDeReferencia(
   // Se o DH já trocou quem responde durante o rascunho, o pedido já saiu para a
   // pessoa certa. E uma resposta que já chegou nunca é reaberta aqui.
   const pastor = getReferenceContact(formData, 'pastor')
-  if (pastor.email && !pastor.swap) {
+  // Etapa pulada pelo DH também não gera pedido.
+  if (pastor.email && !pastor.swap && !appFull?.pastor_reference_skip_reason) {
     const ref = await getPendingReferenceForm(sb, staffApplicationId, 'pastor')
     if ('token' in ref) {
       const url = await buildReferenceUrl(slug, ref.token)
@@ -400,7 +404,7 @@ async function enviarPedidosDeReferencia(
   }
 
   const amigo = getReferenceContact(formData, 'amigo')
-  if (friendRequired && amigo.email && !amigo.swap) {
+  if (friendRequired && amigo.email && !amigo.swap && !appFull?.amigo_reference_skip_reason) {
     const ref = await getPendingReferenceForm(sb, staffApplicationId, 'amigo')
     if ('token' in ref) {
       await sendReferenceRequestEmail({

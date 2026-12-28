@@ -977,7 +977,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                   skipReason={app.amigo_reference_skip_reason}
                   skippedByName={amigoSkippedByName}
                   skippedAt={app.amigo_reference_skipped_at}
-                  readOnly={!canManagePastorSkip || !amigoPendente || app.status === 'rascunho'}
+                  readOnly={!canManagePastorSkip || !amigoPendente}
                   canUndo={canManagePastorSkip && canAskReference}
                 />
               </div>
