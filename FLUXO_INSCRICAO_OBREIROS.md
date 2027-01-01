@@ -212,6 +212,24 @@ assinatura fica como pendência na aprovação. Detalhes no
 - Verificação em registros/sistemas de proteção (ex.: pedofilia).
 - (Demais critérios a detalhar depois.)
 
+## De quem é a vez (2027-01-01)
+
+O DH entra quando a pessoa envia o formulário. Para não abrir candidatura por
+candidatura, `src/lib/staff/applicationTurns.ts` separa as pendências da
+aprovação (`computeObreiroPendencias`, a mesma regra) em três: o que o **DH**
+pode fazer agora, o que está com a **hospitalidade** e o que depende de **outras
+pessoas** (pastor, amigo, assinatura). Mudou a regra da aprovação, muda junto.
+
+- **Inscrições** (gestão): botões "Precisa do DH / Com a hospitalidade /
+  Esperando outras pessoas / Todas" (`?vez=dh|hospitalidade|outros|todas`). O
+  papel `dh` já abre em "Precisa do DH" quando há algo. Cada etiqueta "DH: …"
+  leva à parte certa da candidatura. Líderes veem só "Aguardando: …".
+- **Pendentes** (gestão): "Pendências do DH nas inscrições" no topo. Para o
+  `dh`, pré-inscrições e alunos ficam recolhidos em "Acompanhar".
+- **Hospitalidade**: entra em Inscrições e vê só os pedidos de hospedagem
+  (`HospedagemInscricoesList`): nome, unidade e datas, nada do processo
+  seletivo. "Responder" abre o pedido em Pendentes (`?pedido=<id>`).
+
 ## 7. Aprovação final e handoff para hospitalidade
 
 - Concluídas as etapas do DH, o processo **volta para o líder**, que agora

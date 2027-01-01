@@ -158,6 +158,7 @@ export const SECTIONS: FormSection[] = [
       { label: 'Cargo do pastor', key: 'pastor_cargo' },
       { label: 'E-mail do pastor', key: 'pastor_email' },
       { label: 'Telefone do pastor', key: 'pastor_telefone' },
+      { label: 'Quem responde a recomendação', key: 'referencia_por', options: [{ value: 'pastor', label: 'O pastor' }, { value: 'lider', label: 'O líder da última escola ou projeto' }] },
     ],
   },
   {

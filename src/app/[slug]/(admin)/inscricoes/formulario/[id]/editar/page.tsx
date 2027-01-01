@@ -126,6 +126,7 @@ const SECTION_FIELDS: { key: string; title: string; fields: { label: string; nam
       { label: 'Cargo do pastor', name: 'pastor_cargo' },
       { label: 'E-mail do pastor', name: 'pastor_email' },
       { label: 'Telefone do pastor', name: 'pastor_telefone' },
+      { label: 'Quem responde a recomendação', name: 'referencia_por', type: 'select', options: ['pastor', 'lider'] },
     ],
   },
   {

@@ -12,9 +12,11 @@ type Props = {
   slug: string
   applicationId: string
   isStaff?: boolean
+  /** Quem o candidato indicou para responder, com o contato. */
+  contact?: { papel: string; nome: string; email: string; telefone: string }
 }
 
-export function ReferenceModal({ tipo, data, status, slug, applicationId, isStaff }: Props) {
+export function ReferenceModal({ tipo, data, status, slug, applicationId, isStaff, contact }: Props) {
   const [open, setOpen] = useState(false)
   const sidebarLeftClass = useSidebarLeftClass()
   const tipoLabel = tipo === 'pastor' ? 'Pastor / Líder' : 'Amigo / Referência'
@@ -67,6 +69,12 @@ export function ReferenceModal({ tipo, data, status, slug, applicationId, isStaf
                 <div className="text-center py-8 space-y-3">
                   <p className="text-2xl">⏳</p>
                   <p className="font-semibold text-amber-700">Formulário ainda não preenchido</p>
+                  {contact?.nome && (
+                    <div className="mx-auto max-w-sm rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-700">
+                      <p><strong>{contact.nome}</strong> ({contact.papel})</p>
+                      <p className="break-words text-gray-600">{[contact.email, contact.telefone].filter(Boolean).join(' · ') || 'Sem contato informado'}</p>
+                    </div>
+                  )}
                   <p className="text-sm text-gray-500">Gere o link abaixo e envie para esta pessoa.</p>
                   <GerarLinkRefBtn slug={slug} applicationId={applicationId} tipo={tipo} />
                 </div>

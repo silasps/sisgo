@@ -18,6 +18,7 @@ import { getOrgDocDict } from '@/lib/i18n/orgDocuments'
 import type { CategoriaHospedagem } from '@/lib/students/classCapacity'
 import type { PixInfo } from '@/lib/school/formConfig'
 import { AREAS_AUTOAVALIACAO_KEYS } from '@/lib/school/applicationCompletion'
+import { canChooseLeader, withStudentSection } from '@/lib/school/studentReference'
 import { computeLodgingTotal, formatBRL, type LodgingPricing } from '@/lib/school/lodgingPrice'
 
 // Última etapa: ler e assinar os documentos da instituição (só existe se houver).
@@ -899,8 +900,40 @@ function S7Familia({ data, estadoCivilS5, hideConjugeParticipa }: { data?: Recor
   )
 }
 
+// Quem responde a recomendação: aparece na seção 8 e de novo na 10, onde a
+// pessoa já está pensando na escola/projeto e pode mudar sem voltar.
+function ReferenceChoice({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const d = useContext(DictCtx)
+  return (
+    <fieldset data-field="referencia_por">
+      <legend className="block text-sm font-medium text-gray-700 mb-1">
+        {d.s8.referencia_por}<span className="text-red-500 ml-0.5">*</span>
+      </legend>
+      <div className="grid sm:grid-cols-2 gap-2">
+        {[{ v: 'pastor', label: d.s8.referencia_pastor }, { v: 'lider', label: d.s8.referencia_lider }].map(o => (
+          <label key={o.v} className={`flex min-h-11 items-center gap-3 rounded-xl border px-4 py-2.5 text-sm cursor-pointer transition-colors ${value === o.v ? 'border-indigo-400 bg-indigo-50 font-semibold text-gray-900' : 'border-gray-200 bg-gray-50 text-gray-700 hover:border-indigo-300'}`}>
+            <input type="radio" name="referencia_por" value={o.v} required checked={value === o.v} onChange={() => onChange(o.v)}
+              className="size-4 flex-shrink-0 accent-indigo-600" />
+            {o.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+const hasPhone = (v: string | undefined) => (v ?? '').replace(/\D/g, '').length > 4
+
+// Inscrição começada antes desta pergunta: quem já deu o contato do pastor fica com ele.
+function initialReference(church?: Record<string, string>) {
+  return church?.referencia_por || (church?.pastor_email?.trim() || hasPhone(church?.pastor_telefone) ? 'pastor' : '')
+}
+
 function S8Igreja({ data }: { data?: Record<string, string> }) {
   const d = useContext(DictCtx)
+  const askReference = canChooseLeader(useContext(HiddenCtx))
+  const [referenciaPor, setReferenciaPor] = useState(() => initialReference(data))
+  const leaderAnswers = askReference && referenciaPor === 'lider'
   const [participa, setParticipa] = useState(data?.tem_ministerio === 'sim')
   const [lideranca, setLideranca] = useState(data?.tem_lideranca === 'sim')
   const [conversou, setConversou] = useState(data?.conversou_pastor === 'sim')
@@ -955,14 +988,20 @@ function S8Igreja({ data }: { data?: Record<string, string> }) {
         <H id="s8.pastor_bloco"><InternationalPhoneField phoneName="pastor_telefone" countryName="pastor_telefone_country"
           label={d.s8.pastor_telefone} defaultCountryIso="BR"
           defaultPhone={data?.pastor_telefone} /></H>
-        <H id="s8.pastor_bloco"><div className="sm:col-span-2">
+        {!leaderAnswers && <H id="s8.pastor_bloco"><div className="sm:col-span-2">
           <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
             {d.s8.pastor_hint}
           </p>
-        </div></H>
-        <H id="s8.pastor_bloco"><div className="sm:col-span-2">
+        </div></H>}
+        {askReference && (
+          <div className="sm:col-span-2 border-t pt-4 mt-2 space-y-2">
+            <ReferenceChoice value={referenciaPor} onChange={setReferenciaPor} />
+            {leaderAnswers && <p className="text-xs text-gray-600">{d.s8.referencia_lider_hint}</p>}
+          </div>
+        )}
+        {!leaderAnswers && <H id="s8.pastor_bloco"><div className="sm:col-span-2">
           <InfoBox>{d.s8.pastor_infobox}</InfoBox>
-        </div></H>
+        </div></H>}
       </div>
     </div>
   )
@@ -997,6 +1036,8 @@ function S9Referencia({ data }: { data?: Record<string, string> }) {
 type HistoricoOrgEntry = {
   qual: string; org: string; duracao: string; quando: string
   lider_nome: string; lider_email: string; lider_tel: string
+  /** O líder desta experiência responde a recomendação. */
+  recomenda?: boolean
 }
 
 const HISTORICO_ORG_VAZIO: HistoricoOrgEntry = {
@@ -1014,6 +1055,7 @@ function parseHistoricoOrg(data?: Record<string, string>): HistoricoOrgEntry[] {
           return {
             qual: row.qual ?? '', org: row.org ?? '', duracao: row.duracao ?? '', quando: row.quando ?? '',
             lider_nome: row.lider_nome ?? '', lider_email: row.lider_email ?? '', lider_tel: row.lider_tel ?? '',
+            recomenda: row.recomenda === true,
           }
         })
       }
@@ -1026,10 +1068,10 @@ function parseHistoricoOrg(data?: Record<string, string>): HistoricoOrgEntry[] {
     qual: data?.hist_qual ?? '', org: data?.hist_org ?? '', duracao: data?.hist_duracao ?? '', quando: data?.hist_quando ?? '',
     lider_nome: data?.hist_lider_nome ?? '', lider_email: data?.hist_lider_email ?? '', lider_tel: data?.hist_lider_tel ?? '',
   }
-  return [Object.values(legacy).some(v => v.trim()) ? legacy : HISTORICO_ORG_VAZIO]
+  return [Object.values(legacy).some(v => typeof v === 'string' && v.trim()) ? legacy : HISTORICO_ORG_VAZIO]
 }
 
-function HistoricoOrgField({ data }: { data?: Record<string, string> }) {
+function HistoricoOrgField({ data, leaderAnswers }: { data?: Record<string, string>; leaderAnswers: boolean }) {
   const d = useContext(DictCtx)
   const [rows, setRows] = useState<HistoricoOrgEntry[]>(() => parseHistoricoOrg(data))
 
@@ -1043,8 +1085,11 @@ function HistoricoOrgField({ data }: { data?: Record<string, string> }) {
     setRows(prev => prev.filter((_, idx) => idx !== i))
   }
 
-  const filled = rows.filter(r => r.qual.trim())
-  const serialized = JSON.stringify(filled)
+  // Líder que responde a recomendação: o marcado, ou o da primeira experiência.
+  const answering = leaderAnswers ? Math.max(0, rows.findIndex(r => r.recomenda)) : -1
+  const filled = rows.map((r, i) => ({ ...r, recomenda: i === answering })).filter(r => r.qual.trim())
+  const serialized = JSON.stringify(filled.map(({ recomenda, ...r }) => (recomenda ? { ...r, recomenda } : r)))
+  const star = <span className="text-red-500 ml-0.5">*</span>
   const inputClass = "w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 bg-gray-50"
 
   return (
@@ -1061,8 +1106,15 @@ function HistoricoOrgField({ data }: { data?: Record<string, string> }) {
             <button type="button" onClick={() => removeRow(i)} aria-label={d.s10.hist_remove}
               className="absolute top-2 right-2 text-gray-400 hover:text-red-500 text-sm">✕</button>
           )}
+          {leaderAnswers && rows.length > 1 && (
+            <label className={`flex min-h-11 items-center gap-2 pr-8 text-sm cursor-pointer ${i === answering ? 'font-semibold text-indigo-700' : 'text-gray-600'}`}>
+              <input type="radio" checked={i === answering} className="size-4 accent-indigo-600"
+                onChange={() => setRows(prev => prev.map((r, idx) => ({ ...r, recomenda: idx === i })))} />
+              {d.s10.referencia_este_lider}
+            </label>
+          )}
           <div data-field="hist_qual">
-            <input type="text" value={row.qual} onChange={e => updateRow(i, { qual: e.target.value })}
+            <input type="text" required={i === answering} value={row.qual} onChange={e => updateRow(i, { qual: e.target.value })}
               placeholder={d.s10.hist_qual} className={`${inputClass} pr-8`} />
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -1079,12 +1131,12 @@ function HistoricoOrgField({ data }: { data?: Record<string, string> }) {
               <input type="text" value={row.quando} onChange={e => updateRow(i, { quando: e.target.value })} className={inputClass} />
             </div>
             <div data-field="hist_lider_nome">
-              <label className="block text-xs text-gray-500 mb-0.5">{d.s10.hist_lider_nome}</label>
-              <input type="text" value={row.lider_nome} onChange={e => updateRow(i, { lider_nome: e.target.value })} className={inputClass} />
+              <label className="block text-xs text-gray-500 mb-0.5">{d.s10.hist_lider_nome}{i === answering && star}</label>
+              <input type="text" required={i === answering} value={row.lider_nome} onChange={e => updateRow(i, { lider_nome: e.target.value })} className={inputClass} />
             </div>
             <div data-field="hist_lider_email" className="sm:col-span-2">
-              <label className="block text-xs text-gray-500 mb-0.5">{d.s10.hist_lider_email}</label>
-              <input type="email" value={row.lider_email} onChange={e => updateRow(i, { lider_email: e.target.value })} className={inputClass} />
+              <label className="block text-xs text-gray-500 mb-0.5">{d.s10.hist_lider_email}{i === answering && !hasPhone(row.lider_tel) && star}</label>
+              <input type="email" required={i === answering && !hasPhone(row.lider_tel)} value={row.lider_email} onChange={e => updateRow(i, { lider_email: e.target.value })} className={inputClass} />
             </div>
             {/* DDI + máscara do país. Sem phoneName: o telefone vai só no JSON da
                 lista (historico), não vira campo solto na seção. A key com o total
@@ -1106,22 +1158,52 @@ function HistoricoOrgField({ data }: { data?: Record<string, string> }) {
   )
 }
 
-function S10Historico({ data }: { data?: Record<string, string> }) {
+function S10Historico({ data, church }: {
+  data?: Record<string, string>
+  /** Respostas da seção 8: a escolha de quem responde e o contato do pastor. */
+  church?: Record<string, string>
+}) {
   const d = useContext(DictCtx)
-  const [teve, setTeve] = useState(data?.teve_historico === 'sim')
+  const askReference = canChooseLeader(useContext(HiddenCtx))
+  const [resposta, setResposta] = useState(data?.teve_historico ?? '')
+  const teve = resposta === 'sim'
+  const [referenciaPor, setReferenciaPor] = useState(() => initialReference(church))
+  const leaderAnswers = askReference && teve && referenciaPor === 'lider'
+  // Sem escola nem projeto anterior, só resta o pastor: não precisa voltar à seção 8.
+  const pastorAnswers = askReference && !!resposta && (!teve || referenciaPor === 'pastor')
+  const [pastorPhone, setPastorPhone] = useState(church?.pastor_telefone ?? '')
+  const pastorContactMissing = !church?.pastor_email?.trim() && !hasPhone(church?.pastor_telefone)
   return (
     <div className="space-y-4">
       <SectionTitle number={d.s10.section} title={d.s10.title} />
       <div className="grid sm:grid-cols-2 gap-4">
         <div className="sm:col-span-2">
-          <Select label={d.s10.teve_historico} name="teve_historico" configKey="s10.teve_historico"
+          <Select label={d.s10.teve_historico} name="teve_historico" configKey={askReference && church?.referencia_por === 'lider' ? undefined : 's10.teve_historico'}
             required defaultValue={data?.teve_historico}
             options={[
               { value: 'sim', label: d.opts.yes }, { value: 'nao', label: d.opts.no },
-            ]} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setTeve(e.target.value === 'sim')} />
+            ]} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setResposta(e.target.value)} />
         </div>
+        {askReference && teve && (
+          <div className="sm:col-span-2 space-y-2">
+            <ReferenceChoice value={referenciaPor} onChange={setReferenciaPor} />
+            <p className="text-xs text-gray-600">{leaderAnswers ? d.s10.referencia_lider_hint : d.s10.referencia_pode_mudar}</p>
+          </div>
+        )}
+        {askReference && resposta === 'nao' && <>
+          <input type="hidden" name="referencia_por" value="pastor" />
+          {church?.referencia_por === 'lider' && (
+            <p className="sm:col-span-2 text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">{d.s10.referencia_sem_lider}</p>
+          )}
+        </>}
+        {pastorAnswers && pastorContactMissing && <>
+          <Field label={`${d.s8.pastor_email}${church?.pastor_nome ? ` (${church.pastor_nome})` : ''}`} name="pastor_email" type="email" required={!hasPhone(pastorPhone)} />
+          <InternationalPhoneField phoneName="pastor_telefone" countryName="pastor_telefone_country"
+            label={d.s8.pastor_telefone} defaultCountryIso="BR" defaultPhone={church?.pastor_telefone} onChange={setPastorPhone} />
+          <p className="sm:col-span-2 text-xs text-gray-600">{d.s8.pastor_hint}</p>
+        </>}
         {teve && <>
-          <HistoricoOrgField data={data} />
+          <HistoricoOrgField data={data} leaderAnswers={leaderAnswers} />
           <div className="sm:col-span-2">
             <InfoBox>{d.s10.infobox}</InfoBox>
           </div>
@@ -1700,7 +1782,9 @@ function PaymentGateScreen({ slug, token, paymentInfo, pix, pricing, stay, alrea
 
 // ── Tela de sucesso com geração de links ───────────────────────────────────
 
-function SubmittedScreen({ slug, applicationId, schoolName, hiddenSet, d, eventInfo, eventInfoPdfUrl }: {
+function SubmittedScreen({ slug, applicationId, schoolName, hiddenSet, d, eventInfo, eventInfoPdfUrl, leaderAnswers }: {
+  /** O candidato escolheu a liderança de uma escola/projeto, e não o pastor. */
+  leaderAnswers: boolean
   slug: string; applicationId: string; schoolName: string; hiddenSet: Set<string>; d: FormDict
   eventInfo?: string | null; eventInfoPdfUrl?: string | null
 }) {
@@ -1763,14 +1847,16 @@ function SubmittedScreen({ slug, applicationId, schoolName, hiddenSet, d, eventI
       {showReferences && (
         <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-6 text-left max-w-md mx-auto space-y-4">
           <h3 className="font-bold text-gray-900 text-center">{d.submitted.next_title}</h3>
-          <p className="text-sm text-gray-600 text-center">{d.submitted.next_body}</p>
+          <p className="text-sm text-gray-600 text-center">{leaderAnswers ? d.submitted.next_body_leader : d.submitted.next_body}</p>
 
           {/* Pastor */}
           {showPastorLink && (
             <div className="space-y-2">
               <button onClick={() => gerarLink('pastor')} disabled={loadingPastor}
                 className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-semibold rounded-xl transition-colors text-sm">
-                {loadingPastor ? d.submitted.generating : pastorLink ? d.submitted.new_pastor : d.submitted.gen_pastor}
+                {loadingPastor ? d.submitted.generating : pastorLink
+                  ? (leaderAnswers ? d.submitted.new_leader : d.submitted.new_pastor)
+                  : (leaderAnswers ? d.submitted.gen_leader : d.submitted.gen_pastor)}
               </button>
               {pastorLink && (
                 <div className="flex items-center gap-2 bg-white border border-indigo-200 rounded-xl px-3 py-2">
@@ -1888,7 +1974,7 @@ export function FormularioInscricao({
         hideConjugeParticipa={!!lodgingCategories && localData.s4?.categoria_hospedagem === 'casal'} /> },
     { id: 8,  component: <S8Igreja data={localData.s8} /> },
     { id: 9,  component: <S9Referencia data={localData.s9} /> },
-    { id: 10, component: <S10Historico data={localData.s10} /> },
+    { id: 10, component: <S10Historico data={localData.s10} church={localData.s8} /> },
     { id: 11, component: <S11Espiritual data={localData.s11} /> },
     { id: 12, component: <S12Saude data={localData.s12} /> },
     { id: 13, component: <S13Legal data={localData.s13} /> },
@@ -2033,7 +2119,7 @@ export function FormularioInscricao({
         const fd = new FormData(formRef.current)
         const dataRecord: Record<string, string> = {}
         fd.forEach((v, k) => { if (typeof v === 'string') dataRecord[k] = v })
-        setLocalData(prev => ({ ...prev, [`s${visibleSections[currentIndex].id}`]: dataRecord }))
+        setLocalData(prev => withStudentSection(prev, visibleSections[currentIndex].id, dataRecord))
         await salvarSecao(slug, token, visibleSections[currentIndex].id, dataRecord, target).catch(() => {})
       }
       setCurrent(target)
@@ -2165,8 +2251,9 @@ export function FormularioInscricao({
       }
 
       // Validação customizada: seção 8 — pastor email ou telefone obrigatório
-      // (só quando o bloco de pastor não foi escondido pela config da escola)
-      if (visibleSections[currentIndex].id === 8 && !hiddenSet.has('s8.pastor_bloco')) {
+      // (só quando o bloco de pastor não foi escondido pela config da escola e é
+      // ele quem responde a recomendação)
+      if (visibleSections[currentIndex].id === 8 && !hiddenSet.has('s8.pastor_bloco') && fd.get('referencia_por') !== 'lider') {
         const email = (fd.get('pastor_email') as string)?.trim()
         const tel = (fd.get('pastor_telefone') as string)?.trim()
         if (!email && (!tel || tel === '+55')) {
@@ -2254,7 +2341,7 @@ export function FormularioInscricao({
         fd.forEach((v, k) => { data[k] = v })
         const saveResult = await salvarSecao(slug, token, visibleSections[currentIndex].id, data, target)
         if (!('error' in saveResult)) {
-          setLocalData(prev => ({ ...prev, [`s${visibleSections[currentIndex].id}`]: dataRecord }))
+          setLocalData(prev => withStudentSection(prev, visibleSections[currentIndex].id, dataRecord))
         }
         if ('missing' in saveResult && saveResult.missing) failOnMissing(form, saveResult.missing)
         if ('error' in saveResult) throw new Error(saveResult.error)
@@ -2296,6 +2383,7 @@ export function FormularioInscricao({
 
   if (submitted) {
     return <SubmittedScreen slug={slug} applicationId={applicationId} schoolName={schoolName} hiddenSet={hiddenSet} d={d}
+      leaderAnswers={canChooseLeader(hiddenSet) && localData.s8?.referencia_por === 'lider'}
       eventInfo={eventInfo} eventInfoPdfUrl={eventInfoPdfUrl} />
   }
 

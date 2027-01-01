@@ -1,6 +1,7 @@
 import { hasCategoryQuota } from '@/lib/students/classCapacity'
 import { isDirectEnrollmentType } from '@/lib/schools'
 import { resolveFormConfig, type FormConfig } from './formConfig'
+import { canChooseLeader, choseStudentLeader, missingLeaderContact } from './studentReference'
 
 // O que falta no formulário de aluno, seção por seção. É a mesma regra dos
 // campos com * da tela (FormularioInscricao), conferida no servidor: ninguém
@@ -160,7 +161,9 @@ export function missingStudentFields(section: number, formData: unknown, ctx: St
       }
       if (visible('pastor_bloco')) {
         req('conversou_pastor', 'pastor_nome')
-        if (!filled(s.pastor_email) && !filledPhone(s.pastor_telefone)) need.push('pastor_email')
+        // Quem escolheu a liderança de uma escola/projeto não precisa do contato do pastor.
+        const leaderAnswers = canChooseLeader(hidden) && choseStudentLeader(fd)
+        if (!leaderAnswers && !filled(s.pastor_email) && !filledPhone(s.pastor_telefone)) need.push('pastor_email')
       }
       break
     case 9:
@@ -171,6 +174,9 @@ export function missingStudentFields(section: number, formData: unknown, ctx: St
       break
     case 10:
       on('teve_historico')
+      if (canChooseLeader(hidden) && choseStudentLeader(fd)) {
+        need.push(...missingLeaderContact(fd).filter(f => !need.includes(f)))
+      }
       break
     case 11:
       req(...AREAS_AUTOAVALIACAO_KEYS.map(k => `autoaval_${k}`))

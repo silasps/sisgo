@@ -213,7 +213,7 @@ function buildNav(slug: string, role: string, accumulatedRoles: string[], hasPen
   }
 
   if (role === 'hospitalidade') {
-    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/presenca', '/pessoas', '/reservas', '/hospedagem', '/hospedagem/quartos', '/hospedagem/lavanderia', '/ministerios', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha', '/meus-documentos'))
+    const narrow = all.filter(pick('/dashboard', '/calendario', '/pendentes', '/inscricoes', '/presenca', '/pessoas', '/reservas', '/hospedagem', '/hospedagem/quartos', '/hospedagem/lavanderia', '/ministerios', '/manutencao', '/refeicoes', '/minhas-contas', '/minha-lavanderia', '/minha-carteirinha', '/meus-documentos'))
     return addPersonalSplit(dropDisabledCard(withAccumulatedExtras(narrow)).map(toItem))
   }
 
@@ -892,7 +892,8 @@ export default async function SlugLayout({ children, params }: Props) {
   // Obreiros do ministério (convidar + candidatos em andamento), então não
   // tem o item — decidido em 2026-12-18. A página /inscricoes continua
   // aberta pra ele pelos links de lá (detalhe do candidato, "Abrir Inscrições").
-  const hasInscricoesScope = mySchoolLinks.length > 0
+  // Quem responde pela hospitalidade vê em Inscrições só os pedidos de hospedagem.
+  const hasInscricoesScope = mySchoolLinks.length > 0 || myDepartments.includes('hospitalidade')
   const navItems = buildNav(slug, role, [...accumulatedRoles, ...extraRoles, ...linkedRoles], hasPending, reservationsPending > 0, hasOwnCashScope, laundryEnabled, hasChatUnread, idCardEnabled, hasSchoolLinks, hasMinistryLinks, hasInscricoesScope, ministryCount, hasMinistryMessages, hasSchoolMessages, processesAwaitingDh > 0, hasCheckinAccess, schoolCount, myDocuments.length > 0, hasUnsignedDocuments, hasPaymentAccess)
   const bottomItems = pickBottomBarItems(navItems, role)
 

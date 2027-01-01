@@ -10,7 +10,6 @@ type Segment = { label: string; value: number; color: string; key?: string }
 const CATEGORIA_KEY_TO_LABEL: Record<string, string> = {
   pre_inscricao: 'Pré-inscrição',
   candidato_aluno: 'Candidato a Aluno',
-  candidato_obreiro: 'Candidato a Obreiro',
 }
 
 function urgencyBucket(dias: number): 'ok' | 'atencao' | 'urgente' {

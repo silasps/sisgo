@@ -24,6 +24,9 @@ import { ServirLinkCard } from './ServirLinkCard'
 import { InscricaoLinkCard } from './InscricaoLinkCard'
 import { MinistryLinkCard } from './MinistryLinkCard'
 import { InscricoesList } from './InscricoesList'
+import { HospedagemInscricoesList } from './HospedagemInscricoesList'
+import { getHospedagemInscricoes } from '@/lib/hospedagemInscricoes'
+import { getApplicationTurns, turnForLeaders, type ApplicationTurn } from '@/lib/staff/applicationTurns'
 import { criarPreInscricaoManual, criarPreInscricaoObreiroManual } from './actions'
 import { getPeopleFinanceSummaries, type PersonFinanceSummary } from '@/lib/finance/personFinanceStatus'
 import { notifyFinancePendency } from '@/lib/finance/notifyFinancePendency'
@@ -31,7 +34,7 @@ import { isCheckOpen } from '@/lib/background-checks/documents'
 
 type Props = {
   params: Promise<{ slug: string }>
-  searchParams: Promise<{ tab?: string; etapa?: string; q?: string; flash_success?: string; unidade?: string; turma?: string }>
+  searchParams: Promise<{ tab?: string; etapa?: string; q?: string; flash_success?: string; unidade?: string; turma?: string; vez?: string; highlight?: string }>
 }
 
 type FamilyGroupInfo = {
@@ -45,6 +48,7 @@ type FamilyGroupInfo = {
 
 type InscricaoItem = {
   id: string
+  turn?: ApplicationTurn
   tipo: 'pre_inscricao' | 'aluno' | 'obreiro' | 'pre_inscricao_obreiro'
   tipoLabel: string
   tipoColor: string
@@ -196,10 +200,10 @@ type OpenClassOption = {
 
 export default async function InscricoesPage({ params, searchParams }: Props) {
   const { slug } = await params
-  const { tab = 'todas', etapa = 'todas', q, unidade, turma: turmaFilter } = await searchParams
+  const { tab = 'todas', etapa = 'todas', q, unidade, turma: turmaFilter, vez, highlight } = await searchParams
 
   const supabase = await createClient()
-  const { data: org } = await supabase.from('organizations').select('id, staff_friend_reference_required').eq('slug', slug).single()
+  const { data: org } = await supabase.from('organizations').select('id, staff_friend_reference_required, department_assignments').eq('slug', slug).single()
   if (!org) notFound()
 
   const sb = createAdminClient()
@@ -233,9 +237,9 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
   //   • ministérios que lidera → inscrições de obreiro desses ministérios
   // Inscrição de obreiro SEM destino é só da gestão (DH) — nenhum líder vê:
   // separação rigorosa por unidade, senão um líder vê candidato de outra área.
-  // Sem nenhum desses vínculos não há o que ver aqui — inclusive Hospitalidade,
-  // que cuida de estrutura e não do processo seletivo (antes, papéis fora do
-  // menu viam a lista da base inteira pela URL direta).
+  // Sem nenhum desses vínculos não há o que ver aqui. A Hospitalidade cuida de
+  // estrutura, não do processo seletivo: vê só os pedidos de hospedagem das
+  // inscrições (HospedagemInscricoesList), sem contato, respostas nem antecedentes.
   const unitCtx = { userId: user?.id ?? '', orgId, role: userRole, preview }
   const [mySchools, myMinistries]: [LinkedSchool[], LinkedMinistry[]] = isManagement
     ? [[], []]
@@ -248,7 +252,25 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
   // destino nele; não conta como "lidera ministério" pro resto da tela.
   const linkedMinistryIds = isManagement ? [] : await getLinkedMinistryIds(orgId, leaderSchoolIds)
 
-  if (!isManagement && viewAlunoSchoolIds.length === 0 && leaderMinistryIds.length === 0) redirect(`/${slug}/dashboard`)
+  // Mesma regra de Pendentes: o papel ou quem a base pôs no lugar da hospitalidade.
+  const deptAssignments = (org as { department_assignments?: Record<string, string> | null }).department_assignments ?? { hospitalidade: 'hospitalidade' }
+  const answersLodging = !isManagement && !!userRole && (userRole === 'hospitalidade' || deptAssignments.hospitalidade === userRole)
+  const lodgingList = answersLodging
+    ? <HospedagemInscricoesList slug={slug} rows={await getHospedagemInscricoes(sb, orgId)} />
+    : null
+  if (!isManagement && viewAlunoSchoolIds.length === 0 && leaderMinistryIds.length === 0) {
+    if (!lodgingList) redirect(`/${slug}/dashboard`)
+    return (
+      <>
+        <Header title="Inscrições" />
+        <main className="p-4 md:p-6">{lodgingList}</main>
+      </>
+    )
+  }
+
+  // Busca já, junto com o resto da tela; só é usada lá embaixo.
+  const turnsPromise = getApplicationTurns(sb, orgId, slug)
+  turnsPromise.catch(() => {})
 
   // Escopo de ESCRITA em escolas (null = gestão, sem restrição).
   const allowedSchoolIds: string[] | null = isManagement ? null : leaderSchoolIds
@@ -1793,6 +1815,26 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
 
   const roleFiltered = items.filter(i => inScope(i.tipo, i.schoolId, i.ministryId))
 
+  // De quem é a vez: obreiro pela regra da aprovação; aluno, só a hospitalidade.
+  const turns = new Map((await turnsPromise).map(t => [t.id, t] as const))
+  for (const item of roleFiltered) {
+    if (isFinalizado(item.status)) continue
+    if (item.tipo === 'obreiro') {
+      const turn = turns.get(item.id)
+      if (turn) item.turn = isManagement ? { dh: turn.dh, hospitalidade: turn.hospitalidade, outros: turn.outros } : turnForLeaders(turn)
+    } else if (item.tipo === 'pre_inscricao' && ['pendente', 'em_analise'].includes(item.hospedagemStatus ?? '')) {
+      item.turn = { dh: [], hospitalidade: true, outros: [] }
+    } else if (isManagement && item.tipo === 'pre_inscricao_obreiro' && item.status === 'pendente'
+      && !item.ministryId && !item.schoolId) {
+      // Sem ministério nem escola, nenhum líder vê: só o DH pode procurar a pessoa.
+      item.turn = { dh: [{ text: 'Fazer o primeiro contato', href: `/${slug}/inscricoes?tab=obreiro&highlight=${item.id}` }], hospitalidade: false, outros: [] }
+    }
+  }
+  // O DH abre direto no que precisa dele, a não ser que o link já peça outra coisa.
+  const plainLink = tab === 'todas' && etapa === 'todas' && !q && !unidade && !turmaFilter && !highlight
+  const initialVez = vez === 'dh' || vez === 'hospitalidade' || vez === 'outros' ? vez
+    : !vez && userRole === 'dh' && plainLink && roleFiltered.some(i => i.turn?.dh.length) ? 'dh' : 'todas'
+
   roleFiltered.sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime())
   const quota = await getEmailQuota()
 
@@ -1881,6 +1923,8 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
       <Suspense><ScrollHighlight /></Suspense>
       <main className="p-4 md:p-6 space-y-4">
 
+        {lodgingList}
+
         <Suspense>
         <InscricoesList
           items={roleFiltered}
@@ -1889,6 +1933,8 @@ export default async function InscricoesPage({ params, searchParams }: Props) {
           orgId={orgId}
           initialTab={tab}
           initialEtapa={etapa}
+          initialVez={initialVez}
+          showTurnFilter={isManagement}
           hideAlunoTipo={onlyMinistryScope}
           amigoRequired={(org as { staff_friend_reference_required?: boolean }).staff_friend_reference_required !== false}
           linksAluno={visiblePublicSchools.length > 0 ? (

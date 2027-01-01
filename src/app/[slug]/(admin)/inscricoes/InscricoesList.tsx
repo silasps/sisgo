@@ -11,6 +11,8 @@ import { PipelineStepper } from '@/components/inscricoes/PipelineStepper'
 import { stagesFromFlags, obreiroStagesFrom, OBREIRO_STAGE_ANCHOR } from '@/components/inscricoes/pipelineStages'
 import Link from '@/components/ui/PrefetchLink'
 import { ScopeChip } from '@/components/ui/ScopeChip'
+import { EmptyState } from '@/components/ui/EmptyState'
+import type { ApplicationTurn } from '@/lib/staff/applicationTurns'
 import BackgroundChecksSection, { type BackgroundCheck } from './formulario-obreiro/[id]/BackgroundChecksSection'
 import { solicitarHospedagemObreiro, reenviarEmailFormularioObreiro } from './formulario-obreiro/[id]/actions'
 import { toast } from 'sonner'
@@ -81,6 +83,8 @@ type InscricaoItem = {
   /** Pedido de aluno da ETED (migration 178): parecer do líder da escola. */
   studentRequest?: { opinion: string; opinionLabel: string; comment: string | null; leaderName: string | null; schoolName: string | null; className: string | null; leaderAt: string | null } | null
   financeSummary?: PersonFinanceSummary | null
+  /** De quem é a vez (lib/staff/applicationTurns). */
+  turn?: ApplicationTurn
 }
 
 // Nome no pedido de hospedagem — inscrição de casal é uma só pelos dois, e a
@@ -122,6 +126,9 @@ type Props = {
   orgId: string
   initialTab: string
   initialEtapa: string
+  initialVez: Vez
+  /** Filtro "de quem é a vez": só para a gestão. */
+  showTurnFilter: boolean
   hideAlunoTipo: boolean
   /** A instituição pede recomendação de amigo na inscrição de obreiro. */
   amigoRequired: boolean
@@ -156,6 +163,20 @@ type Props = {
   reencaminharObreiro: (formData: FormData) => Promise<void>
   solicitarTransferenciaEscola: (formData: FormData) => Promise<{ error?: string; success?: boolean }>
   solicitarTransferenciaObreiro: (formData: FormData) => Promise<{ error?: string; success?: boolean }>
+}
+
+export type Vez = 'todas' | 'dh' | 'hospitalidade' | 'outros'
+
+const VEZ_LABEL: Record<Vez, string> = {
+  dh: 'Precisa do DH', hospitalidade: 'Com a hospitalidade', outros: 'Esperando outras pessoas', todas: 'Todas',
+}
+
+function matchesVez(i: { turn?: ApplicationTurn; status: string }, vez: Vez) {
+  if (vez === 'todas') return true
+  if (isFinalizado(i.status) || !i.turn) return false
+  if (vez === 'dh') return i.turn.dh.length > 0
+  if (vez === 'hospitalidade') return i.turn.hospitalidade
+  return i.turn.dh.length === 0 && !i.turn.hospitalidade
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
@@ -241,13 +262,6 @@ function obreiroStages(item: InscricaoItem, amigoRequired: boolean) {
     hospedagemDone: !!item.hospedagemResolved || !!item.hospedagemSkipped || adv.has('Hospedagem'),
     approved: item.status === 'aprovado',
   })
-}
-
-function refFaltaConferir(item: InscricaoItem, tipo: 'pastor' | 'amigo', amigoRequired: boolean) {
-  if (tipo === 'amigo' && !amigoRequired) return false
-  const ref = item.refSummary?.[tipo]
-  if (tipo === 'pastor' ? item.pastorSkipped : item.amigoSkipped) return false
-  return ref?.status === 'enviado' && !ref.reviewed && !item.advancedStages?.includes(`Recomendação do ${tipo}`)
 }
 
 // Uma recomendação só "bloqueia" se ela chegou a ser solicitada (link
@@ -558,6 +572,8 @@ export function InscricoesList({
   orgId,
   initialTab,
   initialEtapa,
+  initialVez,
+  showTurnFilter,
   hideAlunoTipo,
   amigoRequired,
   linksAluno,
@@ -605,7 +621,7 @@ export function InscricoesList({
   // ?tab=todas (links antigos, busca global) ou sem tab: abre na trilha do
   // item destacado/buscado; senão em Alunos se houver aluno em andamento.
   const [tab, setTab] = useState(() => {
-    if (hideAlunoTipo) return 'obreiro'
+    if (hideAlunoTipo || ((initialVez === 'dh' || initialVez === 'outros') && initialTab !== 'aluno')) return 'obreiro'
     if (initialTab === 'aluno' || initialTab === 'obreiro') return initialTab
     const hl = searchParams.get('highlight')
     const q = initialQuery.toLowerCase()
@@ -615,6 +631,7 @@ export function InscricoesList({
     return pool.some(i => trackOf(i) === 'aluno' && !isFinalizado(i.status)) ? 'aluno' : 'obreiro'
   })
   const [etapa, setEtapa] = useState(initialEtapa)
+  const [vezEscolhida, setVez] = useState<Vez>(initialVez)
   const [showLinks, setShowLinks] = useState(false)
   const [query, setQuery] = useState(initialQuery)
   const router = useRouter()
@@ -696,7 +713,14 @@ export function InscricoesList({
   }
 
   const visibleItems = items.filter(i => !hiddenIds.has(i.id) && inScope(i))
-  const tabEtapaFiltered = visibleItems.filter(i => matchesTipo(i, tab) && matchesEtapa(i, etapa))
+  // Em aluno, quem decide é a escola: só há a vez da hospitalidade.
+  const vezOptions: Vez[] = !showTurnFilter ? ['todas']
+    : tab === 'aluno' ? ['hospitalidade', 'todas'] : ['dh', 'hospitalidade', 'outros', 'todas']
+  const vez = vezOptions.includes(vezEscolhida) ? vezEscolhida : 'todas'
+  const vezCount = (v: Vez) => visibleItems.filter(i => matchesTipo(i, tab) && matchesEtapa(i, 'todas') && matchesVez(i, v)).length
+  const showVez = showTurnFilter && (tab === 'obreiro' || vez !== 'todas' || vezCount('hospitalidade') > 0)
+  const tabEtapaFiltered = visibleItems.filter(i => matchesTipo(i, tab)
+    && (vez === 'todas' ? matchesEtapa(i, etapa) : matchesVez(i, vez)))
   const filtered = tabEtapaFiltered.filter(i =>
     !query ||
     i.nome.toLowerCase().includes(query.toLowerCase()) ||
@@ -748,7 +772,7 @@ export function InscricoesList({
         {visibleTipoTabs.length > 1 && (
         <div className="flex gap-1 bg-gray-100 p-1 rounded-xl overflow-x-auto scrollbar-none">
           {visibleTipoTabs.map(t => {
-            const count = visibleItems.filter(i => matchesTipo(i, t.key) && matchesEtapa(i, etapa)).length
+            const count = visibleItems.filter(i => matchesTipo(i, t.key) && matchesEtapa(i, vez === 'todas' ? etapa : 'todas')).length
             return (
               <button key={t.key} type="button" onClick={() => setTab(t.key)}
                 className={`px-4 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap transition-colors flex items-center gap-1.5 ${
@@ -768,10 +792,24 @@ export function InscricoesList({
         )}
       </div>
 
-      {tab === 'obreiro' && inviteObreiro}
+      {/* De quem é a vez: o primeiro corte, para abrir só no que precisa de ação */}
+      {showVez && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="De quem é a vez">
+          {vezOptions.map(v => (
+            <button key={v} type="button" aria-pressed={vez === v} onClick={() => setVez(v)}
+              className={`min-h-11 rounded-xl border px-4 text-sm font-semibold transition-colors ${vez === v
+                ? v === 'dh' ? 'border-amber-300 bg-amber-100 text-amber-900' : 'border-brand-300 bg-brand-50 text-brand-700'
+                : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'}`}>
+              {VEZ_LABEL[v]} ({vezCount(v)})
+            </button>
+          ))}
+        </div>
+      )}
+
+      {tab === 'obreiro' && vez === 'todas' && inviteObreiro}
 
       {/* Chips: etapa do processo (onde) */}
-      <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
+      {vez === 'todas' && <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
         {ETAPA_TABS.map(e => {
           const count = visibleItems.filter(i => matchesTipo(i, tab) && matchesEtapa(i, e.key)).length
           return (
@@ -787,10 +825,10 @@ export function InscricoesList({
             </button>
           )
         })}
-      </div>
+      </div>}
 
       {/* Links públicos de inscrição — escondidos atrás de um botão, para não poluir a tela */}
-      {currentLinks && (
+      {currentLinks && vez === 'todas' && (
         <div>
           <button type="button" onClick={() => setShowLinks(s => !s)}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-800"
@@ -835,7 +873,12 @@ export function InscricoesList({
       )}
 
       {/* Lista */}
-      {!filtered.length ? (
+      {!filtered.length && vez !== 'todas' && !query ? (
+        <EmptyState icon={ClipboardList}
+          title={vez === 'dh' ? 'Nada esperando o DH agora' : vez === 'hospitalidade' ? 'Nada esperando a hospitalidade' : 'Ninguém mais precisa responder agora'}
+          description={vez === 'dh' ? 'Quando alguém enviar o formulário ou uma recomendação for respondida, aparece aqui.' : 'Veja as outras inscrições em andamento.'}
+          cta={{ label: 'Ver todas', onClick: () => setVez('todas') }} />
+      ) : !filtered.length ? (
         <div className="bg-white rounded-xl border border-dashed border-gray-300 p-10 text-center">
           <ClipboardList className="size-8 mx-auto mb-3 text-gray-300" />
           <p className="text-gray-400 text-sm">
@@ -957,13 +1000,19 @@ export function InscricoesList({
                         )}
                       </div>
                     )}
-                    {isObreiroTrack && !finalizado && (['pastor', 'amigo'] as const).some(t => refFaltaConferir(item, t, amigoRequired)) && (
-                      <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                        {(['pastor', 'amigo'] as const).filter(t => refFaltaConferir(item, t, amigoRequired)).map(t => (
-                          <span key={t} className="text-[11px] font-medium px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                            {t === 'pastor' ? 'Pastor' : 'Amigo'} respondeu: falta o OK do DH
-                          </span>
+                    {item.turn && !finalizado && (
+                      <div className="mt-1.5 flex items-center gap-1.5 flex-wrap text-xs">
+                        {item.turn.dh.map(a => (
+                          <Link key={a.text} href={a.href} onClick={e => e.stopPropagation()}
+                            className="inline-flex min-h-7 items-center rounded-full bg-amber-100 px-2.5 font-semibold text-amber-900 hover:bg-amber-200">
+                            DH: {a.text} →
+                          </Link>
                         ))}
+                        {(item.turn.hospitalidade || item.turn.outros.length > 0) && (
+                          <span className="text-gray-600">
+                            Aguardando: {[item.turn.hospitalidade && 'hospitalidade responder', ...item.turn.outros].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
                       </div>
                     )}
                     {isAlunoTrack && alunoShowRecomendacoes(item) && (

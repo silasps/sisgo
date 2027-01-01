@@ -20,6 +20,7 @@ import { CalloutDonutChart } from '@/components/ui/CalloutDonutChart'
 import { StudentStaffRequestSlot } from '@/components/students/StudentStaffRequestSlot'
 import { getOpenProcesses } from '@/lib/processes'
 import { ProcessosCard } from '@/components/processos/ProcessosCard'
+import { getApplicationTurns } from '@/lib/staff/applicationTurns'
 import type { AnnouncementListItem } from '@/components/ui/AnnouncementList'
 import { matchesAudience, formatAudience } from '@/lib/audience-roles'
 import type { LucideIcon } from 'lucide-react'
@@ -486,10 +487,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
     const [
       { count: pendingStudentInterests },
       { count: pendingStaffInterests },
-      { count: formsAwaiting },
-      { count: staffFormsAwaiting },
-      { count: refsAwaiting },
-      { count: staffToFinalize },
+      turns,
       { count: urgentNoResponse },
       { count: upcomingVisitors },
       openProcesses,
@@ -502,22 +500,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', orgId)
         .not('status', 'in', FINALIZED_INSCRICAO_FILTER),
-      sbDH.from('school_interest_forms')
-        .select('*', { count: 'exact', head: true })
-        .eq('organization_id', orgId)
-        .eq('status', 'formulario_enviado'),
-      sbDH.from('staff_interest_forms')
-        .select('*', { count: 'exact', head: true })
-        .eq('organization_id', orgId)
-        .eq('status', 'formulario_enviado'),
-      sbDH.from('reference_forms')
-        .select('*', { count: 'exact', head: true })
-        .eq('organization_id', orgId)
-        .eq('status', 'pendente'),
-      sbDH.from('staff_applications')
-        .select('*', { count: 'exact', head: true })
-        .eq('organization_id', orgId)
-        .eq('status', 'em_analise'),
+      getApplicationTurns(sbDH, orgId, slug),
       sbDH.from('school_interest_forms')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', orgId)
@@ -532,16 +515,19 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
     ])
 
     const totalPipeline = (pendingStudentInterests ?? 0) + (pendingStaffInterests ?? 0)
-    const totalForms = (formsAwaiting ?? 0) + (staffFormsAwaiting ?? 0)
+    const needsDh = turns.filter(x => x.dh.length > 0).length
+    const withLodging = turns.filter(x => x.hospitalidade).length
+    const waitingOthers = turns.filter(x => x.dh.length === 0 && !x.hospitalidade).length
+    const vezHref = (vez: string) => `/${slug}/inscricoes?tab=obreiro&vez=${vez}`
 
     return renderHome({
       label: 'Gestão de Pessoas',
       summary: (
         <StatSummary subtitle="Departamento Humano — Gestão de Pessoas">
-          <StatCard label="Inscrições ativas" value={totalPipeline} icon={Users} href={`/${slug}/inscricoes`} color="blue" />
-          <StatCard label="Aguardando formulário" value={totalForms} icon={ClipboardList} href={`/${slug}/inscricoes`} color="orange" />
-          <StatCard label="Obreiros p/ finalizar" value={staffToFinalize ?? 0} icon={Briefcase} href={`/${slug}/inscricoes?tab=obreiro`} color="purple" />
-          <StatCard label="Referências pendentes" value={refsAwaiting ?? 0} icon={MessageSquare} href={`/${slug}/inscricoes`} color="pink" />
+          <StatCard label="Precisa do DH" value={needsDh} icon={Briefcase} href={vezHref('dh')} color="orange" />
+          <StatCard label="Com a hospitalidade" value={withLodging} icon={BedDouble} href={vezHref('hospitalidade')} color="purple" />
+          <StatCard label="Esperando outras pessoas" value={waitingOthers} icon={MessageSquare} href={vezHref('outros')} color="pink" />
+          <StatCard label="Inscrições em andamento" value={totalPipeline} icon={Users} href={`/${slug}/inscricoes?vez=todas`} color="blue" />
         </StatSummary>
       ),
       content: (
@@ -640,7 +626,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
     supabase.from('schools').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('active', true).neq('school_type', 'evento'),
     supabase.from('ministries').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('active', true),
     sbAdmin.from('school_interest_forms').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).not('status', 'in', FINALIZED_INSCRICAO_FILTER),
-    supabase.from('staff_applications').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).in('status', ['pendente', 'em_analise']),
+    getApplicationTurns(sbAdmin, orgId, slug).then(rows => ({ count: rows.filter(r => r.dh.length > 0).length })),
     supabase.from('student_applications').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).in('status', ['pendente', 'em_analise']),
     supabase.from('ministry_pending_requests').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).eq('status', 'pendente'),
     supabase.from('service_requests').select('*', { count: 'exact', head: true }).eq('organization_id', orgId).in('status', ['pendente', 'em_analise']),
@@ -744,7 +730,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
               <p className="text-xs text-amber-600 mt-0.5">
                 {[
                   pendingInterests ? `${pendingInterests} interesse${(pendingInterests ?? 0) > 1 ? 's' : ''} de inscrição` : null,
-                  pendingStaffApps ? `${pendingStaffApps} candidatura${(pendingStaffApps ?? 0) > 1 ? 's' : ''} de obreiro` : null,
+                  pendingStaffApps ? `${pendingStaffApps} ${(pendingStaffApps ?? 0) > 1 ? 'inscrições' : 'inscrição'} de obreiro para o DH dar andamento` : null,
                   pendingStudentApps ? `${pendingStudentApps} inscrição${(pendingStudentApps ?? 0) > 1 ? 'ões' : ''} de escola` : null,
                   pendingMinistryReqs ? `${pendingMinistryReqs} pedido${(pendingMinistryReqs ?? 0) > 1 ? 's' : ''} de ministério` : null,
                   pendingServiceReqs ? `${pendingServiceReqs} solicitação${(pendingServiceReqs ?? 0) > 1 ? 'ões' : ''} de serviço` : null,
@@ -773,7 +759,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
                   <PendingRow icon={ClipboardList} label="Interesses de inscrição" count={pendingInterests ?? 0} href={`/${slug}/inscricoes`} />
                 )}
                 {(pendingStaffApps ?? 0) > 0 && (
-                  <PendingRow icon={Briefcase} label="Candidaturas de obreiro" count={pendingStaffApps ?? 0} href={`/${slug}/pendentes`} />
+                  <PendingRow icon={Briefcase} label="Inscrições de obreiro com o DH" count={pendingStaffApps ?? 0} href={`/${slug}/inscricoes?tab=obreiro&vez=dh`} />
                 )}
                 {(pendingStudentApps ?? 0) > 0 && (
                   <PendingRow icon={GraduationCap} label="Inscrições de escola" count={pendingStudentApps ?? 0} href={`/${slug}/inscricoes`} />

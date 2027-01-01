@@ -8,6 +8,8 @@ import { confirmMealPayment, rejectMealPayment, requestMealPaymentProof } from '
 import { getRolePreview } from '@/lib/role-preview'
 import { isManagementRole, isOperationalManager } from '@/lib/auth/permissions'
 import { ServiceRequestsPanel } from './ServiceRequestsPanel'
+import { DhInscricoesCard } from './DhInscricoesCard'
+import { getApplicationTurns } from '@/lib/staff/applicationTurns'
 import { HOSPEDAGEM_TYPES, extractFamilyInfo, extractGuestGender, guestTypeForServiceRequest, type FamilyInfo } from '@/lib/hospedagem'
 import { PendentesFilterPanel } from './PendentesFilterPanel'
 import { getOpenProcesses } from '@/lib/processes'
@@ -17,7 +19,7 @@ import { AnnualReportPendingCard } from '@/components/annual-report/AnnualReport
 
 type Props = {
   params: Promise<{ slug: string }>
-  searchParams: Promise<{ q?: string; categoria?: string; urgencia?: string }>
+  searchParams: Promise<{ pedido?: string; q?: string; categoria?: string; urgencia?: string }>
 }
 
 type PendenteItem = {
@@ -100,7 +102,7 @@ function WhatsAppButton({ phone, label = 'WhatsApp' }: { phone?: string | null; 
 
 export default async function PendentesPage({ params, searchParams }: Props) {
   const { slug } = await params
-  const { q, categoria, urgencia } = await searchParams
+  const { q, categoria, urgencia, pedido } = await searchParams
   const supabase = await createClient()
 
   const { data: org } = await supabase
@@ -129,6 +131,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
   const isPreview = Boolean(preview)
   const isManagement       = isManagementRole(role)
   const canWrite           = isOperationalManager(role)
+  const isDh               = role === 'dh'
   const isSecretaria       = role === 'secretaria'
   const isLiderEted        = role === 'lider_eted'
   const isLiderMinisterio  = role === 'lider_ministerio'
@@ -146,6 +149,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
   // seção abaixo só espera (await) a sua no ponto de uso — a lógica de cada
   // seção não muda, só deixam de esperar uma pela outra.
   const sbEarly = createAdminClient()
+  const pTurns = isManagement ? getApplicationTurns(sbEarly, orgId, slug) : Promise.resolve([])
   const pInterests = (isManagement || isLiderEted) ? Promise.resolve(sbEarly
     .from('school_interest_forms')
     .select('id, full_name, email, phone, message, status, created_at, schools(id, name), school_classes(name)')
@@ -155,12 +159,6 @@ export default async function PendentesPage({ params, searchParams }: Props) {
   const pStudentApps = (isManagement || isLiderEted) ? Promise.resolve(supabase
     .from('student_applications')
     .select('id, status, applied_at, people(full_name), schools(id, name)')
-    .eq('organization_id', orgId)
-    .in('status', ['pendente', 'em_analise'])
-    .order('applied_at', { ascending: true })) : null
-  const pStaffApps = isManagement ? Promise.resolve(supabase
-    .from('staff_applications')
-    .select('id, status, applied_at, people(full_name)')
     .eq('organization_id', orgId)
     .in('status', ['pendente', 'em_analise'])
     .order('applied_at', { ascending: true })) : null
@@ -297,30 +295,14 @@ export default async function PendentesPage({ params, searchParams }: Props) {
     }
   }
 
-  // ── 3. Candidatos a Obreiros (gestão) ───────────────────────────────────────
-  if (isManagement) {
-    type StaffAppRaw = {
-      id: string; status: string; applied_at: string
-      people: { full_name: string } | null
-    }
-    const { data: staffApps } = await pStaffApps!
-
-    for (const r of ((staffApps ?? []) as unknown as StaffAppRaw[])) {
-      const statusInfo = STATUS_LABELS[r.status] ?? { label: r.status, color: 'bg-gray-100 text-gray-500' }
-      items.push({
-        id: r.id, categoria: 'Candidato a Obreiro',
-        nome: r.people?.full_name ?? '—', escola: null,
-        status: r.status,
-        statusLabel: r.status === 'em_analise' ? 'Obreiro sem cadastro' : statusInfo.label,
-        statusColor: r.status === 'em_analise' ? 'bg-amber-100 text-amber-700' : statusInfo.color,
-        criadoEm: r.applied_at, diasAberto: daysAgo(r.applied_at),
-        linkDestino: `/${slug}/inscricoes?tab=obreiro`,
-      })
-    }
-  }
+  // ── 3. Candidatos a obreiro (gestão): DhInscricoesCard, com a ação de cada um.
 
   items.sort((a, b) => b.diasAberto - a.diasAberto)
-  const totalUrgentes = items.filter(i => i.diasAberto >= 3).length
+  const turnRows = await pTurns
+  // Para o DH, urgente é só o que depende dele; o resto é acompanhamento.
+  const totalUrgentes = isDh
+    ? turnRows.filter(r => r.dh.length > 0 && daysAgo(r.since) >= 3).length
+    : items.filter(i => i.diasAberto >= 3).length
 
   // ── 4. Solicitações de ministério (gestão) ──────────────────────────────────
   type MinistryReqRaw = {
@@ -957,7 +939,6 @@ export default async function PendentesPage({ params, searchParams }: Props) {
   const categorySegments = [
     { key: 'pre_inscricao',    label: 'Pré-inscrição',       value: categoryCounts['Pré-inscrição']       ?? 0, color: '#F59E0B' },
     { key: 'candidato_aluno',  label: 'Candidato a Aluno',   value: categoryCounts['Candidato a Aluno']   ?? 0, color: '#8B5CF6' },
-    { key: 'candidato_obreiro', label: 'Candidato a Obreiro', value: categoryCounts['Candidato a Obreiro'] ?? 0, color: '#10B981' },
   ]
   const urgencySegments = [
     { key: 'ok',      label: 'Ok (0–1 dia)',      value: items.filter(i => i.diasAberto <= 1).length, color: '#34D399' },
@@ -965,7 +946,10 @@ export default async function PendentesPage({ params, searchParams }: Props) {
     { key: 'urgente', label: 'Urgente (3+ dias)', value: items.filter(i => i.diasAberto >= 3).length,  color: '#F87171' },
   ]
 
-  const hasPendingItems = items.length > 0
+  const hasPendingItems = items.length > 0 || turnRows.some(r => r.dh.length > 0)
+  // Pedido de hospedagem é da hospitalidade: para o DH aparece como "aguardando" em Inscrições.
+  const receivedRequests = isDh && !isHospitalidade
+    ? serviceRequests.filter(r => !HOSPEDAGEM_TYPES.includes(r.request_type)) : serviceRequests
   const fmtMoney = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
   // Obreiros das unidades que a pessoa lidera, pedidos em outro lugar —
@@ -1405,7 +1389,8 @@ export default async function PendentesPage({ params, searchParams }: Props) {
               </div>
             ) : (
               <ServiceRequestsPanel
-                title={`Solicitações da área`}
+                title={isHospitalidade ? 'Pendências da hospitalidade' : 'Solicitações da área'}
+                initialSelectedId={pedido}
                 requests={serviceRequests.map(sr => ({
                   ...sr,
                   requesterName: requesterMap.get(sr.requester_id)?.name ?? sr.requester_role,
@@ -1432,7 +1417,26 @@ export default async function PendentesPage({ params, searchParams }: Props) {
             {/* Processos de movimentação de obreiro — o DH decide em /processos */}
             {isManagement && openProcesses.length > 0 && <ProcessosCard slug={slug} items={openProcesses} />}
 
-            {!hasPendingItems && pendingMealOrders.length === 0 && selfMealProofRequests.length === 0 ? (
+            {isManagement && <DhInscricoesCard slug={slug} rows={turnRows} />}
+
+            {isDh ? items.length > 0 && (
+              <details className="rounded-xl border border-gray-200 bg-white" open={!!(q || categoria || urgencia)}>
+                <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold text-gray-700">
+                  Acompanhar as inscrições em andamento ({items.length})
+                  <span className="block text-xs font-normal text-gray-500">Pré-inscrições e alunos: quem dá andamento é a escola de cada um.</span>
+                </summary>
+                <div className="space-y-4 border-t border-gray-100 p-4">
+                  <PendentesFilterPanel
+                    items={items}
+                    categorySegments={categorySegments}
+                    urgencySegments={urgencySegments}
+                    initialQ={q}
+                    initialCategoria={categoria}
+                    initialUrgencia={urgencia}
+                  />
+                </div>
+              </details>
+            ) : !hasPendingItems && pendingMealOrders.length === 0 && selfMealProofRequests.length === 0 ? (
               <div className="bg-white rounded-xl border border-dashed border-gray-300 p-10 text-center">
                 <p className="text-3xl mb-3">✓</p>
                 <p className="text-gray-400 text-sm">Nenhuma pendência no momento.</p>
@@ -1560,10 +1564,10 @@ export default async function PendentesPage({ params, searchParams }: Props) {
             {!isManagement && staffLoansSection}
 
             {/* ── Seção: Serviços recebidos (gestão + hospitalidade) ── */}
-            {(isManagement || isHospitalidade || seesDepartmentServices) && serviceRequests.length > 0 && (
+            {(isManagement || isHospitalidade || seesDepartmentServices) && receivedRequests.length > 0 && (
               <ServiceRequestsPanel
                 title="Serviços Recebidos"
-                requests={serviceRequests.map(sr => ({
+                requests={receivedRequests.map(sr => ({
                   ...sr,
                   requesterName: requesterMap.get(sr.requester_id)?.name ?? sr.requester_role,
                   requesterEmail: requesterMap.get(sr.requester_id)?.email ?? '—',

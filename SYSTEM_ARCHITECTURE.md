@@ -1931,3 +1931,17 @@ Autosserviço com pagamento por tempo. Cada máquina tem um relé Wi-Fi
   push real para a gestão — apague eventos de teste na hora.
 - Deploy: push na `main` → build automático na Vercel. O domínio apex
   redireciona para `www` na borda da Vercel.
+
+### Quem responde a recomendação na inscrição de aluno (2027-01-01)
+
+Igual ao formulário de obreiro: o candidato escolhe entre o pastor e o líder de
+uma escola/projeto anterior. Regra em `src/lib/school/studentReference.ts`.
+- A escolha fica em `form_data.s8.referencia_por` (`pastor`/`lider`; vazio =
+  pastor, inscrições antigas). Ela reaparece na seção 10 e pode ser mudada ali;
+  o que a seção 10 muda é gravado na 8 (`withStudentSection`).
+- Com mais de uma experiência em `hist_lista`, a marcada com `recomenda: true`
+  diz qual líder responde (sem marca, a primeira).
+- Sem escola/projeto, volta sozinho para o pastor e pede o contato ali mesmo.
+- O pedido continua sendo o único `reference_forms` do tipo `pastor`.
+- A pergunta some se a escola ocultar o bloco do pastor ou os campos de
+  histórico/líder (`canChooseLeader`).

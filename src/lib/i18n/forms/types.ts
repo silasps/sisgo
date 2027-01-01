@@ -74,6 +74,9 @@ export interface FormDict {
     next_body: string
     gen_pastor: string
     new_pastor: string
+    next_body_leader: string
+    gen_leader: string
+    new_leader: string
     gen_friend: string
     new_friend: string
     copy: string
@@ -323,6 +326,10 @@ export interface FormDict {
     pastor_telefone: string
     pastor_hint: string
     pastor_infobox: string
+    referencia_por: string
+    referencia_pastor: string
+    referencia_lider: string
+    referencia_lider_hint: string
     pastor_pc_sim: string; pastor_pc_parcialmente: string; pastor_pc_nao: string
   }
 
@@ -355,6 +362,10 @@ export interface FormDict {
     hist_add: string
     hist_remove: string
     infobox: string
+    referencia_lider_hint: string
+    referencia_pode_mudar: string
+    referencia_sem_lider: string
+    referencia_este_lider: string
   }
 
   // ── Section 11 ─────────────────────────────────────────────────────────

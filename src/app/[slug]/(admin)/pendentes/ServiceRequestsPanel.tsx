@@ -71,6 +71,8 @@ type ResolverComAlocacaoQuartoParams = {
 type Props = {
   requests: ServiceReq[]
   title: string
+  /** Pedido que já abre na tela (link "Responder" de Inscrições). */
+  initialSelectedId?: string
   handleStatusUpdate: (fd: FormData) => Promise<void>
   resolverComAlocacao?: (params: ResolverComAlocacaoParams) => Promise<void>
   resolverComAlocacaoQuarto?: (params: ResolverComAlocacaoQuartoParams) => Promise<void>
@@ -408,8 +410,8 @@ function AllocationScreen({
   )
 }
 
-export function ServiceRequestsPanel({ requests, title, handleStatusUpdate, resolverComAlocacao, resolverComAlocacaoQuarto, markEmAnalise, organizationId, slug }: Props) {
-  const [selected, setSelected] = useState<ServiceReq | null>(null)
+export function ServiceRequestsPanel({ requests, title, initialSelectedId, handleStatusUpdate, resolverComAlocacao, resolverComAlocacaoQuarto, markEmAnalise, organizationId, slug }: Props) {
+  const [selected, setSelected] = useState<ServiceReq | null>(() => requests.find(r => r.id === initialSelectedId) ?? null)
   const sidebarLeftClass = useSidebarLeftClass()
 
   return (

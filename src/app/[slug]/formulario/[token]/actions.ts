@@ -12,6 +12,7 @@ import { resolveFormConfig, type FormConfig } from '@/lib/school/formConfig'
 import { isDirectEnrollmentType } from '@/lib/schools'
 import { priceForFormData, readEventData } from '@/lib/school/eventForm'
 import { incompleteStudentSections, missingStudentFields, studentCompletionContext } from '@/lib/school/applicationCompletion'
+import { STUDENT_CHOICE_FIELDS, withStudentSection } from '@/lib/school/studentReference'
 import { getRequiredDocuments } from '@/lib/org-documents/pending'
 import { linkSchoolSignaturesToPerson, resolveDocSubject } from '@/lib/org-documents/subject'
 import { getOrgDocDict } from '@/lib/i18n/orgDocuments'
@@ -82,14 +83,14 @@ export async function salvarSecao(slug: string, token: string, section: number, 
   const { app, sb } = result
 
   const existing = (app.form_data as Record<string, unknown>) ?? {}
-  const updated = {
-    ...existing,
-    [`s${section}`]: data,
-  }
+  const updated = withStudentSection(existing, section, data)
   // Para a frente (ou concluindo a última), só com a seção completa. O
   // navegador já confere; aqui é a trava que vale. Voltar guarda o que houver.
   if (nextSection >= section) {
-    const missing = missingStudentFields(section, updated, await getCompletionContext(sb, app))
+    const ctx = await getCompletionContext(sb, app)
+    const missing = missingStudentFields(section, updated, ctx)
+    // A seção 10 deixa mudar quem responde: confere também o que ela altera na 8.
+    if (section === 10) missing.push(...missingStudentFields(8, updated, ctx).filter(f => STUDENT_CHOICE_FIELDS.includes(f)))
     if (missing.length > 0) return { error: MISSING_ERROR, missing }
   }
 

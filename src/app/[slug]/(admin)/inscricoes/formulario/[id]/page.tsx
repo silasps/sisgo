@@ -34,6 +34,7 @@ import { ScrollToHash } from '@/components/ui/ScrollToHash'
 import { RefreshOnFocus } from '@/components/ui/RefreshOnFocus'
 import { answerLabel } from '@/lib/inscricoes/answerLabel'
 import { FORM_FIELD_LABEL, FORM_SECTION_TITLE, SECTIONS, type FormField } from './formSections'
+import { getStudentReference } from '@/lib/school/studentReference'
 import { incompleteStudentSections, studentCompletionContext } from '@/lib/school/applicationCompletion'
 import { EditableFormSection } from '@/components/inscricoes/EditableFormSection'
 import { getSchoolApplicationEditAccess } from '@/lib/school/schoolApplicationEdit'
@@ -679,6 +680,7 @@ export default async function FormularioViewerPage({ params }: Props) {
               {showPastorRef && (
                 <ReferenceModal
                   tipo="pastor"
+                  contact={getStudentReference(formData)}
                   data={pastorRef?.form_data as Record<string, string> | null}
                   status={(pastorRef?.status ?? 'pendente') as 'pendente' | 'enviado'}
                   slug={slug}
