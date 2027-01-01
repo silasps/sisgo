@@ -1,3 +1,4 @@
+import { previewViewerId } from '@/lib/role-preview'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { Header } from '@/components/layout/Header'
@@ -44,7 +45,8 @@ export default async function CalendarioPage({ params, searchParams }: Props) {
   // Gerenciar eventos de escola/ministério vale pra quem LIDERA a unidade
   // (vínculo), seja qual for o papel principal — ver lib/auth/unit-access.
   // As actions abaixo continuam restringindo cada evento às ids lideradas.
-  const unitCtx = { userId, orgId, role, preview }
+  const viewerId = previewViewerId(preview, userId)
+  const unitCtx = { userId: viewerId, orgId, role, preview }
   const [mySchools, myMinistries] = await Promise.all([getMySchools(unitCtx), getMyMinistries(unitCtx)])
   const leaderSchoolIds = mySchools.filter(s => s.link === 'lider').map(s => s.id)
   const leaderMinistryIds = myMinistries.filter(m => m.link === 'lider').map(m => m.id)
@@ -62,7 +64,7 @@ export default async function CalendarioPage({ params, searchParams }: Props) {
   const studentSchoolIds = role === 'aluno'
     ? preview?.schoolId
       ? [preview.schoolId]
-      : await getStudentSchoolIds(admin, orgId, userId, user.email ?? null)
+      : await getStudentSchoolIds(admin, orgId, viewerId, viewerId === userId ? user.email ?? null : null)
     : []
   const scopedSchoolIds = role === 'lider_eted' ? mySchools.map(s => s.id) : role === 'aluno' ? studentSchoolIds : []
   const shouldScopeSchools = role === 'lider_eted' || role === 'aluno'
@@ -145,7 +147,7 @@ export default async function CalendarioPage({ params, searchParams }: Props) {
       .from('personal_calendar_notes')
       .select('id, title, notes, starts_at, ends_at')
       .eq('organization_id', orgId)
-      .eq('user_id', userId)
+      .eq('user_id', viewerId)
       .gte('starts_at', startAt)
       .lte('starts_at', endAt)
       .order('starts_at', { ascending: true }),

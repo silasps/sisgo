@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getRolePreview } from '@/lib/role-preview'
+import { getRolePreview, previewViewerId } from '@/lib/role-preview'
 import { notFound, redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { isManagementRole, isOperationalManager, MANUTENCAO_ROLES, userHasAnyRole } from '@/lib/auth/permissions'
@@ -43,7 +43,7 @@ export default async function SolicitacoesPage({ params, searchParams }: Props) 
   const preview = await getRolePreview(realRole)
   const role = preview?.role ?? realRole
   const orgAccumulations = (org.role_accumulations as Record<string, string[]> | null) ?? {}
-  const accRoles = [...(orgAccumulations[role] ?? []), ...((currentOrgRow?.extra_roles as string[] | null) ?? [])]
+  const accRoles = [...(orgAccumulations[role] ?? []), ...(preview ? [] : (currentOrgRow?.extra_roles as string[] | null) ?? [])]
   const allRoles = [role, ...accRoles]
 
   const isManagement = isManagementRole(role)
@@ -72,7 +72,7 @@ export default async function SolicitacoesPage({ params, searchParams }: Props) 
     .order('created_at', { ascending: false })
 
   const { data: rawRequests } = (!isManagement && !isDeptRole)
-    ? await baseQuery.eq('requester_id', user.id)
+    ? await baseQuery.eq('requester_id', previewViewerId(preview, user.id))
     : await baseQuery
 
   let nameMap = new Map<string, string>()

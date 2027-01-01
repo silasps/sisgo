@@ -1,3 +1,4 @@
+import { getRolePreview, previewViewerId, isSimulatingRole } from '@/lib/role-preview'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { Header } from '@/components/layout/Header'
@@ -226,7 +227,12 @@ export default async function PresencaPage({ params, searchParams }: Props) {
   }>
   const superadminRow = roleRows.find(row => row.roles?.name === 'superadmin')
   const currentOrgRow = roleRows.find(row => row.organization_id === orgId)
-  const role = superadminRow?.roles?.name ?? currentOrgRow?.roles?.name ?? ''
+  const realRole = superadminRow?.roles?.name ?? currentOrgRow?.roles?.name ?? ''
+  const preview = await getRolePreview(realRole)
+  const role = preview?.role ?? realRole
+  // No "Visualizar como" não entra o cadastro do próprio superadmin.
+  const viewerId = previewViewerId(preview, user?.id)
+  const viewerProfile = isSimulatingRole(preview) ? null : currentStaffProfile
   const canPlanScale = role === 'dh' || role === 'superadmin'
 
   const allPeople = (people ?? []) as Array<{ id: string; full_name: string; source: string | null }>
@@ -274,7 +280,7 @@ export default async function PresencaPage({ params, searchParams }: Props) {
   const ministryLeaders = (ministryLeadersRaw ?? []) as unknown as MinistryLeaderRow[]
   const roleByUserId = new Map(((orgUsersRaw ?? []) as unknown as Array<{ user_id: string; roles: { name: string } | null }>)
     .map(row => [row.user_id, row.roles?.name ?? '']))
-  const currentPersonId = (currentStaffProfile as { person_id: string | null } | null)?.person_id ?? null
+  const currentPersonId = (viewerProfile as { person_id: string | null } | null)?.person_id ?? null
   const fullAccess = ['superadmin', 'admin_base', 'lider_base', 'dh'].includes(role)
 
   const specialPersonIds = (specialKey: string) => {
@@ -286,15 +292,19 @@ export default async function PresencaPage({ params, searchParams }: Props) {
   }
 
   const currentSpecialKey = Object.entries(SPECIAL_MINISTRIES)
-    .find(([, special]) => special.roleName === role || normalize((currentStaffProfile as { area: string | null } | null)?.area) === normalize(special.label))?.[0] ?? null
+    .find(([, special]) => special.roleName === role || normalize((viewerProfile as { area: string | null } | null)?.area) === normalize(special.label))?.[0] ?? null
   const currentSchoolIds = currentPersonId
     ? new Set(schoolStaff.filter(row => row.person_id === currentPersonId).map(row => row.school_id))
     : new Set<string>()
-  for (const row of schoolLeaders.filter(row => row.user_id === user?.id)) currentSchoolIds.add(row.school_id)
+  for (const row of schoolLeaders.filter(row => row.user_id === viewerId)) currentSchoolIds.add(row.school_id)
   const currentMinistryIds = currentPersonId
     ? new Set(ministryMembers.filter(row => row.person_id === currentPersonId).map(row => row.ministry_id))
     : new Set<string>()
-  for (const row of ministryLeaders.filter(row => row.user_id === user?.id)) currentMinistryIds.add(row.ministry_id)
+  for (const row of ministryLeaders.filter(row => row.user_id === viewerId)) currentMinistryIds.add(row.ministry_id)
+  if (isSimulatingRole(preview)) {
+    if (preview.schoolId) currentSchoolIds.add(preview.schoolId)
+    if (preview.ministryId) currentMinistryIds.add(preview.ministryId)
+  }
 
   const schoolScopeIds = new Set(schoolStaff.filter(row => currentSchoolIds.has(row.school_id)).map(row => row.person_id))
   const ministryScopeIds = new Set(ministryMembers.filter(row => currentMinistryIds.has(row.ministry_id)).map(row => row.person_id))

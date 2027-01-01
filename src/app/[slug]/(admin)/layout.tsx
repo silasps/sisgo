@@ -6,7 +6,7 @@ import { AppShell } from '@/components/layout/AppShell'
 import { SuperAdminContextBar } from '@/components/layout/SuperAdminContextBar'
 import { notFound, redirect } from 'next/navigation'
 import { accentCssVars } from '@/lib/accent-colors'
-import { getRolePreview } from '@/lib/role-preview'
+import { getRolePreview, previewViewerId, isSimulatingRole } from '@/lib/role-preview'
 import { getMySchools, getMyMinistries } from '@/lib/auth/unit-access'
 import { asLooseClient } from '@/lib/supabase/loose-client'
 import { FeedbackButton } from '@/components/layout/FeedbackButton'
@@ -21,7 +21,7 @@ import { PushNotificationManager } from '@/components/PushNotificationManager'
 import { ChatDeliveryListener } from './chat/ChatDeliveryListener'
 import { CadastroIncompletoAlert } from '@/components/layout/CadastroIncompletoAlert'
 import { getAccountPersonIds } from '@/lib/org-documents/subject'
-import { getPersonAudiences, getSubjectDocuments, type SubjectDocument } from '@/lib/org-documents/pending'
+import { getPersonAudiences, getPreviewAudiences, getSubjectDocuments, type SubjectDocument } from '@/lib/org-documents/pending'
 import type { BottomBarItem } from '@/components/layout/BottomNav'
 
 type RegularNavItem = { href: string; label: string; icon: string; alert?: boolean }
@@ -349,6 +349,8 @@ export default async function SlugLayout({ children, params }: Props) {
   const supervisedIds = new Set(((supervisedIdsData ?? []) as Array<{ organization_id: string }>).map(row => row.organization_id))
   const canSuperviseCurrentOrg = supervisedIds.has(org.id)
   const preview = await getRolePreview(realRole)
+  // Avisos, vínculos e menu: nada do próprio superadmin no "Visualizar como".
+  const viewerId = previewViewerId(preview, user.id)
   const role = realRole === 'supervisor_bases' && canSuperviseCurrentOrg
     ? 'lider_base'
     : preview?.role ?? realRole
@@ -360,20 +362,20 @@ export default async function SlugLayout({ children, params }: Props) {
 
   const roleAccumulations = (org.role_accumulations as Record<string, string[]> | null) ?? {}
   const accumulatedRoles: string[] = roleAccumulations[role] ?? []
-  const extraRoles: string[] = (currentOrgRow?.extra_roles as string[] | null) ?? []
+  const extraRoles: string[] = viewerId !== user.id ? [] : (currentOrgRow?.extra_roles as string[] | null) ?? []
 
   const [{ data: staffProfileForLinked }, { data: studentProfileForLinked }] = await Promise.all([
     sbAdmin
       .from('staff_profiles')
       .select('person_id')
       .eq('organization_id', org.id)
-      .eq('user_id', user.id)
+      .eq('user_id', viewerId)
       .maybeSingle(),
     sbAdmin
       .from('student_profiles')
       .select('person_id')
       .eq('organization_id', org.id)
-      .eq('user_id', user.id)
+      .eq('user_id', viewerId)
       .maybeSingle(),
   ])
 
@@ -438,14 +440,14 @@ export default async function SlugLayout({ children, params }: Props) {
     await db.from(table).update({ reminder_skips: (current?.reminder_skips ?? 0) + 1 }).eq('id', id)
   }
 
-  const previewMinistryId = (preview?.role === 'lider_ministerio' || preview?.role === 'obreiro_ministerio')
+  const previewMinistryId = (preview?.role === 'lider_ministerio' || preview?.role === 'obreiro_ministerio' || preview?.asDhUnitLeader)
     ? preview.ministryId
     : null
 
   // Superadmin com preview preso a um ministério específico: os vínculos
   // reais do próprio superadmin (que pode não ter nenhum) não valem pro
   // menu — só a unidade escolhida importa, mesmo princípio de
-  // `previewPinsUnit` em lib/auth/unit-access.ts (getMyMinistries),
+  // `isSimulatingRole` em lib/auth/unit-access.ts (getMyMinistries),
   // replicado aqui porque esta consulta monta linkedRoles/myMinistryIds
   // pro nav sem passar por unit-access. Sem isso, itens do menu que
   // dependem de `linked_role` (ex. "Comunicação") ficavam escondidos
@@ -470,7 +472,7 @@ export default async function SlugLayout({ children, params }: Props) {
       sbAdmin
         .from('ministry_leaders')
         .select('ministry_id, ministries(linked_role)')
-        .eq('user_id', user.id)
+        .eq('user_id', viewerId)
         .eq('organization_id', org.id),
       personIdForLinked
         ? sbAdmin
@@ -513,7 +515,7 @@ export default async function SlugLayout({ children, params }: Props) {
   // contagem pro singular/plural do item "Ministério(s)" bater com o mesmo
   // critério que `/ministerios` usa pra decidir se redireciona direto (só 1)
   // ou lista (2+).
-  const unitCtx = { userId: user.id, orgId: org.id, role, preview }
+  const unitCtx = { userId: viewerId, orgId: org.id, role, preview }
   const DEPT_ROLES_FOR_MINISTRY_LABEL = ['hospitalidade', 'secretaria', 'cozinha', 'manutencao']
   const isDeptRoleForMinistryLabel = DEPT_ROLES_FOR_MINISTRY_LABEL.includes(role)
   const isManagementForLabels = isManagementRole(role)
@@ -545,12 +547,13 @@ export default async function SlugLayout({ children, params }: Props) {
   // Documentos da instituição que esta pessoa lê/assina. Falha aqui não pode
   // derrubar o sistema inteiro: sem resposta, só não mostra o aviso.
   const myDocumentsPromise: Promise<SubjectDocument[]> = (async () => {
+    if (isSimulatingRole(preview)) return getSubjectDocuments(sbAdmin, { organizationId: org.id, audiences: await getPreviewAudiences(sbAdmin, preview) })
     const personIds = await getAccountPersonIds(sbAdmin, org.id, user.id, user.email ?? null)
     const audiences = await getPersonAudiences(sbAdmin, org.id, personIds)
     return getSubjectDocuments(sbAdmin, { organizationId: org.id, audiences, personIds })
   })().catch(e => { console.error('[org-documents] layout:', e); return [] })
 
-  const paymentAccessPromise = canManagePayments(sbAdmin, { userId: user.id, orgId: org.id, role, allRoles })
+  const paymentAccessPromise = canManagePayments(sbAdmin, { userId: viewerId, orgId: org.id, role, allRoles })
 
   // Cada aviso do menu é uma conta independente: vão todas juntas
   // (Promise.all) em vez de uma esperando a outra. Esse layout roda de novo a
@@ -562,7 +565,7 @@ export default async function SlugLayout({ children, params }: Props) {
       const { data } = await sbAdmin.from('kitchen_meal_consumers')
         .select('purchase_group_id, payment_proof_requested_at, payment_proof_uploaded_at')
         .eq('organization_id', org.id)
-        .eq('requested_by', user.id)
+        .eq('requested_by', viewerId)
         .eq('payment_status', 'pending')
         .not('payment_proof_requested_at', 'is', null)
       const purchasesNeedingProof = new Set((data ?? []).filter(row => {
@@ -595,8 +598,8 @@ export default async function SlugLayout({ children, params }: Props) {
       if (!(!isManagementUser && (isLiderEted || isLiderMinisterio))) return 0
       const { getMySchools, getMyMinistries } = await import('@/lib/auth/unit-access')
       const [mySchools, myMinistries] = await Promise.all([
-        getMySchools({ userId: user.id, orgId: org.id, role, preview }),
-        getMyMinistries({ userId: user.id, orgId: org.id, role, preview }),
+        getMySchools({ userId: viewerId, orgId: org.id, role, preview }),
+        getMyMinistries({ userId: viewerId, orgId: org.id, role, preview }),
       ])
       const ledSchoolIds = mySchools.filter(s => s.link === 'lider').map(s => s.id)
       const ledMinistryIds = myMinistries.filter(m => m.link === 'lider').map(m => m.id)
@@ -663,7 +666,7 @@ export default async function SlugLayout({ children, params }: Props) {
       const ministryId = preview?.role === 'lider_ministerio' ? preview.ministryId : null
       const { data: lm } = ministryId
         ? { data: { ministry_id: ministryId } }
-        : await supabase.from('ministry_leaders').select('ministry_id').eq('user_id', user.id).single()
+        : await supabase.from('ministry_leaders').select('ministry_id').eq('user_id', viewerId).single()
       if (!lm?.ministry_id) return 0
       const [{ count: reqCount }, { count: transferCount }] = await Promise.all([
         supabase.from('ministry_pending_requests')
@@ -683,7 +686,7 @@ export default async function SlugLayout({ children, params }: Props) {
       const { count } = await supabase.from('service_requests')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', org.id)
-        .eq('requester_id', user.id)
+        .eq('requester_id', viewerId)
         .not('status', 'in', '("resolvido","rejeitado")')
       return count ?? 0
     })(),
@@ -758,7 +761,7 @@ export default async function SlugLayout({ children, params }: Props) {
         const { count } = await supabase.from('reservations')
           .select('*', { count: 'exact', head: true })
           .eq('organization_id', org.id)
-          .eq('requested_by', user.id)
+          .eq('requested_by', viewerId)
           .eq('status', 'pendente')
         return count ?? 0
       }
@@ -769,7 +772,7 @@ export default async function SlugLayout({ children, params }: Props) {
       if (role === 'lider_eted') {
         const schoolId = preview?.role === 'lider_eted'
           ? preview.schoolId
-          : (await sbAdmin.from('school_leaders').select('school_id').eq('organization_id', org.id).eq('user_id', user.id).limit(1).maybeSingle()).data?.school_id
+          : (await sbAdmin.from('school_leaders').select('school_id').eq('organization_id', org.id).eq('user_id', viewerId).limit(1).maybeSingle()).data?.school_id
         if (!schoolId) return false
         const { count } = await looseAdmin
           .from('finance_cash_scopes')
@@ -783,7 +786,7 @@ export default async function SlugLayout({ children, params }: Props) {
       if (role === 'lider_ministerio') {
         const ministryId = preview?.role === 'lider_ministerio'
           ? preview.ministryId
-          : (await sbAdmin.from('ministry_leaders').select('ministry_id').eq('organization_id', org.id).eq('user_id', user.id).limit(1).maybeSingle()).data?.ministry_id
+          : (await sbAdmin.from('ministry_leaders').select('ministry_id').eq('organization_id', org.id).eq('user_id', viewerId).limit(1).maybeSingle()).data?.ministry_id
         if (!ministryId) return false
         const { count } = await looseAdmin
           .from('finance_cash_scopes')
@@ -809,12 +812,12 @@ export default async function SlugLayout({ children, params }: Props) {
       const [{ data: reads }, { data: msgs }] = await Promise.all([
         sbAdmin.from('ministry_message_reads')
           .select('ministry_id, last_read_at')
-          .eq('user_id', user.id)
+          .eq('user_id', viewerId)
           .in('ministry_id', myMinistryIds),
         sbAdmin.from('ministry_messages')
           .select('ministry_id, created_at')
           .in('ministry_id', myMinistryIds)
-          .neq('author_id', user.id),
+          .neq('author_id', viewerId),
       ])
       const lastReadMap = new Map((reads ?? []).map(r => [r.ministry_id, r.last_read_at]))
       return (msgs ?? []).some(m => {
@@ -828,7 +831,7 @@ export default async function SlugLayout({ children, params }: Props) {
       const { count } = await sbAdmin.from('school_messages')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', org.id)
-        .neq('author_id', user.id)
+        .neq('author_id', viewerId)
         .gte('created_at', muralSince)
       return (count ?? 0) > 0
     })(),
@@ -837,7 +840,7 @@ export default async function SlugLayout({ children, params }: Props) {
     // last_read_at vs. mensagem de outra pessoa que o mural já usa acima.
     (async () => {
       const [{ data: myChatParts }, { data: geralConversation }] = await Promise.all([
-        sbAdmin.from('chat_participants').select('conversation_id, last_read_at, muted').eq('user_id', user.id),
+        sbAdmin.from('chat_participants').select('conversation_id, last_read_at, muted').eq('user_id', viewerId),
         sbAdmin.from('chat_conversations').select('id').eq('organization_id', org.id).eq('kind', 'geral').maybeSingle(),
       ])
       // Conversa silenciada não acende o aviso (migration 154).
@@ -845,7 +848,7 @@ export default async function SlugLayout({ children, params }: Props) {
       if (unmutedChatParts.length === 0) return { hasUnreadDM: false, geralConversation }
       const convoIds = unmutedChatParts.map(p => p.conversation_id)
       const { data: dmMsgs } = await sbAdmin.from('chat_messages')
-        .select('conversation_id, created_at').in('conversation_id', convoIds).neq('author_id', user.id)
+        .select('conversation_id, created_at').in('conversation_id', convoIds).neq('author_id', viewerId)
       const lastReadMap = new Map(unmutedChatParts.map(p => [p.conversation_id, p.last_read_at]))
       const hasUnreadDM = (dmMsgs ?? []).some(m => {
         const lastRead = lastReadMap.get(m.conversation_id)

@@ -63,7 +63,7 @@ export default async function PaymentSettingsPage({ params }: Props) {
     ? 'lider_base'
     : preview?.role ?? realRole
   const orgAccumulations = (org?.role_accumulations as Record<string, string[]> | null) ?? {}
-  const extraRoles = (currentOrgRow?.extra_roles as string[] | null) ?? []
+  const extraRoles = preview ? [] : (currentOrgRow?.extra_roles as string[] | null) ?? []
   const allRoles = [role, ...(orgAccumulations[role] ?? []), ...extraRoles]
   if (realRole !== 'superadmin' && !currentOrgRow && !canSuperviseCurrentOrg) redirect('/login')
   if (!userHasAnyRole(allRoles, GENERAL_FINANCE_ROLES)) notFound()

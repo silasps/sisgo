@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { Header } from '@/components/layout/Header'
-import { getRolePreview } from '@/lib/role-preview'
+import { getRolePreview, previewViewerId } from '@/lib/role-preview'
 import { notFound, redirect } from 'next/navigation'
 import type { InputHTMLAttributes } from 'react'
 import { asLooseClient, type LooseSupabaseClient } from '@/lib/supabase/loose-client'
@@ -66,7 +66,7 @@ export default async function AreaCashPage({ params }: Props) {
   const unit = await resolveUnit({
     admin,
     organizationId: org.id,
-    userId,
+    userId: previewViewerId(preview, userId),
     role,
     previewSchoolId: preview?.role === 'lider_eted' ? preview.schoolId : null,
     previewMinistryId: preview?.role === 'lider_ministerio' ? preview.ministryId : null,

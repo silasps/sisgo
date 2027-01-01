@@ -59,7 +59,7 @@ export default async function FinanceiroPage({ params }: Props) {
   const role = preview?.role ?? realRole
   const orgAccumulations = (org?.role_accumulations as Record<string, string[]> | null) ?? {}
   const accumulatedRoles = orgAccumulations[role] ?? []
-  const extraRoles = (currentOrgRow?.extra_roles as string[] | null) ?? []
+  const extraRoles = preview ? [] : (currentOrgRow?.extra_roles as string[] | null) ?? []
   if (!userHasAnyRole([role, ...accumulatedRoles, ...extraRoles], GENERAL_FINANCE_ROLES)) notFound()
   if (realRole !== 'superadmin' && !currentOrgRow) redirect('/login')
 

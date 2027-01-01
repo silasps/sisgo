@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { Header } from '@/components/layout/Header'
 import Link from '@/components/ui/PrefetchLink'
 import { redirect } from 'next/navigation'
-import { getRolePreview } from '@/lib/role-preview'
+import { getRolePreview, previewViewerId } from '@/lib/role-preview'
 import { Suspense } from 'react'
 import { SCHOOL_APPLICATION_TYPES } from '@/lib/schools'
 import { PESSOAS_ROLES, MANAGEMENT_ROLES, isOperationalManager } from '@/lib/auth/permissions'
@@ -190,12 +190,12 @@ export default async function PessoasPage({ params, searchParams }: Props) {
   // na query de baixo, que não tem nenhum filtro por unidade.
   if (userRole === 'lider_eted') {
     const schoolId = preview?.schoolId
-      ?? (await supabase.from('school_leaders').select('school_id').eq('organization_id', orgId).eq('user_id', user?.id ?? '').limit(1).maybeSingle()).data?.school_id
+      ?? (await supabase.from('school_leaders').select('school_id').eq('organization_id', orgId).eq('user_id', previewViewerId(preview, user?.id)).limit(1).maybeSingle()).data?.school_id
     redirect(schoolId ? `/${slug}/escolas/${schoolId}/equipe` : `/${slug}/escolas`)
   }
   if (userRole === 'lider_ministerio') {
     const ministryId = preview?.ministryId
-      ?? (await supabase.from('ministry_leaders').select('ministry_id').eq('organization_id', orgId).eq('user_id', user?.id ?? '').limit(1).maybeSingle()).data?.ministry_id
+      ?? (await supabase.from('ministry_leaders').select('ministry_id').eq('organization_id', orgId).eq('user_id', previewViewerId(preview, user?.id)).limit(1).maybeSingle()).data?.ministry_id
     redirect(ministryId ? `/${slug}/ministerios/${ministryId}/equipe` : `/${slug}/ministerios`)
   }
 

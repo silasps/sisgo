@@ -204,6 +204,12 @@ este é o guia completo.
    - O `WorkspaceTabBar` destaca uma aba só: a de `href` mais específico,
      contando os `alsoMatches`.
    - Sub-abas usam `variant="sub"`.
+   - "Visualizar como" mostra o que uma pessoa daquele papel vê, sem nada do
+     superadmin (vínculos, pedidos, papéis extras). Tela nova: papel por
+     `getCurrentOrganizationRole` e, em toda LEITURA filtrada pelo usuário,
+     `previewViewerId(preview, user.id)` (`src/lib/role-preview.ts`). Gravação
+     usa sempre o usuário real. Para conferir, compare com o login de teste
+     do papel: as telas têm que sair iguais.
 4. **Operar antes de configurar.** A primeira aba é o trabalho do dia a dia;
    Configurações fica por último.
 5. **Menu por papel.** Cada papel vê as suas tarefas, e nada some de vez: o

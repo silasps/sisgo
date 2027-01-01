@@ -1,6 +1,6 @@
 import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
-import type { RolePreview } from '@/lib/role-preview'
+import { isSimulatingRole, type RolePreview } from '@/lib/role-preview'
 import { isManagementRole } from '@/lib/auth/permissions'
 
 /**
@@ -34,12 +34,11 @@ export type UnitAccessContext = {
 }
 
 
-// Superadmin simulando um papel preso a uma unidade (cookie de escola/
-// ministério): só aquela unidade vale, com o nível do papel simulado — os
-// vínculos reais do próprio superadmin são ignorados pra simulação ser fiel.
+// Superadmin no "Visualizar como": só vale a unidade escolhida (cookie de
+// escola/ministério), com o nível do papel simulado; sem unidade escolhida,
+// nenhuma. Os vínculos reais do próprio superadmin nunca entram.
 const PREVIEW_SCHOOL_LINK: Record<string, SchoolLink> = { lider_eted: 'lider', obreiro_eted: 'obreiro' }
 const PREVIEW_MINISTRY_LINK: Record<string, MinistryLink> = { lider_ministerio: 'lider', obreiro_ministerio: 'membro' }
-const previewPinsUnit = (preview: RolePreview | null) => !!(preview?.schoolId || preview?.ministryId)
 
 // Lista, não maybeSingle(): há usuários com staff_profiles duplicados na mesma
 // base (cadastros importados/refeitos) — com maybeSingle() a consulta falha e
@@ -61,7 +60,7 @@ const leadersFirstThenName = <T extends { name: string; link: string }>(a: T, b:
 async function loadMySchools(ctx: UnitAccessContext): Promise<LinkedSchool[]> {
   const db = createAdminClient()
 
-  if (previewPinsUnit(ctx.preview)) {
+  if (isSimulatingRole(ctx.preview)) {
     if (ctx.preview?.schoolId) {
       const link = PREVIEW_SCHOOL_LINK[ctx.role]
       if (!link) return []
@@ -148,7 +147,7 @@ async function loadMySchools(ctx: UnitAccessContext): Promise<LinkedSchool[]> {
 async function loadMyMinistries(ctx: UnitAccessContext): Promise<LinkedMinistry[]> {
   const db = createAdminClient()
 
-  if (previewPinsUnit(ctx.preview)) {
+  if (isSimulatingRole(ctx.preview)) {
     const link = ctx.preview?.asDhUnitLeader ? 'lider' : PREVIEW_MINISTRY_LINK[ctx.role]
     if (!ctx.preview?.ministryId || !link) return []
     const { data } = await db.from('ministries').select('id, name, long_name')

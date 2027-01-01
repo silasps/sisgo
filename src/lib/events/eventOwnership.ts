@@ -1,3 +1,4 @@
+import { previewViewerId } from '@/lib/role-preview'
 import type { createAdminClient } from '@/lib/supabase/admin'
 import type { createClient } from '@/lib/supabase/server'
 import { isManagementRole } from '@/lib/auth/permissions'
@@ -41,7 +42,7 @@ export async function canCreateEvent(supabase: ServerClient, ctx: UnitAccessCont
   if (isManagementRole(ctx.role)) return true
   const [schools, ministries] = await Promise.all([getMySchools(ctx), getMyMinistries(ctx)])
   if (schools.some(s => s.link === 'lider' && !s.isEvent) || ministries.some(m => m.link === 'lider')) return true
-  return canCreateSchool(supabase, ctx.userId, ctx.orgId, ctx.role)
+  return canCreateSchool(supabase, previewViewerId(ctx.preview, ctx.userId), ctx.orgId, ctx.role)
 }
 
 /**

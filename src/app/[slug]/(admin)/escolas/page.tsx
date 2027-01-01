@@ -1,3 +1,4 @@
+import { previewViewerId } from '@/lib/role-preview'
 import { createClient } from '@/lib/supabase/server'
 import { Header } from '@/components/layout/Header'
 import Link from '@/components/ui/PrefetchLink'
@@ -36,7 +37,7 @@ export default async function EscolasPage({ params }: Props) {
     // "+ Nova escola" é mais permissivo que a listagem completa — cobre
     // também delegados pontuais (school_creation_delegates), que não viram
     // gestão pra mais nada, só ganham esse botão.
-    canCreate = isManagement || (await canCreateSchool(supabase, user.id, orgId, role))
+    canCreate = isManagement || (await canCreateSchool(supabase, previewViewerId(preview, user.id), orgId, role))
     // Fora da gestão: só as escolas com que a pessoa tem vínculo (líder ou
     // obreiro), seja qual for o papel principal — ver lib/auth/unit-access.
     if (!isManagement) {

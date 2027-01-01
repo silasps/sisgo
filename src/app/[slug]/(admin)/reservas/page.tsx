@@ -1,3 +1,4 @@
+import { previewViewerId, isSimulatingRole } from '@/lib/role-preview'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import Link from '@/components/ui/PrefetchLink'
@@ -141,6 +142,7 @@ export default async function ReservasPage({ params, searchParams }: Props) {
   if (!user || !org) notFound()
 
   const { role, preview, allRoles } = await getCurrentOrganizationRole(supabase, user.id, org.id)
+  const viewerId        = previewViewerId(preview, user.id)
   const isManagement    = isManagementRole(role)
   const canWrite        = isOperationalManager(role)
   // Hospitalidade também vem de ministério com linked_role (líder/membro do
@@ -174,7 +176,7 @@ export default async function ReservasPage({ params, searchParams }: Props) {
     : null
   const pReservations = (() => {
     let mine = supabase.from('reservations').select('*')
-      .eq('organization_id', org.id).eq('requested_by', user.id).order('created_at', { ascending: false })
+      .eq('organization_id', org.id).eq('requested_by', viewerId).order('created_at', { ascending: false })
     // Hospitalidade gerencia todo pedido (espaço e quarto), igual à gestão.
     let all = supabase.from('reservations').select('*').eq('organization_id', org.id).order('created_at', { ascending: false })
     if (scope) {
@@ -231,7 +233,7 @@ export default async function ReservasPage({ params, searchParams }: Props) {
         .single()
         .then(result => ({ data: result.data ? { ministry_id: result.data.id, ministries: { name: result.data.name } } : null }))
       : await supabase
-        .from('ministry_leaders').select('ministry_id, ministries(name)').eq('user_id', user.id).single()
+        .from('ministry_leaders').select('ministry_id, ministries(name)').eq('user_id', viewerId).single()
     if (lm) {
       requesterType  = 'ministry'
       requesterId    = lm.ministry_id
@@ -246,7 +248,7 @@ export default async function ReservasPage({ params, searchParams }: Props) {
         .single()
         .then(result => ({ data: result.data ? { school_id: result.data.id, schools: { name: result.data.name } } : null }))
       : await supabase
-        .from('school_leaders').select('school_id, schools(name)').eq('user_id', user.id).single()
+        .from('school_leaders').select('school_id, schools(name)').eq('user_id', viewerId).single()
     if (sl) {
       requesterType  = 'school'
       requesterId    = sl.school_id
@@ -254,7 +256,7 @@ export default async function ReservasPage({ params, searchParams }: Props) {
     }
   } else if (isObreiro) {
     const { data: sp } = await supabase
-      .from('staff_profiles').select('person_id, people(full_name)').eq('user_id', user.id).single()
+      .from('staff_profiles').select('person_id, people(full_name)').eq('user_id', viewerId).single()
     if (sp?.person_id) {
       requesterId    = sp.person_id
       requesterLabel = (sp.people as unknown as { full_name: string } | null)?.full_name ?? 'Obreiro'
@@ -446,7 +448,8 @@ export default async function ReservasPage({ params, searchParams }: Props) {
   const isReviewer = canWrite || isHospitalidade
   // Revisor por vínculo (ex.: líder do ministério Hospitalidade) mantém o
   // formulário do próprio ministério/escola — antes ele sumia ao virar revisor.
-  const canRequest = canWrite || !!requesterId
+  // No "Visualizar como: Obreiro" o formulário aparece, mas não grava (sem solicitante).
+  const canRequest = canWrite || !!requesterId || (isObreiro && isSimulatingRole(preview))
 
   // ── Server actions ───────────────────────────────────────────────────────────
 

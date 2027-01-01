@@ -92,7 +92,7 @@ export default async function CozinhaPage({ params, searchParams }: Props) {
   const preview = await getRolePreview(realRole)
   const role = preview?.role ?? realRole
   const orgAccumulations = (org?.role_accumulations as Record<string, string[]> | null) ?? {}
-  const extraRoles = (currentOrgRow?.extra_roles as string[] | null) ?? []
+  const extraRoles = preview ? [] : (currentOrgRow?.extra_roles as string[] | null) ?? []
   const allRoles = [role, ...(orgAccumulations[role] ?? []), ...extraRoles]
   const canView = userHasAnyRole(allRoles, KITCHEN_ROLES)
   const canManageMeals = userHasAnyRole(allRoles, GENERAL_FINANCE_ROLES)

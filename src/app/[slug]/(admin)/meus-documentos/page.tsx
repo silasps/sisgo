@@ -1,3 +1,4 @@
+import { isSimulatingRole } from '@/lib/role-preview'
 import { notFound, redirect } from 'next/navigation'
 import { FileText } from 'lucide-react'
 import Link from '@/components/ui/PrefetchLink'
@@ -6,7 +7,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { Header } from '@/components/layout/Header'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { DocumentsToSign } from '@/components/org-documents/DocumentsToSign'
-import { getSubjectDocuments } from '@/lib/org-documents/pending'
+import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
+import { getPreviewAudiences, getSubjectDocuments } from '@/lib/org-documents/pending'
 import { resolveDocSubject } from '@/lib/org-documents/subject'
 
 type Props = { params: Promise<{ slug: string }> }
@@ -19,6 +21,34 @@ export default async function MeusDocumentosPage({ params }: Props) {
   const db = createAdminClient()
   const { data: org } = await db.from('organizations').select('id').eq('slug', slug).maybeSingle()
   if (!org) notFound()
+
+  // "Visualizar como": o que uma pessoa daquele papel recebe, sem assinar nada.
+  const { preview } = await getCurrentOrganizationRole(supabase, user.id, org.id)
+  if (isSimulatingRole(preview)) {
+    const docs = await getSubjectDocuments(db, { organizationId: org.id, audiences: await getPreviewAudiences(db, preview) })
+    return (
+      <>
+        <Header title="Meus documentos" />
+        <main className="max-w-3xl space-y-3 p-4 md:p-6">
+          {docs.length === 0 ? (
+            <EmptyState icon={FileText} title="Nenhum documento para este papel"
+              description="Nenhum documento publicado é dirigido a quem tem este papel." cta={{ label: 'Voltar ao início', href: `/${slug}/dashboard` }} />
+          ) : (
+            <>
+              <p className="text-sm text-gray-600">Estes são os documentos que uma pessoa com este papel recebe. Na visualização não dá para assinar.</p>
+              {docs.map(d => (
+                <div key={d.versionId} className="rounded-xl border border-gray-200 bg-white p-4">
+                  <p className="font-semibold text-gray-900">{d.title}</p>
+                  {d.summary && <p className="mt-0.5 text-sm text-gray-600">{d.summary}</p>}
+                  <p className="mt-1 text-xs text-gray-500">{d.requiresSignature ? 'Para ler e assinar' : 'Para ler'}</p>
+                </div>
+              ))}
+            </>
+          )}
+        </main>
+      </>
+    )
+  }
 
   const subject = await resolveDocSubject(db, { tipo: 'conta', slug })
   if (!subject) {

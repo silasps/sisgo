@@ -4,7 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { Header } from '@/components/layout/Header'
 import { FinancialMiniChart } from '@/components/ui/FinancialMiniChart'
 import Link from '@/components/ui/PrefetchLink'
-import { getRolePreview } from '@/lib/role-preview'
+import { getRolePreview, previewViewerId } from '@/lib/role-preview'
 import { SusPrompt } from '@/components/research/SusPrompt'
 import { isManagementRole } from '@/lib/auth/permissions'
 import { getStudentSchoolIds } from '@/lib/school-scope'
@@ -92,6 +92,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
   const realRole = superadminRow?.roles?.name ?? currentOrgRow?.roles?.name ?? ''
   const preview = await getRolePreview(realRole)
   const userRole = preview?.role ?? realRole
+  const viewerId = previewViewerId(preview, user?.id)
   const myDepts = Object.entries(deptAssignments)
     .filter(([, assignedRole]) => assignedRole === userRole)
     .map(([dept]) => dept)
@@ -109,7 +110,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
     const admin = createAdminClient()
     const studentSchoolIds = preview?.schoolId
       ? [preview.schoolId]
-      : await getStudentSchoolIds(admin, orgId, user?.id ?? '', user?.email ?? null)
+      : await getStudentSchoolIds(admin, orgId, viewerId, viewerId === user?.id ? user.email ?? null : null)
 
     const [{ data: announcementsRaw }, { data: schoolEventsRaw }, { data: baseEventsRaw }] = await Promise.all([
       admin
@@ -192,10 +193,10 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
           <VerseOfDayCard verse={verse} />
 
           {!preview && (
-            <StudentStaffRequestSlot slug={slug} orgId={orgId} userId={user?.id ?? ''} email={user?.email ?? null} />
+            <StudentStaffRequestSlot slug={slug} orgId={orgId} userId={viewerId} email={viewerId === user?.id ? user.email ?? null : null} />
           )}
 
-          <PersonalAccountCard slug={slug} orgId={orgId} userId={user?.id ?? ''} laundryEnabled={laundryEnabled} />
+          <PersonalAccountCard slug={slug} orgId={orgId} userId={viewerId} laundryEnabled={laundryEnabled} />
         </main>
       </>
     )
@@ -207,7 +208,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
       supabase.from('reservations')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', orgId)
-        .eq('requested_by', user?.id ?? ''),
+        .eq('requested_by', viewerId),
       admin.from('base_announcements')
         .select('id, title, body, pinned, category, image_url, image_focal_x, image_focal_y, image_zoom, link_url, link_label, visible_to_roles, expires_at, publish_at, author_name, created_at')
         .eq('organization_id', orgId)
@@ -239,7 +240,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
 
           <VerseOfDayCard verse={verse} />
 
-          <PersonalAccountCard slug={slug} orgId={orgId} userId={user?.id ?? ''} laundryEnabled={laundryEnabled} />
+          <PersonalAccountCard slug={slug} orgId={orgId} userId={viewerId} laundryEnabled={laundryEnabled} />
         </main>
       </>
     )
@@ -252,7 +253,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
   const sbAreas = createAdminClient()
   // Anúncios independem de myAreas/areaItems — roda em paralelo, não depois.
   const [myAreas, { data: homeAnnouncementsRaw }] = await Promise.all([
-    getMyAreas({ orgId, userId: user?.id ?? '', role: userRole, preview }),
+    getMyAreas({ orgId, userId: viewerId, role: userRole, preview }),
     sbAreas.from('base_announcements')
       .select('id, title, body, pinned, category, image_url, image_focal_x, image_focal_y, image_zoom, link_url, link_label, visible_to_roles, expires_at, publish_at, author_name, created_at')
       .eq('organization_id', orgId)
@@ -262,7 +263,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
       .limit(20),
   ])
   const areaItems = await buildAreaTabs({
-    supabase, sbAdmin: sbAreas, slug, orgId, userId: user?.id ?? '', areas: myAreas, laundryEnabled,
+    supabase, sbAdmin: sbAreas, slug, orgId, userId: viewerId, areas: myAreas, laundryEnabled,
   })
 
   // Mesmo filtro de público-alvo que a Início do aluno já usa — só que
@@ -323,7 +324,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
             // vira o "Minha conta", senão a pessoa não teria nada ao lado do banner.
             summaries={items.length > 0
               ? items.map(i => (i.summary ? <Fragment key={i.tab.key}>{i.summary}</Fragment> : null))
-              : [<PersonalAccountCard key="conta" slug={slug} orgId={orgId} userId={user?.id ?? ''} laundryEnabled={laundryEnabled} />]}
+              : [<PersonalAccountCard key="conta" slug={slug} orgId={orgId} userId={viewerId} laundryEnabled={laundryEnabled} />]}
             panels={items.map(i => i.panel)}
             initialKey={initialArea}
             announcements={homeAnnouncements.length > 0 ? <AnnouncementCarousel announcements={homeAnnouncements} fillHeight /> : null}
@@ -334,7 +335,7 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
               traz o próprio "Minha conta" na posição certa (antes do
               calendário). Com "principal", o painel não inclui isso, então
               cobre aqui embaixo, fora das abas, pra ficar visível sempre. */}
-          {principal && <PersonalAccountCard slug={slug} orgId={orgId} userId={user?.id ?? ''} laundryEnabled={laundryEnabled} />}
+          {principal && <PersonalAccountCard slug={slug} orgId={orgId} userId={viewerId} laundryEnabled={laundryEnabled} />}
         </main>
       </>
     )
@@ -344,28 +345,32 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
   const etedSchoolNames = myAreas.schools.map(s => s.name)
 
   if (isHospitalidade) {
+    // Mesma leitura de Pendentes e Inscrições: pelo papel da tela, não pelo que o
+    // login enxerga no banco — no "Visualizar como" ou com o setor entregue a
+    // outro papel, a conta vinha menor.
+    const sbHosp = createAdminClient()
     const hospitalityDepts = myDepts.length > 0 ? myDepts : ['hospitalidade']
     const todayDate = today.slice(0, 10)
     const [{ count: pendingReservations }, { count: approvedRooms }, { count: serviceRequests }, { data: allocationsRaw }] = await Promise.all([
       // Todo pedido pendente (espaço e quarto) — a hospitalidade gerencia os dois.
-      supabase.from('reservations')
+      sbHosp.from('reservations')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', orgId)
         .eq('status', 'pendente'),
-      supabase.from('reservations')
+      sbHosp.from('reservations')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', orgId)
         .eq('type', 'quarto')
         .eq('status', 'aprovada')
         .gte('starts_at', new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]),
-      supabase.from('service_requests')
+      sbHosp.from('service_requests')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', orgId)
         .in('target_department', hospitalityDepts)
         .in('status', ['pendente', 'em_analise']),
       // Mesma definição de "hospedado hoje" usada em hospedagem/page.tsx: alocação
       // confirmada/com check-in feito, cuja janela [check_in, check_out) cobre hoje.
-      supabase.from('room_allocations')
+      sbHosp.from('room_allocations')
         .select('guest_type, check_in, check_out')
         .eq('organization_id', orgId)
         .in('status', ['confirmada', 'checkin']),
@@ -417,12 +422,12 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
       supabase.from('service_requests')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', orgId)
-        .eq('requester_id', user?.id ?? '')
+        .eq('requester_id', viewerId)
         .in('status', ['pendente', 'em_analise']),
       supabase.from('reservations')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', orgId)
-        .eq('requested_by', user?.id ?? ''),
+        .eq('requested_by', viewerId),
     ])
 
     return renderHome({
@@ -448,7 +453,8 @@ export default async function BaseDashboard({ params, searchParams }: Props) {
         ? ['secretaria']
         : ['no-match']
 
-    const { count: serviceRequests } = await supabase.from('service_requests')
+    // Pelo papel da tela, como em Pendentes (ver Hospitalidade acima).
+    const { count: serviceRequests } = await createAdminClient().from('service_requests')
         .select('*', { count: 'exact', head: true })
         .eq('organization_id', orgId)
         .in('target_department', scopedDepartments)

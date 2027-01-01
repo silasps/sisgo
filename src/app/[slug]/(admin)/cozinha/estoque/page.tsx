@@ -68,7 +68,7 @@ export default async function EstoqueCozinhaPage({ params, searchParams }: Props
   const preview = await getRolePreview(realRole)
   const role = preview?.role ?? realRole
   const orgAccumulations = (org?.role_accumulations as Record<string, string[]> | null) ?? {}
-  const extraRoles = (currentOrgRow?.extra_roles as string[] | null) ?? []
+  const extraRoles = preview ? [] : (currentOrgRow?.extra_roles as string[] | null) ?? []
   if (!userHasAnyRole([role, ...(orgAccumulations[role] ?? []), ...extraRoles], KITCHEN_ROLES)) notFound()
 
   const sbAdmin = createAdminClient()

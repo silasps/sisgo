@@ -1,3 +1,4 @@
+import { previewViewerId } from '@/lib/role-preview'
 import type { createAdminClient } from '@/lib/supabase/admin'
 import { isManagementRole } from '@/lib/auth/permissions'
 import { getMySchools, type UnitAccessContext } from '@/lib/auth/unit-access'
@@ -55,6 +56,6 @@ export async function canCheckInClass(db: AdminClient, ctx: UnitAccessContext, c
   if (isManagementRole(ctx.role)) return true
   const mySchools = await getMySchools(ctx)
   if (mySchools.some(s => s.id === turma.school_id)) return true
-  const { data: staff } = await db.from('class_checkin_staff').select('id').eq('class_id', classId).eq('user_id', ctx.userId).maybeSingle()
+  const { data: staff } = await db.from('class_checkin_staff').select('id').eq('class_id', classId).eq('user_id', previewViewerId(ctx.preview, ctx.userId)).maybeSingle()
   return !!staff
 }

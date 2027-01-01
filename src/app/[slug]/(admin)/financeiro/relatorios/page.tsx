@@ -1,3 +1,4 @@
+import { getRolePreview } from '@/lib/role-preview'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { notFound, redirect } from 'next/navigation'
@@ -27,9 +28,11 @@ export default async function RelatoriosPage({ params, searchParams }: Props) {
   const userOrgRows = (orgUsers ?? []) as unknown as Array<{ organization_id: string | null; roles: { name: string } | null; extra_roles: string[] | null }>
   const superadminRow = userOrgRows.find(row => row.roles?.name === 'superadmin')
   const currentOrgRow = userOrgRows.find(row => row.organization_id === orgId)
-  const role = superadminRow?.roles?.name ?? currentOrgRow?.roles?.name ?? ''
+  const realRole = superadminRow?.roles?.name ?? currentOrgRow?.roles?.name ?? ''
+  const preview = await getRolePreview(realRole)
+  const role = preview?.role ?? realRole
   const orgAccumulations = (org?.role_accumulations as Record<string, string[]> | null) ?? {}
-  const extraRoles = (currentOrgRow?.extra_roles as string[] | null) ?? []
+  const extraRoles = preview ? [] : (currentOrgRow?.extra_roles as string[] | null) ?? []
   if (!userHasAnyRole([role, ...(orgAccumulations[role] ?? []), ...extraRoles], GENERAL_FINANCE_ROLES)) notFound()
 
   const today = new Date()

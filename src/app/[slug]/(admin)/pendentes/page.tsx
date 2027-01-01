@@ -5,7 +5,7 @@ import { Header } from '@/components/layout/Header'
 import { redirect } from 'next/navigation'
 import { updateServiceStatus, cancelRequest } from '../ministerios/[id]/actions'
 import { confirmMealPayment, rejectMealPayment, requestMealPaymentProof } from '../cozinha/actions'
-import { getRolePreview } from '@/lib/role-preview'
+import { getRolePreview, previewViewerId } from '@/lib/role-preview'
 import { isManagementRole, isOperationalManager } from '@/lib/auth/permissions'
 import { ServiceRequestsPanel } from './ServiceRequestsPanel'
 import { DhInscricoesCard } from './DhInscricoesCard'
@@ -129,6 +129,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
   const preview = await getRolePreview(realRole)
   const role = preview?.role ?? realRole
   const isPreview = Boolean(preview)
+  const viewerId = previewViewerId(preview, user?.id)
   const isManagement       = isManagementRole(role)
   const canWrite           = isOperationalManager(role)
   const isDh               = role === 'dh'
@@ -197,7 +198,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
     .from('kitchen_meal_consumers')
     .select('purchase_group_id, meal_date, selected_meals, final_amount, payment_proof_requested_at, payment_proof_uploaded_at, payment_proof_request_message')
     .eq('organization_id', orgId)
-    .eq('requested_by', user?.id ?? '')
+    .eq('requested_by', viewerId)
     .eq('payment_status', 'pending')
     .not('payment_proof_requested_at', 'is', null)
     .order('payment_proof_requested_at', { ascending: false })) : null
@@ -216,7 +217,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
       : await supabase
         .from('ministry_leaders')
         .select('ministry_id, ministries(name)')
-        .eq('user_id', user.id)
+        .eq('user_id', viewerId)
         .single()
     if (lm) {
       liderMinisterioMinistrioId   = lm.ministry_id
@@ -232,7 +233,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
       : (await supabase
         .from('school_leaders')
         .select('school_id')
-        .eq('user_id', user.id)).data
+        .eq('user_id', viewerId)).data
     liderEtedSchoolIds = (leaderRows ?? []).map(r => r.school_id)
   }
 
@@ -359,8 +360,8 @@ export default async function PendentesPage({ params, searchParams }: Props) {
     if (!isManagement) {
       const { getMySchools, getMyMinistries } = await import('@/lib/auth/unit-access')
       const [mySchools, myMinistries] = await Promise.all([
-        getMySchools({ userId: user.id, orgId, role, preview }),
-        getMyMinistries({ userId: user.id, orgId, role, preview }),
+        getMySchools({ userId: viewerId, orgId, role, preview }),
+        getMyMinistries({ userId: viewerId, orgId, role, preview }),
       ])
       const ledSchoolIds = mySchools.filter(s => s.link === 'lider').map(s => s.id)
       const ledMinistryIds = myMinistries.filter(m => m.link === 'lider').map(m => m.id)
@@ -493,7 +494,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
       supabase.from('service_requests')
         .select('id, subject, request_type, target_department, description, status, created_at, requester_role, requester_id, requested_arrival_date, requested_departure_date, staff_application_id, school_application_id')
         .eq('organization_id', orgId)
-        .eq('requester_id', user.id)
+        .eq('requester_id', viewerId)
         .not('status', 'in', '("resolvido","rejeitado")')
         .order('created_at', { ascending: false }),
       supabase.from('staff_applications')
@@ -514,7 +515,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
   if (isAluno && user) {
     const sbAdmin = createAdminClient()
     const { data: studentProfile } = await sbAdmin
-      .from('student_profiles').select('person_id').eq('user_id', user.id).eq('organization_id', orgId).maybeSingle()
+      .from('student_profiles').select('person_id').eq('user_id', viewerId).eq('organization_id', orgId).maybeSingle()
     if (studentProfile?.person_id) {
       const { data } = await sbAdmin
         .from('finance_charges')
@@ -1057,7 +1058,7 @@ export default async function PendentesPage({ params, searchParams }: Props) {
       <main className="p-4 md:p-6 space-y-4">
 
         {/* Balanço de fim de ano das unidades que a pessoa lidera (lib/annual-report) */}
-        <AnnualReportPendingCard slug={slug} orgId={orgId} userId={user?.id ?? ''} role={role} preview={preview} />
+        <AnnualReportPendingCard slug={slug} orgId={orgId} userId={viewerId} role={role} preview={preview} />
 
         {isPreview && (
           <div className="border rounded-lg px-4 py-3 text-sm bg-amber-50 border-amber-200 text-amber-800">

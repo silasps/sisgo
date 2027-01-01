@@ -72,7 +72,7 @@ export default async function EstoqueManutencaoPage({ params, searchParams }: Pr
   const preview  = await getRolePreview(realRole)
   const role     = preview?.role ?? realRole
   const orgAccumulations = (org.role_accumulations as Record<string, string[]> | null) ?? {}
-  const accRoles = [...(orgAccumulations[role] ?? []), ...((currentOrgRow?.extra_roles as string[] | null) ?? [])]
+  const accRoles = [...(orgAccumulations[role] ?? []), ...(preview ? [] : (currentOrgRow?.extra_roles as string[] | null) ?? [])]
   if (!userHasAnyRole([role, ...accRoles], MANUTENCAO_ROLES)) redirect(`/${slug}/manutencao`)
 
   // ── Server Actions ──────────────────────────────────────────────────────────

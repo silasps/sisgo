@@ -138,6 +138,16 @@ export function hideConversations(docs: SubjectDocument[]): SubjectDocument[] {
 }
 
 /** Públicos em que a pessoa se encaixa hoje (obreiro ativo e/ou aluno em turma em andamento). */
+/** "Visualizar como": o que uma pessoa daquele papel recebe para ler e assinar. */
+export async function getPreviewAudiences(db: Db, preview: { role: string; schoolId: string | null }): Promise<DocAudience[]> {
+  if (preview.role === 'associado') return []
+  if (preview.role !== 'aluno') return ['obreiro']
+  if (!preview.schoolId) return ['aluno_escola']
+  const { data } = await db.from('schools').select('school_type').eq('id', preview.schoolId).maybeSingle()
+  const audience = audienceForSchoolType(data?.school_type)
+  return audience ? [audience] : []
+}
+
 export async function getPersonAudiences(db: Db, organizationId: string, personIds: string[]): Promise<DocAudience[]> {
   if (personIds.length === 0) return []
   const today = new Date().toISOString().slice(0, 10)

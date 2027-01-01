@@ -1,3 +1,4 @@
+import { getRolePreview, ROLE_PREVIEW_OPTIONS } from '@/lib/role-preview'
 import { isManagementRole } from '@/lib/auth/permissions'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
 import { canManagePayments, getPaymentAccessRules } from '@/lib/auth/payment-access'
@@ -67,8 +68,9 @@ export default async function ConfiguracoesPage({ params }: Props) {
   const superadminRow = userOrgRows.find(row => row.roles?.name === 'superadmin')
   const currentOrgRow = userOrgRows.find(row => row.organization_id === org.id)
   const roles         = superadminRow?.roles ?? currentOrgRow?.roles ?? null
-  const roleName  = roles?.name  ?? ''
-  const roleLabel = roles?.label ?? ''
+  const preview = await getRolePreview(roles?.name ?? '')
+  const roleName  = preview?.role ?? roles?.name ?? ''
+  const roleLabel = preview ? ROLE_PREVIEW_OPTIONS.find(o => o.value === preview.role)?.label ?? '' : roles?.label ?? ''
 
   const canBrand = BRANDING_ROLES.includes(roleName)
   const canEditOrgEmail = ORG_EMAIL_ROLES.includes(roleName)

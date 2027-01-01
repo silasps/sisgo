@@ -33,6 +33,18 @@ export type RolePreview = {
   asDhUnitLeader?: boolean
 }
 
+/**
+ * De quem são os dados que a tela LÊ. No "Visualizar como", uma pessoa qualquer
+ * daquele papel: nada do superadmin (vínculos, pedidos, reservas, papéis extras)
+ * pode aparecer, então vale um id que não é de ninguém. Só para leitura —
+ * quem grava é sempre o usuário real.
+ */
+const NOBODY = '00000000-0000-0000-0000-000000000000'
+export const isSimulatingRole = (preview: RolePreview | null): preview is RolePreview => !!preview && preview.role !== 'superadmin'
+export function previewViewerId(preview: RolePreview | null, userId: string | null | undefined): string {
+  return isSimulatingRole(preview) ? NOBODY : userId ?? ''
+}
+
 function safeRedirectTo(value: FormDataEntryValue | null) {
   if (typeof value !== 'string') return null
   if (!value.startsWith('/') || value.startsWith('//')) return null

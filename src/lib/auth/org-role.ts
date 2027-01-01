@@ -1,7 +1,7 @@
 import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { asLooseClient } from '@/lib/supabase/loose-client'
-import { getRolePreview } from '@/lib/role-preview'
+import { getRolePreview, isSimulatingRole } from '@/lib/role-preview'
 import { createClient } from '@/lib/supabase/server'
 
 type ServerSupabaseClient = Awaited<ReturnType<typeof createClient>>
@@ -73,17 +73,17 @@ async function loadOrganizationRole(userId: string, organizationId: string) {
 
   const accumulations = (orgData?.role_accumulations as Record<string, string[]> | null) ?? {}
   const accumulatedRoles: string[] = accumulations[displayRole] ?? []
-  const extraRoles: string[] = (orgUserData?.extra_roles as string[] | null) ?? []
+  const simulating = isSimulatingRole(preview)
+  const extraRoles: string[] = simulating ? [] : (orgUserData?.extra_roles as string[] | null) ?? []
 
-  // Superadmin com preview preso a um ministério específico (cookie de
-  // /{slug}/configuracoes → "Visualizar como"): os vínculos reais do
-  // próprio superadmin não valem — só a unidade escolhida importa, mesmo
-  // princípio de `previewPinsUnit` em lib/auth/unit-access.ts. Sem isso,
+  // Superadmin no "Visualizar como": papéis extras e vínculos reais do próprio
+  // superadmin não valem — só a unidade escolhida importa (sem unidade,
+  // nenhuma), mesmo princípio de lib/auth/unit-access.ts. Sem isso,
   // toda página que usa `allRoles`/`linkedRoles` pra liberar acesso
   // ministério-scoped (ex. comunicacao/page.tsx) dava notFound() durante o
   // preview, porque a query original ignorava a unidade escolhida e olhava
   // só os vínculos reais do superadmin logado.
-  const previewMinistryId = (preview?.role === 'lider_ministerio' || preview?.role === 'obreiro_ministerio')
+  const previewMinistryId = (preview?.role === 'lider_ministerio' || preview?.role === 'obreiro_ministerio' || preview?.asDhUnitLeader)
     ? preview.ministryId
     : null
 
@@ -96,6 +96,8 @@ async function loadOrganizationRole(userId: string, organizationId: string) {
       .eq('organization_id', organizationId)
       .maybeSingle()
     linkedSource = data ? [{ ministry_id: data.id, ministries: { linked_role: data.linked_role } }] : []
+  } else if (simulating) {
+    linkedSource = []
   } else {
     linkedSource = [...((leaderRows ?? []) as unknown as LinkedRow[]), ...((memberRes.data ?? []) as unknown as LinkedRow[])]
   }

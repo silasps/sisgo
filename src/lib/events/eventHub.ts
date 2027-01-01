@@ -1,3 +1,4 @@
+import { previewViewerId } from '@/lib/role-preview'
 import type { createAdminClient } from '@/lib/supabase/admin'
 import { isManagementRole } from '@/lib/auth/permissions'
 import { getMySchools, type UnitAccessContext } from '@/lib/auth/unit-access'
@@ -61,7 +62,7 @@ export async function listHubEvents(db: AdminClient, ctx: UnitAccessContext, myS
   const candidates = rows.filter(r => !schoolIds.has(r.school_id) && inWindow.has(r.id))
   if (!candidates.length) return managed
   const { data: staffRows } = await db.from('class_checkin_staff').select('class_id')
-    .eq('user_id', ctx.userId).in('class_id', candidates.map(c => c.id))
+    .eq('user_id', previewViewerId(ctx.preview, ctx.userId)).in('class_id', candidates.map(c => c.id))
   const staff = new Set((staffRows ?? []).map(r => r.class_id))
   const checkinOnly = candidates.filter(c => staff.has(c.id)).map(c => ({ ...c, canManage: false }))
   return [...managed, ...checkinOnly].sort((a, b) => (a.starts_at ?? '9999').localeCompare(b.starts_at ?? '9999'))
