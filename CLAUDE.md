@@ -103,7 +103,9 @@ seção 1-ter. O estudo que fundamenta cada um (pesquisa, fontes, aplicação po
 Peças prontas para seguir os princípios (use em vez de recriar):
 - Trilha "você está aqui" e "voltar": o `Header` monta sozinho a partir do
   endereço (`src/lib/navTrail.ts` — tela nova com subtelas entra no mapa, com o
-  mesmo nome do menu); `trail={[...]}` para sobrescrever.
+  mesmo nome do menu); `trail={[...]}` para sobrescrever. O "voltar" leva para onde a pessoa estava
+  (`src/lib/backStack.ts`); `backHref` só vale para quem abriu a tela direto.
+  Tela sem `Header`: `BackLink`, nunca link fixo.
 - Filtro de unidade numa lista geral: `ScopeChip` (`src/components/ui/`), com
   `?unidade=escola:<id>|ministerio:<id>` (Inscrições e Reservas já aceitam).
 - Tela vazia: `EmptyState` (motivo + próximo passo; `compact` dentro de cartão).

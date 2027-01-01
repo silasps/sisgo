@@ -1,3 +1,4 @@
+import { BackLink } from '@/components/ui/BackLink'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { notFound } from 'next/navigation'
@@ -663,9 +664,9 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
       <header className="bg-white border-b border-gray-100 px-4 sm:px-6 py-4">
         <div className="max-w-3xl mx-auto flex items-center justify-between">
           <div>
-            <Link href={`/${slug}/inscricoes?tab=obreiro`} className="text-xs text-gray-400 hover:text-gray-600">
+            <BackLink href={`/${slug}/inscricoes?tab=obreiro`} className="text-xs text-gray-400 hover:text-gray-600">
               ← Voltar às inscrições
-            </Link>
+            </BackLink>
             <div className="mt-0.5 flex items-center gap-2">
               <h1 className="text-lg font-bold text-gray-900">{nomeCandidato}</h1>
               <ContactButtons name={nomeCandidato} email={allFields.email || preform?.email} phone={allFields.celular || preform?.phone}

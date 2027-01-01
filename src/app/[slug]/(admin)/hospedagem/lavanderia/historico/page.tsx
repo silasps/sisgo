@@ -4,7 +4,7 @@ import { Header } from '@/components/layout/Header'
 import { notFound } from 'next/navigation'
 import { isManagementRole, userHasAnyRole, HOSPEDAGEM_ROLES } from '@/lib/auth/permissions'
 import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
-import { WashingMachine, ArrowLeft, Timer, DollarSign } from 'lucide-react'
+import { WashingMachine, Timer, DollarSign } from 'lucide-react'
 import Link from '@/components/ui/PrefetchLink'
 
 type Props = {
@@ -104,14 +104,6 @@ export default async function HistoricoPage({ params, searchParams }: Props) {
     <>
       <Header title="Histórico de Lavanderia" />
       <main className="p-4 md:p-6 space-y-5">
-        <Link
-          href={`/${slug}/hospedagem/lavanderia`}
-          className="inline-flex items-center gap-1 text-xs text-gray-400 hover:text-gray-600 transition-colors"
-        >
-          <ArrowLeft size={12} />
-          Voltar ao painel
-        </Link>
-
         {/* Filters */}
         <div className="bg-white rounded-xl border border-gray-200 p-3 flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">

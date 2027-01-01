@@ -134,6 +134,7 @@ export function AllAppsPanel() {
 
   return createPortal(
     <div
+      data-nav-menu
       className="fixed inset-x-0 top-0 h-dvh z-[100] bg-white flex flex-col pt-[env(safe-area-inset-top)] md:inset-0 md:h-auto md:bg-black/30 md:items-start md:justify-center md:pt-20"
       style={viewportHeight ? { height: viewportHeight } : undefined}
       onClick={e => { if (e.target === e.currentTarget) closeAllApps() }}

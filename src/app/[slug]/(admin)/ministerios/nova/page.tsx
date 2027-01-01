@@ -1,6 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
 import { Header } from '@/components/layout/Header'
-import Link from '@/components/ui/PrefetchLink'
 import { redirect, notFound } from 'next/navigation'
 import { createMinistry } from '../[id]/actions'
 import { MinistryNameField } from './MinistryNameField'
@@ -55,14 +54,6 @@ export default async function NovoMinisterioPage({ params }: Props) {
     <>
       <Header
         title="Novo Ministério"
-        actions={
-          <Link
-            href={`/${slug}/ministerios`}
-            className="text-sm text-gray-500 hover:text-gray-900 transition-colors"
-          >
-            ← Voltar
-          </Link>
-        }
       />
       <main className="p-4 md:p-6 max-w-lg mx-auto">
         <div className="bg-white rounded-xl border border-gray-200 p-6">

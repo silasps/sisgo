@@ -1,5 +1,5 @@
+import { BackLink } from '@/components/ui/BackLink'
 import { notFound } from 'next/navigation'
-import Link from '@/components/ui/PrefetchLink'
 import { ConfirmSubmitButton } from '@/components/ui/ConfirmSubmitButton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { loadUnitStatement, UnitPayoutList, UnitReceiptList } from '@/components/finance/UnitStatement'
@@ -40,7 +40,7 @@ export default async function RepassesUnidadePage({ params }: Props) {
   return (
     <main className="p-4 md:p-6 space-y-6 max-w-3xl">
       <div>
-        <Link href={`/${slug}/financeiro/repasses`} className="text-xs text-gray-500 hover:text-gray-700">← Recebimentos e repasses</Link>
+        <BackLink href={`/${slug}/financeiro/repasses`} className="text-xs text-gray-500 hover:text-gray-700">← Recebimentos e repasses</BackLink>
         <h1 className="text-xl font-bold text-gray-900 mt-1">{name}</h1>
       </div>
 

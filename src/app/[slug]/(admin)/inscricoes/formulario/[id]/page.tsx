@@ -1,3 +1,4 @@
+import { BackLink } from '@/components/ui/BackLink'
 import { birthDateLabel, dateFieldLabel } from '@/lib/age'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
@@ -457,10 +458,10 @@ export default async function FormularioViewerPage({ params }: Props) {
       {/* Header */}
       <div className="min-h-16 shrink-0 sticky top-0 z-10 bg-white border-b border-gray-200 px-4 md:px-6 py-2 flex flex-wrap items-center gap-x-5">
         <div className="flex items-center gap-3 flex-wrap">
-          <Link href={`/${slug}/inscricoes`}
+          <BackLink href={`/${slug}/inscricoes`}
             className="text-sm text-gray-500 hover:text-gray-800 flex items-center gap-1">
             ← Inscrições
-          </Link>
+          </BackLink>
           <span className="text-gray-300">/</span>
           <span className="text-sm font-semibold text-gray-900 truncate">{nomeCandidato}</span>
           <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${STATUS_COLORS[app.status] ?? 'bg-gray-100 text-gray-500'}`}>

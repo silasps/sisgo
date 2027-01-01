@@ -1,3 +1,4 @@
+import { BackLink } from '@/components/ui/BackLink'
 import { notFound } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
 import { createClient } from '@/lib/supabase/server'
@@ -49,7 +50,7 @@ export default async function CheckinClassPage({ params }: Props) {
   return (
     <main className="p-4 md:p-6 max-w-2xl mx-auto space-y-4">
       <div>
-        <Link href={canManage ? `/${slug}/eventos/${classId}` : `/${slug}/eventos?todos=1`} className="text-xs text-gray-400 hover:text-gray-700">{canManage ? '← Painel do evento' : '← Eventos'}</Link>
+        <BackLink href={canManage ? `/${slug}/eventos/${classId}` : `/${slug}/eventos?todos=1`} className="text-xs text-gray-400 hover:text-gray-700">{canManage ? '← Painel do evento' : '← Eventos'}</BackLink>
         <h1 className="text-xl font-bold text-gray-900 mt-1">{school.name} — {turma.name}</h1>
         <p className="text-sm text-gray-500">{[eventDatesLabel(turma.starts_at, turma.ends_at), turma.location].filter(Boolean).join(' · ')}</p>
         {canManage && (

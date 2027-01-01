@@ -194,6 +194,13 @@ este é o guia completo.
    no topo e o "voltar" leva para onde a pessoa estava.
    - A trilha (Início › Escolas › DNA) é montada sozinha pelo `Header` a
      partir do endereço.
+   - O "voltar" leva para a última tela diferente em que a pessoa estava, com
+     os filtros dela (`src/lib/backStack.ts`, anotado pelo `BackTracker` do
+     layout). Abas da mesma unidade contam como um lugar só; o menu e o Início
+     recomeçam o caminho; depois de enviar um formulário, a tela dele sai do
+     caminho. Quem abriu a tela direto vai para `backHref` ou para a tela
+     "mãe". Tela sem `Header` usa `BackLink` (`src/components/ui/`), nunca um
+     link fixo de "voltar". Menu novo marca `data-nav-menu`.
    - O `WorkspaceTabBar` destaca uma aba só: a de `href` mais específico,
      contando os `alsoMatches`.
    - Sub-abas usam `variant="sub"`.

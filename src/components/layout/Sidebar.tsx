@@ -107,6 +107,7 @@ export function Sidebar({ items, isOpen = false, onClose, user, collapsed = fals
 
   return (
     <aside
+      data-nav-menu
       onMouseEnter={() => setHovering(true)}
       onMouseLeave={() => setHovering(false)}
       className={[
