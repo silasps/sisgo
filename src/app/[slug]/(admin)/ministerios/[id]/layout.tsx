@@ -1,8 +1,8 @@
 import { Header } from '@/components/layout/Header'
 import { WorkspaceTabBar } from '@/components/layout/WorkspaceTabBar'
-import { redirect, notFound } from 'next/navigation'
-import { isManagementRole } from '@/lib/auth/permissions'
-import { getOrgAndUser, getWorkspaceRole, getWorkspaceMinistry, getWorkspaceMinistryLink } from './_data'
+import { notFound } from 'next/navigation'
+import { requireMinistryAccess } from '@/lib/auth/page-access'
+import { getWorkspaceMinistry } from './_data'
 
 type Props = {
   children: React.ReactNode
@@ -12,25 +12,11 @@ type Props = {
 export default async function MinisterioWorkspaceLayout({ children, params }: Props) {
   const { slug, id } = await params
 
-  const { user, orgId } = await getOrgAndUser(slug)
-  if (!user || !orgId) notFound()
-
-  const { role, preview } = await getWorkspaceRole(user.id, orgId)
-  const isManagement = isManagementRole(role)
-  // Papéis de departamento (hospitalidade, secretaria, cozinha, manutenção) só
-  // entram no ministério vinculado à própria função — /ministerios já os
-  // redireciona pra cá; sem essa checagem, batiam num notFound() indevido.
-  const DEPT_ROLES = ['hospitalidade', 'secretaria', 'cozinha', 'manutencao']
-  const isDeptRole = DEPT_ROLES.includes(role)
-
+  // Quem entra: gestão, departamento ligado ao ministério, ou quem lidera/é
+  // membro DESTE — a mesma conferência das páginas (lib/auth/page-access).
+  const { orgId, isManagement, link } = await requireMinistryAccess(slug, id)
   const ministry = await getWorkspaceMinistry(orgId, id)
   if (!ministry) notFound()
-
-  // Fora da gestão/departamento, quem entra é quem lidera ou é membro DESTE
-  // ministério, seja qual for o papel principal — ver lib/auth/unit-access.
-  const canEnterByRole = isManagement || (isDeptRole && ministry.linked_role === role)
-  const link = await getWorkspaceMinistryLink(user.id, orgId, role, preview, id)
-  if (!canEnterByRole && !link) redirect(`/${slug}/ministerios`)
 
   const base = `/${slug}/ministerios/${id}`
   // Mesmo molde das unidades (princípio 8): Geral → trabalho → pessoas →

@@ -1,3 +1,4 @@
+import { requireSchoolAccess } from '@/lib/auth/page-access'
 import { MarkMuralRead } from '@/components/units/MarkMuralRead'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -23,6 +24,7 @@ type Props = {
 // Chat (/[slug]/chat) ficou só com as conversas.
 export default async function EscolaOverviewPage({ params }: Props) {
   const { slug, id } = await params
+  await requireSchoolAccess(slug, id)
   const supabase = await createClient()
   const sbAdmin = createAdminClient()
 

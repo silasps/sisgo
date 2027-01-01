@@ -2,10 +2,8 @@ import { createClient } from '@/lib/supabase/server'
 import { Header } from '@/components/layout/Header'
 import { WorkspaceTabBar } from '@/components/layout/WorkspaceTabBar'
 import { ActiveArea } from '@/components/layout/active-area-context'
-import { redirect, notFound } from 'next/navigation'
-import { isManagementRole } from '@/lib/auth/permissions'
-import { getCurrentOrganizationRole } from '@/lib/auth/org-role'
-import { getSchoolLink } from '@/lib/auth/unit-access'
+import { notFound } from 'next/navigation'
+import { requireSchoolAccess } from '@/lib/auth/page-access'
 import { participantNoun } from '@/lib/schools'
 import { eventTabs } from '@/lib/classTabs'
 import { latestEditionId } from '@/lib/events/eventArea'
@@ -17,18 +15,10 @@ type Props = {
 
 export default async function EscolaWorkspaceLayout({ children, params }: Props) {
   const { slug, id } = await params
+  // Quem entra: gestão, ou quem lidera/serve NESTA escola — a mesma
+  // conferência das páginas (lib/auth/page-access).
+  const { orgId, isManagement, link } = await requireSchoolAccess(slug, id)
   const supabase = await createClient()
-
-  const [{ data: { user } }, { data: org }] = await Promise.all([
-    supabase.auth.getUser(),
-    supabase.from('organizations').select('id').eq('slug', slug).single(),
-  ])
-  if (!user || !org) notFound()
-  const orgId = org.id
-
-  const { role, preview } = await getCurrentOrganizationRole(supabase, user.id, orgId)
-  const isManagement = isManagementRole(role)
-
   const { data: escola } = await supabase
     .from('schools')
     .select('id, name, school_type')
@@ -36,11 +26,6 @@ export default async function EscolaWorkspaceLayout({ children, params }: Props)
     .eq('organization_id', orgId)
     .single()
   if (!escola) notFound()
-
-  // Fora da gestão, quem entra é quem tem vínculo com ESTA escola (líder ou
-  // obreiro), seja qual for o papel principal — ver lib/auth/unit-access.
-  const link = await getSchoolLink({ userId: user.id, orgId, role, preview }, id)
-  if (!isManagement && !link) redirect(`/${slug}/escolas`)
 
   const canConfigure = isManagement || link === 'lider'
   const isEvent = escola.school_type === 'evento'

@@ -1,3 +1,4 @@
+import { requireClassAccess } from '@/lib/auth/page-access'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { notFound } from 'next/navigation'
@@ -13,6 +14,7 @@ function formatDateFull(iso: string | null) {
 
 export default async function CertificadoPage({ params }: Props) {
   const { slug, id, classId, personId } = await params
+  await requireClassAccess(slug, id, classId)
 
   const supabase = await createClient()
   const { data: org } = await supabase.from('organizations').select('id, name').eq('slug', slug).single()

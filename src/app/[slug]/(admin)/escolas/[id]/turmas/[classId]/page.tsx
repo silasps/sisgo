@@ -1,3 +1,4 @@
+import { requireClassAccess } from '@/lib/auth/page-access'
 import { redirect } from 'next/navigation'
 import { isEventSchool } from '@/lib/events/eventArea'
 import { TurmaEditor } from './TurmaEditor'
@@ -9,6 +10,7 @@ type Props = {
 
 export default async function EditarTurmaPage({ params, searchParams }: Props) {
   const { slug, id, classId } = await params
+  await requireClassAccess(slug, id, classId)
   const sp = await searchParams
   // Evento é área própria: configurar a edição fica em /eventos.
   if (await isEventSchool(id)) {

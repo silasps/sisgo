@@ -1,3 +1,4 @@
+import { requireClassAccess } from '@/lib/auth/page-access'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { notFound } from 'next/navigation'
@@ -12,6 +13,7 @@ type Props = {
 
 export default async function PresencasTurmaPage({ params, searchParams }: Props) {
   const { slug, id, classId } = await params
+  await requireClassAccess(slug, id, classId)
   const { data: dateParam } = await searchParams
 
   const today = new Date().toISOString().slice(0, 10)

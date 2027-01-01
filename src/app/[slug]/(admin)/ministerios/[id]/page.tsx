@@ -1,3 +1,4 @@
+import { requireMinistryAccess } from '@/lib/auth/page-access'
 import { MarkMuralRead } from '@/components/units/MarkMuralRead'
 import { LinkedEventsCard } from '@/components/events/LinkedEventsCard'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -23,6 +24,7 @@ type Props = {
 // voltou pra cá — o Chat (/[slug]/chat) ficou só com as conversas.
 export default async function MinisterioOverviewPage({ params, searchParams }: Props) {
   const { slug, id } = await params
+  await requireMinistryAccess(slug, id)
   const { msg, erro } = await searchParams
 
   const sbAdmin = createAdminClient()

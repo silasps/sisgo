@@ -1,3 +1,4 @@
+import { requireSchoolAccess } from '@/lib/auth/page-access'
 import Link from '@/components/ui/PrefetchLink'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -42,6 +43,7 @@ type Props = {
 
 export default async function EscolaEquipePage({ params, searchParams }: Props) {
   const { slug, id } = await params
+  await requireSchoolAccess(slug, id)
   const { msg, pending, erro } = await searchParams
   const supabase = await createClient()
   const sbAdmin = createAdminClient()

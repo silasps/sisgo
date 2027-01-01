@@ -1,3 +1,4 @@
+import { requireSchoolAccess } from '@/lib/auth/page-access'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { notFound, redirect } from 'next/navigation'
@@ -28,6 +29,7 @@ const STATUS_LABEL: Record<string, { label: string; color: string }> = {
 // de Pessoas — ver comentário em pessoas/page.tsx sobre LGPD).
 export default async function EscolaAlunosPage({ params }: Props) {
   const { slug, id } = await params
+  await requireSchoolAccess(slug, id)
 
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()

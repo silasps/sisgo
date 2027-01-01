@@ -1,3 +1,4 @@
+import { requireProfileAccess } from '@/lib/auth/page-access'
 import QRCode from 'qrcode'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -10,6 +11,7 @@ type Props = { params: Promise<{ slug: string; personId: string }> }
 
 export default async function CarteirinhaImprimirPage({ params }: Props) {
   const { slug, personId } = await params
+  await requireProfileAccess(slug)
   const supabase = await createClient()
 
   const { data: org } = await supabase

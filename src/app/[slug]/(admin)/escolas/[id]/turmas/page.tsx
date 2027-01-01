@@ -1,3 +1,4 @@
+import { requireSchoolAccess } from '@/lib/auth/page-access'
 import { notFound } from 'next/navigation'
 import Link from '@/components/ui/PrefetchLink'
 import { Pencil } from 'lucide-react'
@@ -23,6 +24,7 @@ type Props = {
 // ninguém abrir uma turma "zerada" sem saber por quê.
 export default async function TurmasPage({ params, searchParams }: Props) {
   const { slug, id } = await params
+  await requireSchoolAccess(slug, id)
   const { erro } = await searchParams
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()

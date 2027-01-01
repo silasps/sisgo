@@ -1,3 +1,4 @@
+import { requireMinistryAccess } from '@/lib/auth/page-access'
 import Link from '@/components/ui/PrefetchLink'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect, notFound } from 'next/navigation'
@@ -52,6 +53,7 @@ function daysAgo(d: string) {
 
 export default async function EquipePage({ params, searchParams }: Props) {
   const { slug, id } = await params
+  await requireMinistryAccess(slug, id)
   const { msg, pending, erro } = await searchParams
 
   const supabase = await getWorkspaceClient()

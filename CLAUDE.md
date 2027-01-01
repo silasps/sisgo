@@ -38,6 +38,22 @@ Aconteceu com a migration 199 (`schools.event_class_id`), corrigida na 204.
 - Depois de todo `--apply` que crie FK, teste pela API (supabase-js) uma
   consulta que junte as duas tabelas e confira o `error`, não só o `data`.
 
+### Privacidade: tabela com dado pessoal nunca fica aberta
+
+A chave pública do banco vai no navegador: política com `using (true)`, tabela
+sem RLS ou "qualquer um da organização" entrega os dados a quem chamar a API
+direto, mesmo que nenhuma tela mostre. Aconteceu com `school_applications`
+(corrigido na 214).
+
+- Tabela nova: `enable row level security` na mesma migration. Se só o servidor
+  (`createAdminClient`) usa, nenhuma política.
+- Formulário por link (token) lê e grava pelo servidor, nunca por política
+  para `anon`.
+- Página dentro de `/ministerios/[id]`, `/escolas/[id]` ou `/pessoas/[personId]`:
+  chame `requireMinistryAccess`, `requireSchoolAccess`, `requireClassAccess` ou
+  `requireProfileAccess` (`src/lib/auth/page-access.ts`) antes da primeira
+  consulta. Só o layout barrar não basta: a página já mandou os dados.
+
 ## Importar inscrições de formulários externos (Google Forms etc.)
 
 Se o usuário pedir para importar um `.xlsx`/`.csv` de respostas de um
