@@ -16,13 +16,14 @@ import { fillMissingPfCodes } from '@/lib/background-checks/certidaoCode'
 import BackgroundChecksSection from './BackgroundChecksSection'
 import { PularReferencia } from './PularReferencia'
 import { answerLabel } from '@/lib/inscricoes/answerLabel'
+import { AlertaMenores } from './AlertaMenores'
 import { ConferirReferencia } from './ConferirReferencia'
 import { LODGING_ANSWERS } from '@/lib/staff/lodgingAnswer'
 import { birthDateLabel, dateFieldLabel } from '@/lib/age'
 import { completionContext, incompleteSections } from '@/lib/staff/staffFormCompletion'
 import { QuemResponde } from './QuemResponde'
 import { RespostasAnteriores } from './RespostasAnteriores'
-import { getOtherLeader, getRecentLeader, getReferenceContact, REFERENCE_OPEN_STATUSES, type ReferenceContact } from '@/lib/staff/referenceContact'
+import { choseRecentLeader, getOtherLeader, getRecentLeader, getReferenceContact, REFERENCE_OPEN_STATUSES, type ReferenceContact } from '@/lib/staff/referenceContact'
 import { ResponsavelReferenceGate } from './ResponsavelReferenceGate'
 import { HospedagemHandoffCard } from './HospedagemHandoffCard'
 import { HospedagemSolicitacaoCard } from './HospedagemSolicitacaoCard'
@@ -901,15 +902,12 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
               <TrocaInfo contact={pastorContact} />
               {canAskReference && (pastorPendente || pastorRef?.status === 'enviado') && (
                 <QuemResponde staffApplicationId={id} organizationId={app.organization_id} slug={slug} tipo="pastor"
-                  contact={pastorContact} suggestion={getOtherLeader(formData)} candidateName={nomeCandidato} canEdit={canManagePastorSkip} answered={pastorRef?.status === 'enviado'} />
+                  contact={pastorContact} suggestion={getOtherLeader(formData)} candidateName={nomeCandidato} canEdit={canManagePastorSkip} answered={pastorRef?.status === 'enviado'}
+                  answeredBy={(pastorRef?.form_data as Record<string, string> | null)?.pastor_nome} />
               )}
               {pastorRef?.status === 'enviado' && pastorRef.form_data && (
                 <div className="mt-2 space-y-1">
-                  {(pastorRef.form_data as Record<string, string>).conduta_menores === 'tem_preocupacao' && (
-                    <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-2 py-1.5">
-                      ⚠ Referência sinalizou preocupação sobre conduta com menores
-                    </p>
-                  )}
+                  <AlertaMenores data={pastorRef.form_data} quem={choseRecentLeader(formData) ? 'líder' : 'pastor'} reviewed={!!pastorRef.reviewed_at} />
                   {orderedRefEntries(pastorRef.form_data as Record<string, unknown>, REF_FIELD_ORDER.pastor).map(([k, v]) => (
                     <FieldRow key={k} label={formatRefFieldLabel(k)} value={formatRefFieldValue(String(v ?? ''))} />
                   ))}
@@ -953,11 +951,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                 )}
                 {liderancaRef.status === 'enviado' && liderancaRef.form_data && (
                   <div className="mt-2 space-y-1">
-                    {(liderancaRef.form_data as Record<string, string>).conduta_menores === 'tem_preocupacao' && (
-                      <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-2 py-1.5">
-                        ⚠ Referência sinalizou preocupação sobre conduta com menores
-                      </p>
-                    )}
+                    <AlertaMenores data={liderancaRef.form_data} quem="liderança recente" />
                     {orderedRefEntries(liderancaRef.form_data as Record<string, unknown>, REF_FIELD_ORDER.lideranca).map(([k, v]) => (
                       <FieldRow key={k} label={formatRefFieldLabel(k)} value={formatRefFieldValue(String(v ?? ''))} />
                     ))}
@@ -974,15 +968,12 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
                 <TrocaInfo contact={amigoContact} />
                 {canAskReference && (amigoPendente || amigoRef?.status === 'enviado') && (
                   <QuemResponde staffApplicationId={id} organizationId={app.organization_id} slug={slug} tipo="amigo"
-                    contact={amigoContact} candidateName={nomeCandidato} canEdit={canManagePastorSkip} answered={amigoRef?.status === 'enviado'} />
+                    contact={amigoContact} candidateName={nomeCandidato} canEdit={canManagePastorSkip} answered={amigoRef?.status === 'enviado'}
+                  answeredBy={(amigoRef?.form_data as Record<string, string> | null)?.ref_nome} />
                 )}
                 {amigoRef?.status === 'enviado' && amigoRef.form_data && (
                   <div className="mt-2 space-y-1">
-                    {(amigoRef.form_data as Record<string, string>).conduta_menores === 'tem_preocupacao' && (
-                      <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-2 py-1.5">
-                        ⚠ Referência sinalizou preocupação sobre conduta com menores
-                      </p>
-                    )}
+                    <AlertaMenores data={amigoRef.form_data} quem="amigo" reviewed={!!amigoRef.reviewed_at} />
                     {orderedRefEntries(amigoRef.form_data as Record<string, unknown>, REF_FIELD_ORDER.amigo).map(([k, v]) => (
                       <FieldRow key={k} label={formatRefFieldLabel(k)} value={formatRefFieldValue(String(v ?? ''))} />
                     ))}

@@ -533,6 +533,9 @@ export interface FormDict {
     amigo_decl: string
     conduta_menores_q: string  // {name} placeholder
     conduta_menores_detalhe: string
+    conduta_menores_nao: string
+    conduta_menores_sim: string
+    conduta_menores_aviso: string
     // Liderança de experiência recente form (escola/missão)
     lideranca_intro: string    // {name} placeholder
     lideranca_funcao: string

@@ -13,7 +13,7 @@ type Message = { kind: 'ok' | 'erro'; text: string }
 
 // Recomendação ainda sem resposta: quem vai responder, trocar a pessoa,
 // reenviar o e-mail e pegar o link para mandar por outro meio.
-export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, contact, suggestion, candidateName, canEdit, answered = false }: {
+export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, contact, suggestion, candidateName, canEdit, answered = false, answeredBy }: {
   staffApplicationId: string
   organizationId: string
   slug: string
@@ -26,6 +26,8 @@ export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, c
   canEdit: boolean
   /** Já respondeu: só dá para trocar, e a resposta fica guardada. */
   answered?: boolean
+  /** Nome que a pessoa pôs na própria resposta (cobre pedidos sem contato informado). */
+  answeredBy?: string
 }) {
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState({ nome: '', email: '', telefone: '' })
@@ -85,7 +87,7 @@ export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, c
     <div className="mt-2 space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
       <div className="text-sm">
         <p className="text-xs font-medium text-gray-500">{answered ? 'Quem respondeu' : 'Quem vai responder'}</p>
-        <p className="font-medium text-gray-900">{contact.nome || 'Ainda não informado'}</p>
+        <p className="font-medium text-gray-900">{contact.nome || (answered && answeredBy?.trim()) || 'Ainda não informado'}</p>
         {contact.origem && <p className="text-xs text-gray-600">Escolha do candidato: {contact.origem}</p>}
         {(contact.email || contact.telefone) && (
           <p className="break-words text-xs text-gray-600">{[contact.email, contact.telefone].filter(Boolean).join(' · ')}</p>
@@ -97,7 +99,7 @@ export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, c
           {canEdit && (
             <button type="button" disabled={isPending} className={BTN}
               onClick={() => { setForm({ nome: '', email: '', telefone: '' }); setPhoneKey(k => k + 1); setMessage(null); setEditing(true) }}>
-              <UserPen className="size-3.5" /> {contact.nome ? 'Trocar quem responde' : 'Informar quem responde'}
+              <UserPen className="size-3.5" /> {contact.nome || answered ? 'Trocar quem responde' : 'Informar quem responde'}
             </button>
           )}
           {canEdit && !answered && contact.email && (

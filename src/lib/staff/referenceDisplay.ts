@@ -82,8 +82,8 @@ export function orderedRefEntries(data: Record<string, unknown>, order: readonly
 
 // Opções gravadas como código no form_data (FormularioReferencia.tsx).
 const REF_VALUE_LABELS: Record<string, string> = {
-  sem_preocupacao: 'Sem preocupação',
-  tem_preocupacao: 'Tem preocupação',
+  sem_preocupacao: 'Não, sem preocupação',
+  tem_preocupacao: 'Sim, marcou que tem preocupação',
   sim_ressalvas: 'Sim, com ressalvas',
   nao: 'Não',
   mae: 'Mãe',

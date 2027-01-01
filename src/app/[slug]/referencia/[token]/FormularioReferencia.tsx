@@ -77,11 +77,12 @@ function CondutaMenoresField({ candidatoNome, d, selectPh }: {
       <Select
         label={t(d.ref.conduta_menores_q, { name: candidatoNome })}
         name="conduta_menores" required selectPlaceholder={selectPh}
-        options={[{ value: 'sem_preocupacao', label: d.opts.no }, { value: 'tem_preocupacao', label: d.opts.yes }]}
+        options={[{ value: 'sem_preocupacao', label: d.ref.conduta_menores_nao }, { value: 'tem_preocupacao', label: d.ref.conduta_menores_sim }]}
         onChange={(e) => setPreocupa(e.target.value === 'tem_preocupacao')}
       />
       {preocupa && (
-        <div className="mt-3">
+        <div className="mt-3 space-y-3">
+          <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{d.ref.conduta_menores_aviso}</p>
           <TextArea label={d.ref.conduta_menores_detalhe} name="conduta_menores_detalhe" required rows={3} />
         </div>
       )}
