@@ -33,7 +33,7 @@ const APP_STATUS: Record<string, string> = {
 }
 
 const REF_TYPES: { type: string; label: string; order: keyof typeof REF_FIELD_ORDER }[] = [
-  { type: 'pastor', label: 'Recomendação do pastor', order: 'pastor' },
+  { type: 'pastor', label: 'Recomendação do pastor ou líder', order: 'pastor' },
   { type: 'lideranca_experiencia', label: 'Liderança de experiência anterior', order: 'lideranca' },
   { type: 'amigo', label: 'Recomendação do amigo', order: 'amigo' },
   { type: 'responsavel', label: 'Autorização do responsável', order: 'responsavel' },

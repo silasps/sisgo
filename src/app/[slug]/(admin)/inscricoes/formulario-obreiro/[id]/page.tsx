@@ -22,7 +22,7 @@ import { birthDateLabel, dateFieldLabel } from '@/lib/age'
 import { completionContext, incompleteSections } from '@/lib/staff/staffFormCompletion'
 import { QuemResponde } from './QuemResponde'
 import { RespostasAnteriores } from './RespostasAnteriores'
-import { getRecentLeader, getReferenceContact, REFERENCE_OPEN_STATUSES, type ReferenceContact } from '@/lib/staff/referenceContact'
+import { getOtherLeader, getRecentLeader, getReferenceContact, REFERENCE_OPEN_STATUSES, type ReferenceContact } from '@/lib/staff/referenceContact'
 import { ResponsavelReferenceGate } from './ResponsavelReferenceGate'
 import { HospedagemHandoffCard } from './HospedagemHandoffCard'
 import { HospedagemSolicitacaoCard } from './HospedagemSolicitacaoCard'
@@ -607,6 +607,9 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
   const canAskReference = REFERENCE_OPEN_STATUSES.includes(app.status)
   const pastorContact = getReferenceContact(formData, 'pastor')
   const amigoContact = getReferenceContact(formData, 'amigo')
+  // Pedido à parte dos formulários antigos; hoje é um só, para quem o candidato escolhe.
+  const liderancaContact = getRecentLeader(formData)
+  const liderancaIsPastor = !!liderancaContact?.email && liderancaContact.email.toLowerCase() === pastorContact.email.toLowerCase()
   const showReferencias = !!(amigoPendente || app.amigo_reference_skip_reason || pastorRef || amigoRef || liderancaRef || app.pastor_reference_skip_reason || responsavelRef || isMinorCandidate || pastorPendente)
   const showHospitalidade = !!(canRequestHospedagem || app.hospedagem_skip_reason)
   const showExAlunoFinance = !!(wasStudentBefore && exAlunoFinanceSummary)
@@ -898,7 +901,7 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
               <TrocaInfo contact={pastorContact} />
               {canAskReference && (pastorPendente || pastorRef?.status === 'enviado') && (
                 <QuemResponde staffApplicationId={id} organizationId={app.organization_id} slug={slug} tipo="pastor"
-                  contact={pastorContact} suggestion={getRecentLeader(formData)} candidateName={nomeCandidato} canEdit={canManagePastorSkip} answered={pastorRef?.status === 'enviado'} />
+                  contact={pastorContact} suggestion={getOtherLeader(formData)} candidateName={nomeCandidato} canEdit={canManagePastorSkip} answered={pastorRef?.status === 'enviado'} />
               )}
               {pastorRef?.status === 'enviado' && pastorRef.form_data && (
                 <div className="mt-2 space-y-1">
@@ -938,9 +941,16 @@ export default async function FormularioObreiroViewerPage({ params, searchParams
             {liderancaRef && (
               <div className="py-2 border-t border-gray-50">
                 <p className="text-xs font-semibold text-gray-500 mb-1">Liderança da experiência recente (escola/missão)</p>
-                <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${liderancaRef.status === 'enviado' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
-                  {liderancaRef.status === 'enviado' ? 'Enviado' : 'Pendente'}
+                <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${liderancaRef.status === 'enviado' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700'}`}>
+                  {liderancaRef.status === 'enviado' ? 'Enviado' : 'Não obrigatória'}
                 </span>
+                {liderancaRef.status !== 'enviado' && (
+                  <p className="mt-1.5 text-xs text-gray-600">
+                    {liderancaIsPastor && pastorRef?.status === 'enviado'
+                      ? `${liderancaContact.nome} já respondeu a recomendação acima. Não precisa responder de novo.`
+                      : `${liderancaContact?.nome ? `Pedido enviado para ${liderancaContact.nome}, sem resposta` : 'Sem resposta'}. Não impede a aprovação.`}
+                  </p>
+                )}
                 {liderancaRef.status === 'enviado' && liderancaRef.form_data && (
                   <div className="mt-2 space-y-1">
                     {(liderancaRef.form_data as Record<string, string>).conduta_menores === 'tem_preocupacao' && (

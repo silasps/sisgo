@@ -3,12 +3,14 @@
 // avança nem envia com seção incompleta, e o DH vê o que falta.
 // Mudou um campo obrigatório na tela, mude aqui também.
 
+import { choseRecentLeader } from '@/lib/staff/referenceContact'
+
 export type CompletionContext = {
   /** Já serve e só atualiza o cadastro: algumas perguntas não aparecem. */
   isUpdatingExisting: boolean
   friendRequired: boolean
-  /** Falso se o DH já trocou quem responde pelo pastor ou pulou a etapa. */
-  pastorEmailRequired: boolean
+  /** A pessoa escolhe quem responde (pastor ou liderança recente) e dá o e-mail. Falso se o DH já trocou ou pulou. */
+  leaderReferenceRequired: boolean
 }
 
 type Section = Record<string, unknown>
@@ -51,7 +53,7 @@ export function completionContext(input: {
   return {
     isUpdatingExisting: input.isUpdatingExisting,
     friendRequired: input.orgRequiresFriend && !input.isUpdatingExisting && !input.amigoSkipped && !swaps?.amigo,
-    pastorEmailRequired: !input.isUpdatingExisting && !input.pastorSkipped && !swaps?.pastor,
+    leaderReferenceRequired: !input.isUpdatingExisting && !input.pastorSkipped && !swaps?.pastor,
   }
 }
 
@@ -90,7 +92,10 @@ export function missingFields(section: number, formData: unknown, ctx: Completio
       break
     case 4:
       req('igreja_nome', 'igreja_cidade', 'tempo_igreja', 'pastor_nome')
-      if (ctx.pastorEmailRequired) req('pastor_email')
+      if (ctx.leaderReferenceRequired) {
+        req('referencia_por')
+        if (!choseRecentLeader(fd)) req('pastor_email')
+      }
       req('conversou_pastor', 'igreja_ciente')
       if (ctx.friendRequired) req('amigo_nome', 'amigo_email')
       break
@@ -98,6 +103,13 @@ export function missingFields(section: number, formData: unknown, ctx: Completio
       req('experiencia_recente_tipo')
       if (s.experiencia_recente_tipo === 'escola') req('escola_nome', 'escola_lider_nome', 'escola_lider_tel')
       if (s.experiencia_recente_tipo === 'missao') req('missao_descricao', 'missao_organizacao', 'missao_lider_nome', 'missao_lider_tel')
+      // Escolheu a liderança recente para responder: sem escola/projeto, a escolha
+      // tem que ser refeita (a própria seção 5 passa para o pastor).
+      if (ctx.leaderReferenceRequired && choseRecentLeader(fd)) {
+        if (s.experiencia_recente_tipo === 'escola') req('escola_lider_email')
+        else if (s.experiencia_recente_tipo === 'missao') req('missao_lider_email')
+        else if (filled(s.experiencia_recente_tipo)) need.push('referencia_por')
+      }
       break
     case 6:
       req('modalidade_servico')

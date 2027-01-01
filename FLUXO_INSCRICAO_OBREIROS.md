@@ -124,11 +124,17 @@ assinatura fica como pendência na aprovação. Detalhes no
 ## 4. Envio automático de recomendações
 
 - Assim que a pessoa **finaliza** o formulário:
-  - **Obrigatório:** e-mail automático enviado ao **pastor** pedindo
-    recomendação.
-  - **Condicional:** se a pessoa indicou uma escola cursada, e-mail também
-    enviado à **liderança daquela escola**, com perguntas focadas no
-    período da escola (o que o líder observou/avaliou naquele tempo).
+  - **Obrigatório:** e-mail automático pedindo recomendação a **uma pessoa que
+    o candidato escolhe** na seção 4 (`form_data.s4.referencia_por`): o
+    **pastor** ou o **líder da escola/projeto mais recente** (contato na seção
+    5, com e-mail obrigatório nesse caso). A seção 5 repete a escolha e deixa
+    mudar ali mesmo, sem voltar; se faltar, pede o e-mail do pastor na hora, e
+    sem escola nem projeto passa sozinha para o pastor (`withSection`). Desde 2027-01-01 é um pedido só; os
+    dois usam a mesma referência (`type = 'pastor'`), com a mesma conferência,
+    troca e pulo.
+  - O pedido à parte para a liderança (`lideranca_experiencia`) só existe em
+    formulários enviados antes disso: aparece como "Não obrigatória", e o link
+    antigo continua valendo.
   - Cada formulário de recomendação é **único por processo** (tem um ID
     vinculado à inscrição específica) — não é um link genérico reutilizável.
 - **Na tela de confirmação**, depois de finalizar, a pessoa também vê o
@@ -186,7 +192,7 @@ assinatura fica como pendência na aprovação. Detalhes no
   recomendação sem resposta tem o mesmo efeito do pular (e do desfazer).
 - **Trocar quem responde (2026-12-27):** do rascunho até a decisão final, o DH
   pode, na seção Referências, trocar a pessoa do pastor ou do amigo (com atalho
-  para a liderança da última escola), reenviar o e-mail ou copiar o link. A
+  para quem o candidato não escolheu: liderança recente ou pastor), reenviar o e-mail ou copiar o link. A
   troca gera link novo; quem abrir o antigo vê o aviso de que não precisa mais
   responder (`reference_forms.previous_tokens`). Se já havia resposta, ela vai
   para `previous_answers` (aparece como "Resposta anterior") e a etapa volta a

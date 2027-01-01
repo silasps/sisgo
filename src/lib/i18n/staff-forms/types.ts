@@ -243,6 +243,11 @@ export interface StaffFormDict {
     pastor_concorda: string
     igreja_ciente: string
     pastor_hint: string
+    referencia_section: string
+    referencia_por: string
+    referencia_pastor: string
+    referencia_lider: string
+    referencia_lider_hint: string
     amigo_section: string
     amigo_nome: string
     amigo_email: string
@@ -260,6 +265,11 @@ export interface StaffFormDict {
     tipo_missao: string
     tipo_nenhuma: string
     tipo_ja_sirvo: string
+    referencia_lider_escola: string
+    referencia_lider_missao: string
+    referencia_lider_hint: string
+    referencia_pode_mudar: string
+    referencia_sem_lider: string
     escola_nome: string
     escola_periodo: string
     escola_lideranca_section: string

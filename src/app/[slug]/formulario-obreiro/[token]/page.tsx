@@ -221,7 +221,7 @@ export default async function FormularioObreiroPage({ params, searchParams }: Pr
             prefill={prefill}
             initialSection={reopenAt?.section ?? app.current_section ?? 1}
             sectionIncomplete={!!reopenAt}
-            pastorEmailRequired={completion.pastorEmailRequired}
+            leaderReferenceRequired={completion.leaderReferenceRequired}
             friendRequired={friendRequired}
             friendMissing={friendMissing}
             initialData={formData}

@@ -14,7 +14,7 @@ type Props = {
 }
 
 const REF_SHARE_TITLE: Record<string, string> = {
-  pastor: 'Recomendação pastoral',
+  pastor: 'Recomendação do pastor ou líder',
   amigo: 'Carta de recomendação',
   lideranca_experiencia: 'Recomendação de liderança',
   responsavel: 'Autorização do responsável',

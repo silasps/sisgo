@@ -95,6 +95,8 @@ export const SECTIONS: FormSection[] = [
       { label: 'Qual ministério', key: 'ministerio_qual' },
       { label: 'Tem liderança?', key: 'tem_lideranca', options: SIM_NAO },
       { label: 'Cargo de liderança', key: 'lideranca_cargo' },
+      // Só leitura: depois do envio, mudar quem responde é na seção Referências.
+      { label: 'Quem responde a recomendação', key: 'referencia_por', readOnly: true, options: [{ value: 'pastor', label: 'Pastor' }, { value: 'lider', label: 'Líder da escola ou projeto mais recente' }] },
       { label: 'Nome do pastor', key: 'pastor_nome' },
       { label: 'Cargo do pastor', key: 'pastor_cargo' },
       { label: 'E-mail do pastor', key: 'pastor_email' },

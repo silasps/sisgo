@@ -4,6 +4,7 @@ import { useRef, useState, useEffect, useContext, createContext } from 'react'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { HeartHandshake, Camera, IdCard, FileText, KeyRound, Copy, Check, LogOut, ExternalLink } from 'lucide-react'
+import { withSection } from '@/lib/staff/referenceContact'
 import { salvarSecaoObreiro, salvarSecaoObreiroComArquivos, enviarFormularioObreiro, gerarLinkReferenciaObreiro, irParaSecaoObreiro } from './actions'
 
 const SECTIONS_COM_ARQUIVO = new Set([3, 7, 10])
@@ -68,8 +69,8 @@ type Props = {
   friendMissing?: boolean
   /** Rascunho reaberto numa seção anterior que ficou incompleta. */
   sectionIncomplete?: boolean
-  /** Falso se o DH já resolveu a recomendação do pastor com outra pessoa. */
-  pastorEmailRequired?: boolean
+  /** A pessoa ainda precisa dizer quem responde a recomendação (pastor ou liderança recente). */
+  leaderReferenceRequired?: boolean
   slug: string
   token: string
   applicationId: string
@@ -838,9 +839,32 @@ function S3Familia({ data, estadoCivilS2, isUpdatingExisting }: { data?: Record<
   )
 }
 
-function S4Igreja({ data, isUpdatingExisting, friendRequired, pastorEmailRequired }: { data?: Record<string, string>; isUpdatingExisting?: boolean; friendRequired?: boolean; pastorEmailRequired?: boolean }) {
+/** Pastor ou liderança recente: a mesma escolha nas seções 4 e 5. */
+function ReferenceChoice({ value, onChange, leaderLabel }: { value: string; onChange: (v: string) => void; leaderLabel: string }) {
+  const d = useContext(DictCtx)
+  return (
+    <fieldset data-field="referencia_por">
+      <legend className="block text-sm font-medium text-gray-700 mb-1">
+        {d.s4.referencia_por}<span className="text-red-500 ml-0.5">*</span>
+      </legend>
+      <div className="grid sm:grid-cols-2 gap-2">
+        {[{ v: 'pastor', label: d.s4.referencia_pastor }, { v: 'lider', label: leaderLabel }].map(o => (
+          <label key={o.v} className={`flex min-h-11 items-center gap-3 rounded-xl border px-4 py-2.5 text-sm cursor-pointer transition-colors ${value === o.v ? 'border-amber-400 bg-amber-50 font-semibold text-gray-900' : 'border-gray-200 bg-gray-50 text-gray-700 hover:border-amber-300'}`}>
+            <input type="radio" name="referencia_por" value={o.v} required checked={value === o.v} onChange={() => onChange(o.v)}
+              className="size-4 flex-shrink-0 accent-amber-600" />
+            {o.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+function S4Igreja({ data, isUpdatingExisting, friendRequired, leaderReferenceRequired }: { data?: Record<string, string>; isUpdatingExisting?: boolean; friendRequired?: boolean; leaderReferenceRequired?: boolean }) {
   const d = useContext(DictCtx)
   const [conversou, setConversou] = useState(data?.conversou_pastor === 'sim')
+  const [referenciaPor, setReferenciaPor] = useState(data?.referencia_por ?? '')
+  const askReference = !isUpdatingExisting && leaderReferenceRequired
   const [participa, setParticipa] = useState(data?.tem_ministerio === 'sim')
   const [lideranca, setLideranca] = useState(data?.tem_lideranca === 'sim')
   return (
@@ -866,10 +890,22 @@ function S4Igreja({ data, isUpdatingExisting, friendRequired, pastorEmailRequire
           {lideranca && <Field label={d.s4.lideranca_qual} name="lideranca_cargo" defaultValue={data?.lideranca_cargo} />}
         </>}
 
+        {askReference && <>
+          <SubSection title={d.s4.referencia_section} />
+          <div className="sm:col-span-2 space-y-2">
+            <ReferenceChoice value={referenciaPor} onChange={setReferenciaPor} leaderLabel={d.s4.referencia_lider} />
+            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+              {referenciaPor === 'lider' ? d.s4.referencia_lider_hint : d.s4.pastor_hint}
+            </p>
+          </div>
+        </>}
+        {/* Escolha já feita e ainda guardada, quando o DH resolveu a etapa. */}
+        {!askReference && data?.referencia_por && <input type="hidden" name="referencia_por" value={data.referencia_por} />}
+
         <SubSection title={d.s4.pastor_section} />
         <Field label={d.s4.pastor_nome} name="pastor_nome" defaultValue={data?.pastor_nome} required />
         <Field label={d.s4.pastor_cargo} name="pastor_cargo" defaultValue={data?.pastor_cargo} />
-        <Field label={d.s4.pastor_email} name="pastor_email" type="email" defaultValue={data?.pastor_email} required={!isUpdatingExisting && pastorEmailRequired} />
+        <Field label={d.s4.pastor_email} name="pastor_email" type="email" defaultValue={data?.pastor_email} required={askReference && referenciaPor !== 'lider'} />
         <InternationalPhoneField phoneName="pastor_telefone" countryName="pastor_telefone_country"
           label={d.s4.pastor_telefone} defaultCountryIso="BR"
           defaultPhone={data?.pastor_telefone} />
@@ -899,13 +935,6 @@ function S4Igreja({ data, isUpdatingExisting, friendRequired, pastorEmailRequire
               { value: 'sim', label: d.opts.yes }, { value: 'nao', label: d.opts.no }, { value: 'parcialmente', label: d.opts.partially },
             ]} />
         </div>
-        {!isUpdatingExisting && (
-          <div className="sm:col-span-2">
-            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-              {d.s4.pastor_hint}
-            </p>
-          </div>
-        )}
 
         {friendRequired && <>
           <SubSection title={d.s4.amigo_section} />
@@ -923,9 +952,42 @@ function S4Igreja({ data, isUpdatingExisting, friendRequired, pastorEmailRequire
   )
 }
 
-function S5Experiencia({ data, isUpdatingExisting }: { data?: Record<string, string>; isUpdatingExisting?: boolean }) {
+function S5Experiencia({ data, church, isUpdatingExisting, askReference }: {
+  data?: Record<string, string>; isUpdatingExisting?: boolean
+  /** Respostas da seção 4: a escolha de quem responde e o contato do pastor. */
+  church?: Record<string, string>
+  askReference?: boolean
+}) {
   const d = useContext(DictCtx)
   const [tipo, setTipo] = useState(data?.experiencia_recente_tipo ?? '')
+  const [referenciaPor, setReferenciaPor] = useState(church?.referencia_por ?? '')
+  const temLider = tipo === 'escola' || tipo === 'missao'
+  const leaderAnswers = !!askReference && temLider && referenciaPor === 'lider'
+  // A escolha volta aqui, com a pessoa já pensando na escola/projeto: muda no
+  // lugar, sem voltar à seção 4. Sem escola nem projeto, só resta o pastor.
+  const pastorAnswers = !!askReference && !!tipo && (!temLider || referenciaPor === 'pastor')
+  const referenceBlock = askReference && tipo && (
+    <>
+      {temLider ? <>
+        <SubSection title={d.s4.referencia_section} />
+        <div className="sm:col-span-2 space-y-2">
+          <ReferenceChoice value={referenciaPor} onChange={setReferenciaPor}
+            leaderLabel={tipo === 'escola' ? d.s5.referencia_lider_escola : d.s5.referencia_lider_missao} />
+          <p className="text-xs text-gray-600">{leaderAnswers ? d.s5.referencia_lider_hint : d.s5.referencia_pode_mudar}</p>
+        </div>
+      </> : <>
+        <input type="hidden" name="referencia_por" value="pastor" />
+        {church?.referencia_por === 'lider' && (
+          <p className="sm:col-span-2 text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">{d.s5.referencia_sem_lider}</p>
+        )}
+      </>}
+      {pastorAnswers && !church?.pastor_email?.trim() && <>
+        <Field label={`${d.s4.pastor_email}${church?.pastor_nome ? ` (${church.pastor_nome})` : ''}`} name="pastor_email" type="email" required />
+        <InternationalPhoneField phoneName="pastor_telefone" countryName="pastor_telefone_country"
+          label={d.s4.pastor_telefone} defaultCountryIso="BR" defaultPhone={church?.pastor_telefone} />
+      </>}
+    </>
+  )
   const [conhece, setConhece] = useState(data?.conhece_alguem === 'sim')
   return (
     <div className="space-y-4">
@@ -945,9 +1007,10 @@ function S5Experiencia({ data, isUpdatingExisting }: { data?: Record<string, str
         {tipo === 'escola' && <>
           <Field label={d.s5.escola_nome} name="escola_nome" defaultValue={data?.escola_nome} required />
           <Field label={d.s5.escola_periodo} name="escola_periodo" defaultValue={data?.escola_periodo} />
+          {referenceBlock}
           <SubSection title={d.s5.escola_lideranca_section} />
           <Field label={d.s5.escola_lider_nome} name="escola_lider_nome" defaultValue={data?.escola_lider_nome} required />
-          <Field label={d.s5.escola_lider_email} name="escola_lider_email" type="email" defaultValue={data?.escola_lider_email} />
+          <Field label={d.s5.escola_lider_email} name="escola_lider_email" type="email" defaultValue={data?.escola_lider_email} required={leaderAnswers} />
           <InternationalPhoneField phoneName="escola_lider_tel" countryName="escola_lider_tel_country"
             label={d.s5.escola_lider_tel} defaultCountryIso="BR" defaultPhone={data?.escola_lider_tel} required />
         </>}
@@ -960,12 +1023,15 @@ function S5Experiencia({ data, isUpdatingExisting }: { data?: Record<string, str
           <Field label={d.s5.missao_organizacao} name="missao_organizacao"
             defaultValue={data?.missao_organizacao} required />
           <Field label={d.s5.missao_duracao} name="missao_duracao" defaultValue={data?.missao_duracao} />
+          {referenceBlock}
           <SubSection title={d.s5.missao_lideranca_section} />
           <Field label={d.s5.missao_lider_nome} name="missao_lider_nome" defaultValue={data?.missao_lider_nome} required />
-          <Field label={d.s5.missao_lider_email} name="missao_lider_email" type="email" defaultValue={data?.missao_lider_email} />
+          <Field label={d.s5.missao_lider_email} name="missao_lider_email" type="email" defaultValue={data?.missao_lider_email} required={leaderAnswers} />
           <InternationalPhoneField phoneName="missao_lider_tel" countryName="missao_lider_tel_country"
             label={d.s5.missao_lider_tel} defaultCountryIso="BR" defaultPhone={data?.missao_lider_tel} required />
         </>}
+
+        {!temLider && referenceBlock}
 
         <SubSection title={d.s5.conexao_section} />
         <div className="sm:col-span-2">
@@ -1673,7 +1739,7 @@ export function FormularioObreiro({
   slug, token, applicationId, orgName, ministryId, ministries,
   prefill, initialSection = 1, initialData, initialLang, printMode, documents = [], documentUrls,
   canExit = true, isUpdatingExisting = false, readmission = null,
-  friendRequired = false, friendMissing = false, sectionIncomplete = false, pastorEmailRequired = true,
+  friendRequired = false, friendMissing = false, sectionIncomplete = false, leaderReferenceRequired = true,
 }: Props) {
   const router = useRouter()
   const pathname = usePathname()
@@ -1734,8 +1800,9 @@ export function FormularioObreiro({
     { id: 1, component: <S1Email prefill={prefill} data={localData.s1} /> },
     { id: 2, component: <S2Dados prefill={prefill} data={localData.s2} onNationalityChange={setIsBrazilian} orgName={orgName} /> },
     { id: 3, component: <S3Familia data={localData.s3} estadoCivilS2={localData.s2?.estado_civil} isUpdatingExisting={isUpdatingExisting} /> },
-    { id: 4, component: <S4Igreja data={localData.s4} isUpdatingExisting={isUpdatingExisting} friendRequired={friendRequired} pastorEmailRequired={pastorEmailRequired} /> },
-    { id: 5, component: <S5Experiencia data={localData.s5} isUpdatingExisting={isUpdatingExisting} /> },
+    { id: 4, component: <S4Igreja data={localData.s4} isUpdatingExisting={isUpdatingExisting} friendRequired={friendRequired} leaderReferenceRequired={leaderReferenceRequired} /> },
+    { id: 5, component: <S5Experiencia data={localData.s5} church={localData.s4} isUpdatingExisting={isUpdatingExisting}
+      askReference={leaderReferenceRequired && !isUpdatingExisting} /> },
     { id: 6, component: <S6ServirBase data={localData.s6} ministries={ministries} ministryId={ministryId} isUpdatingExisting={isUpdatingExisting} /> },
     { id: 7, component: <S7Saude data={localData.s7} documentUrls={documentUrls} /> },
     { id: 8, component: <S8Legal data={localData.s8} /> },
@@ -1808,7 +1875,7 @@ export function FormularioObreiro({
         const fd = new FormData(formRef.current)
         const dataRecord: Record<string, string> = {}
         fd.forEach((v, k) => { if (typeof v === 'string') dataRecord[k] = v })
-        setLocalData(prev => ({ ...prev, [`s${sections[currentIndex].id}`]: dataRecord }))
+        setLocalData(prev => withSection(prev, sections[currentIndex].id, dataRecord))
         if (SECTIONS_COM_ARQUIVO.has(sections[currentIndex].id)) {
           await salvarSecaoObreiroComArquivos(slug, token, sections[currentIndex].id, fd, target).catch(() => {})
         } else {
@@ -1919,7 +1986,7 @@ export function FormularioObreiro({
         ? await salvarSecaoObreiroComArquivos(slug, token, sections[currentIndex].id, fd, target)
         : await salvarSecaoObreiro(slug, token, sections[currentIndex].id, dataRecord, target)
       if (!('error' in saveResult)) {
-        setLocalData(prev => ({ ...prev, [`s${sections[currentIndex].id}`]: dataRecord }))
+        setLocalData(prev => withSection(prev, sections[currentIndex].id, dataRecord))
       }
       if ('missing' in saveResult && saveResult.missing) {
         const first = form.querySelector<HTMLElement>(`[data-field="${saveResult.missing[0]}"], [name="${saveResult.missing[0]}"]`)

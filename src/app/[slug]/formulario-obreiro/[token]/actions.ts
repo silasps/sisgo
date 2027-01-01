@@ -4,7 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { seedDefaultBackgroundChecks } from '@/lib/background-checks/defaults'
 import { completionContext, incompleteSections, missingFields } from '@/lib/staff/staffFormCompletion'
 import { lodgingSkipReason } from '@/lib/staff/lodgingAnswer'
-import { getReferenceContact } from '@/lib/staff/referenceContact'
+import { getReferenceContact, REFERENCE_CHOICE_FIELDS, withSection } from '@/lib/staff/referenceContact'
 import { getOrCreateReferenceForm, getPendingReferenceForm, buildReferenceUrl, getReferenceEmailContext } from '@/lib/staff/referenceForms'
 import { isFriendReferenceRequired } from '@/lib/staff/friendReference'
 import { basicImageSanity } from '@/lib/documents/basicImageSanity'
@@ -73,14 +73,14 @@ export async function salvarSecaoObreiro(slug: string, token: string, section: n
   const { app, sb } = result
 
   const existing = (app.form_data as Record<string, unknown>) ?? {}
-  const updated = {
-    ...existing,
-    [`s${section}`]: data,
-  }
+  const updated = withSection(existing, section, data)
   // Para a frente, só com a seção completa. O navegador já confere; aqui é a
   // trava que vale. Voltar guarda o que houver, sem cobrar.
   if (nextSection > section) {
-    const missing = missingFields(section, updated, await getCompletionContext(sb, app))
+    const ctx = await getCompletionContext(sb, app)
+    const missing = missingFields(section, updated, ctx)
+    // A seção 5 deixa mudar quem responde: confere também o que ela altera na 4.
+    if (section === 5) missing.push(...missingFields(4, updated, ctx).filter(f => REFERENCE_CHOICE_FIELDS.includes(f)))
     if (missing.length > 0) return { error: 'Preencha os campos obrigatórios desta seção.', missing }
   }
 
@@ -432,6 +432,7 @@ async function enviarPedidosDeReferencia(
   const candidateName = formData.s2?.nome || 'Obreiro'
   const { sendReferenceRequestEmail } = await import('@/lib/email/sendReferenceRequestEmail')
 
+  // Um pedido só: para o pastor ou para a liderança recente, como o candidato escolheu.
   // Se o DH já trocou quem responde durante o rascunho, o pedido já saiu para a
   // pessoa certa. E uma resposta que já chegou nunca é reaberta aqui.
   const pastor = getReferenceContact(formData, 'pastor')
@@ -463,30 +464,6 @@ async function enviarPedidosDeReferencia(
         candidateName,
         contextLabel,
         formUrl: await buildReferenceUrl(slug, ref.token),
-        expiresAt: ref.expiresAt,
-        replyTo,
-        organizationId,
-      }).catch(() => {})
-    }
-  }
-
-  const s5 = formData.s5
-  const liderancaEmail = s5?.experiencia_recente_tipo === 'escola'
-    ? s5?.escola_lider_email
-    : s5?.experiencia_recente_tipo === 'missao'
-      ? s5?.missao_lider_email
-      : undefined
-  if (liderancaEmail) {
-    const ref = await getOrCreateReferenceForm(sb, staffApplicationId, 'lideranca_experiencia')
-    if (ref.token) {
-      const url = await buildReferenceUrl(slug, ref.token)
-      const experienceLabel = s5.experiencia_recente_tipo === 'escola' ? (s5.escola_nome || contextLabel) : (s5.missao_organizacao || contextLabel)
-      await sendReferenceRequestEmail({
-        to: liderancaEmail,
-        recommenderRole: 'lideranca_experiencia',
-        candidateName,
-        contextLabel: experienceLabel,
-        formUrl: url,
         expiresAt: ref.expiresAt,
         replyTo,
         organizationId,

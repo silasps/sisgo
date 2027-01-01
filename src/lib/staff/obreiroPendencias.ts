@@ -73,8 +73,8 @@ export function computeObreiroPendencias(input: {
   if (!(input.pastorStatus === 'enviado' && input.pastorReviewed) && !input.pastorSkipped) {
     out.push({
       key: 'pastor', stage: 'Recomendação do pastor', sectionId: 'referencias',
-      title: 'Recomendação do pastor',
-      detail: input.pastorStatus === 'enviado' ? 'respondida, falta a conferência do DH' : input.pastorStatus ? 'o pastor ainda não respondeu' : 'não foi solicitada',
+      title: 'Recomendação do pastor ou líder',
+      detail: input.pastorStatus === 'enviado' ? 'respondida, falta a conferência do DH' : input.pastorStatus ? 'quem foi indicado ainda não respondeu' : 'não foi solicitada',
     })
   }
   if (input.amigoRequired && !(input.amigoStatus === 'enviado' && input.amigoReviewed) && !input.amigoSkipped) {

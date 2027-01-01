@@ -19,7 +19,7 @@ export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, c
   slug: string
   tipo: StaffReferenceType
   contact: ReferenceContact
-  /** Liderança da última escola/projeto: atalho para responder no lugar do pastor. */
+  /** Atalho: a pessoa que o candidato não escolheu (liderança recente ou pastor). */
   suggestion?: LeaderSuggestion | null
   candidateName: string
   /** Trocar e reenviar: DH. Copiar o link: quem analisa a inscrição. */
@@ -86,6 +86,7 @@ export function QuemResponde({ staffApplicationId, organizationId, slug, tipo, c
       <div className="text-sm">
         <p className="text-xs font-medium text-gray-500">{answered ? 'Quem respondeu' : 'Quem vai responder'}</p>
         <p className="font-medium text-gray-900">{contact.nome || 'Ainda não informado'}</p>
+        {contact.origem && <p className="text-xs text-gray-600">Escolha do candidato: {contact.origem}</p>}
         {(contact.email || contact.telefone) && (
           <p className="break-words text-xs text-gray-600">{[contact.email, contact.telefone].filter(Boolean).join(' · ')}</p>
         )}
